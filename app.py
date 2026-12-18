@@ -298,10 +298,8 @@ def scan_upper_wick_rejections(
     if candidates.empty:
         return pd.DataFrame()
 
-    for row in candidates.itertuples(index=False):
-        ticker = getattr(row, "_")
-        # Use column-based access below because DataFrame column names contain spaces.
-        stock = candidates.loc[candidates["Yahoo Ticker"] == ticker].iloc[0]
+    for _, stock in candidates.iterrows():
+        ticker = stock["Yahoo Ticker"]
         minute = intraday_data.get(ticker)
         if minute is None or minute.empty:
             continue
