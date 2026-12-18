@@ -143,8 +143,13 @@ def build_metrics(
             live_frame = live_frame.sort_index()
             session_bars = live_frame.loc[live_frame.index.date == today_ist]
             if not session_bars.empty:
-                last_minute = session_bars.dropna(subset=["Close"]).iloc[-1]
+                usable_minutes = session_bars.dropna(subset=["Close"])
+                last_minute = usable_minutes.iloc[-1]
                 ltp = float(last_minute["Close"])
+                # Use the first one-minute bar's Open for today's session Open.
+                first_minute = usable_minutes.iloc[0]
+                if pd.notna(first_minute.get("Open")) and float(first_minute["Open"]) > 0:
+                    open_price = float(first_minute["Open"])
                 if "Volume" in session_bars.columns:
                     volume = float(session_bars["Volume"].fillna(0).sum())
                     current_value = float(
