@@ -213,9 +213,15 @@ def build_metrics(
         if valid.empty:
             continue
 
-        latest = valid.iloc[-1]
-        latest_date = pd.Timestamp(valid.index[-1]).date()
-        previous_month = valid.loc[valid.index < first_day_this_month]
+        # Freeze all monthly-performance and liquidity calculations at the last
+        # completed trading session. Today's partial daily candle must not enter
+        # the planned gainers/losers list or its liquidity filters.
+        completed = valid.loc[valid.index.date < today_ist]
+        if completed.empty:
+            continue
+        latest = completed.iloc[-1]
+        latest_date = pd.Timestamp(completed.index[-1]).date()
+        previous_month = completed.loc[completed.index < first_day_this_month]
         if previous_month.empty:
             continue
         previous_close = float(previous_month.iloc[-1]["Close"])
@@ -223,8 +229,8 @@ def build_metrics(
         if previous_close <= 0 or open_price <= 0:
             continue
 
-        # Prefer the latest one-minute close for LTP during the session.
-        # Use today's accumulated one-minute volume/value for activity metrics.
+        # Monthly return and liquidity metrics use completed daily data only.
+        # Intraday bars update only LTP and today's Open distance.
         ltp = float(latest["Close"])
         volume = float(latest["Volume"])
         current_value = ltp * volume
@@ -244,18 +250,12 @@ def build_metrics(
                 first_minute = usable_minutes.iloc[0]
                 if pd.notna(first_minute.get("Open")) and float(first_minute["Open"]) > 0:
                     open_price = float(first_minute["Open"])
-                if "Volume" in session_bars.columns:
-                    volume = float(session_bars["Volume"].fillna(0).sum())
-                    current_value = float(
-                        (session_bars["Close"].fillna(0) * session_bars["Volume"].fillna(0)).sum()
-                    )
-                latest_date = today_ist
 
 
         monthly_change = ltp - previous_close
         monthly_pct = monthly_change / previous_close * 100.0
         day_pct = (ltp - open_price) / open_price * 100.0
-        last_20 = valid.tail(20)
+        last_20 = completed.tail(20)
         avg_value = float((last_20["Close"].astype(float) * last_20["Volume"].astype(float)).mean())
         avg_volume = float(last_20["Volume"].astype(float).mean())
         relative_volume = volume / avg_volume if avg_volume > 0 else float("nan")
@@ -431,7 +431,7 @@ b.metric("Stocks with price data", f"{len(metrics):,}")
 c.metric("Stocks passing liquidity filters", f"{len(qualified):,}")
 d.metric("Latest available data date", str(metrics["Latest Data Date"].max()))
 
-st.info("No LTP/Open direction filter. LTP vs Open shows the ₹ and % distance. During market hours, LTP and current-session volume/traded value use the latest available one-minute Yahoo bars. Daily history supplies monthly returns and 20-day liquidity averages.")
+st.info("Monthly gainers/losers and liquidity filters are frozen at the previous completed trading session; today's partial prices and volume are excluded from those calculations. During market hours, only LTP and LTP-vs-Open update from one-minute bars.")
 
 loser_tab, gainer_tab, all_tab, methodology_tab = st.tabs(
     ["🔻 Monthly Losers", "🚀 Monthly Gainers", "📋 All qualifying stocks", "ℹ️ Methodology"]
@@ -448,9 +448,9 @@ with all_tab:
 with methodology_tab:
     st.markdown(
         """
-        ### Monthly return
-        (Latest available daily Close − previous calendar month's final available Close)
-        ÷ previous calendar month's final available Close × 100.
+        ### Monthly return (previous trading day only)
+        (Previous completed trading session Close − previous calendar month's final available Close)
+        ÷ previous calendar month's final available Close × 100. Today's partial session is excluded.
 
         ### LTP distance from Open
         LTP vs Open ₹ = latest available Close − latest available session Open.
@@ -460,15 +460,15 @@ with methodology_tab:
         ### Liquidity
         - **20-day average traded value:** average of daily Close × Volume across the latest 20 available sessions.
         - **20-day average volume:** average shares traded per session across those sessions.
-        - **Relative volume:** accumulated one-minute session volume divided by 20-day average daily volume while live bars are available. It is not normalized for time of day.
-        - **Activity rank:** ranked by latest-session traded value. **Liquidity rank:** ranked by 20-day average traded value.
+        - **Relative volume:** previous completed session volume divided by the 20-session average daily volume.
+        - **Activity rank:** ranked by previous completed session traded value. **Liquidity rank:** ranked by the 20-session average traded value.
 
         ### Data limitations
         - Yahoo Finance through yfinance is an unofficial data source; data can be delayed,
           incomplete, rate-limited, or unavailable for some symbols.
-        - During regular NSE hours the app requests one-minute Yahoo Finance bars and uses the latest available minute close as LTP. The page reruns every 60 seconds. This is not an exchange-grade live feed; Yahoo can delay, omit, or rate-limit updates. Outside market hours, the last daily close is shown.
+        - During regular NSE hours the app requests one-minute Yahoo Finance bars and uses the latest available minute close as LTP and the first minute's Open for today's Open. These intraday values do not change monthly returns or liquidity filters. The page reruns every 60 seconds. This is not an exchange-grade live feed; Yahoo can delay, omit, or rate-limit updates. Outside market hours, the last completed daily close is shown.
         - A stock is omitted when its prior-month closing baseline is not present in the downloaded history.
-        - Average traded value is a liquidity proxy, not exchange-reported turnover. Daily volume may be incomplete during market hours; relative volume is not normalized for time of day.
+        - Average traded value is a liquidity proxy, not exchange-reported turnover. Monthly returns, average liquidity, and latest-session activity metrics use completed daily sessions only; today's partial session is excluded.
         - High turnover does not guarantee tight bid-ask spreads, order-book depth, execution quality, or suitability for an individual trader. Confirm live quotes, spreads, and depth with your broker.
         - This is a screening aid, not a recommendation or investment advice.
         """
