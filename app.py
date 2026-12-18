@@ -452,22 +452,29 @@ liquid = metrics[
     & (metrics["Relative Volume"].fillna(0) >= min_relative_volume)
 ].copy()
 
-# Only show monthly gainers breaking above the opening 15-minute high,
-# and monthly losers breaking below the opening 15-minute low.
+# During live market hours, require an opening-range breakout.
+# Outside market hours, show the completed-session monthly lists for next-day planning.
 qualified = liquid.copy()
-gainers = qualified[
-    (qualified["Monthly Change %"] > 0)
-    & qualified["15m High"].notna()
-    & (qualified["LTP"] > qualified["15m High"])
-].sort_values(
+if market_open:
+    gainer_candidates = qualified[
+        (qualified["Monthly Change %"] > 0)
+        & qualified["15m High"].notna()
+        & (qualified["LTP"] > qualified["15m High"])
+    ]
+    loser_candidates = qualified[
+        (qualified["Monthly Change %"] < 0)
+        & qualified["15m Low"].notna()
+        & (qualified["LTP"] < qualified["15m Low"])
+    ]
+else:
+    gainer_candidates = qualified[qualified["Monthly Change %"] > 0]
+    loser_candidates = qualified[qualified["Monthly Change %"] < 0]
+
+gainers = gainer_candidates.sort_values(
     ["Monthly Change %", "20D Avg Traded Value ₹"],
     ascending=[False, False],
 ).head(rows_per_table)
-losers = qualified[
-    (qualified["Monthly Change %"] < 0)
-    & qualified["15m Low"].notna()
-    & (qualified["LTP"] < qualified["15m Low"])
-].sort_values(
+losers = loser_candidates.sort_values(
     ["Monthly Change %", "20D Avg Traded Value ₹"],
     ascending=[True, False],
 ).head(rows_per_table)
@@ -478,7 +485,10 @@ b.metric("Stocks with price data", f"{len(metrics):,}")
 c.metric("Stocks passing liquidity filters", f"{len(qualified):,}")
 d.metric("Latest available data date", str(metrics["Latest Data Date"].max()))
 
-st.info("Monthly ranking and liquidity filters use only the previous completed trading session. Monthly gainers appear only after LTP breaks above the 09:15–09:30 high; monthly losers appear only after LTP breaks below the 09:15–09:30 low. Breakout levels and LTP refresh from one-minute bars during market hours.")
+if market_open:
+    st.info("Live-session view: monthly ranking and liquidity filters use the previous completed trading session. Monthly gainers require LTP above the 09:15–09:30 high; monthly losers require LTP below the 09:15–09:30 low.")
+else:
+    st.info("Next-session planning view: monthly gainers and losers are ranked using the latest completed trading session, without requiring an intraday breakout. Opening-range breakout checks resume during the next NSE session after 09:30 IST.")
 
 loser_tab, gainer_tab, all_tab, methodology_tab = st.tabs(
     ["🔻 Monthly Losers", "🚀 Monthly Gainers", "📋 All qualifying stocks", "ℹ️ Methodology"]
