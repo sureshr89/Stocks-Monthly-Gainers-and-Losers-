@@ -94,7 +94,7 @@ def download_intraday(tickers: tuple[str, ...]) -> dict[str, pd.DataFrame]:
     return live_prices
 
 
-INDEX_TICKERS = {"Nifty 50": "^NSEI", "Nifty 100": "^CNX100"}
+INDEX_TICKERS = {"Nifty 50": "^NSEI", "Nifty 100": "^CNX100", "Nifty 500": "^CRSLDX"}
 
 
 @st.cache_data(ttl=900, show_spinner=False)
@@ -384,8 +384,8 @@ except Exception as error:
 
 st.subheader("🇮🇳 Market Indices")
 if index_snapshot:
-    index_cols = st.columns(2)
-    for col, index_name in zip(index_cols, ["Nifty 50", "Nifty 100"]):
+    index_cols = st.columns(3)
+    for col, index_name in zip(index_cols, ["Nifty 50", "Nifty 100", "Nifty 500"]):
         quote = index_snapshot.get(index_name)
         with col:
             if quote:
