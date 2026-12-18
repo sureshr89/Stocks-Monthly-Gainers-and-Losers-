@@ -230,10 +230,12 @@ def build_metrics(
             continue
 
         # Monthly return and liquidity metrics use completed daily data only.
-        # Intraday bars update only LTP and today's Open distance.
+        # Intraday bars update LTP/Open distance and the 09:15-09:30 opening range.
         ltp = float(latest["Close"])
         volume = float(latest["Volume"])
         current_value = ltp * volume
+        opening_range_high = float("nan")
+        opening_range_low = float("nan")
         live_frame = intraday_data.get(ticker)
         if live_frame is not None and not live_frame.empty:
             live_frame = live_frame.copy()
@@ -244,15 +246,30 @@ def build_metrics(
             session_bars = live_frame.loc[live_frame.index.date == today_ist]
             if not session_bars.empty:
                 usable_minutes = session_bars.dropna(subset=["Close"])
-                last_minute = usable_minutes.iloc[-1]
-                ltp = float(last_minute["Close"])
-                # Use the first one-minute bar's Open for today's session Open.
-                first_minute = usable_minutes.iloc[0]
-                if pd.notna(first_minute.get("Open")) and float(first_minute["Open"]) > 0:
-                    open_price = float(first_minute["Open"])
+                if not usable_minutes.empty:
+                    last_minute = usable_minutes.iloc[-1]
+                    ltp = float(last_minute["Close"])
+                    # Use the first one-minute bar's Open for today's session Open.
+                    first_minute = usable_minutes.iloc[0]
+                    if pd.notna(first_minute.get("Open")) and float(first_minute["Open"]) > 0:
+                        open_price = float(first_minute["Open"])
 
+                    # Opening range is the first 15 minutes of the NSE session:
+                    # 09:15 through 09:29 inclusive. Do not signal until 09:30.
+                    opening_start = pd.Timestamp("09:15").time()
+                    opening_end = pd.Timestamp("09:30").time()
+                    current_ist_time = pd.Timestamp.now(tz="Asia/Kolkata").time().replace(tzinfo=None)
+                    if current_ist_time >= opening_end:
+                        opening_bars = usable_minutes.loc[
+                            (usable_minutes.index.time >= opening_start)
+                            & (usable_minutes.index.time < opening_end)
+                        ]
+                        if not opening_bars.empty and {"High", "Low"}.issubset(opening_bars.columns):
+                            opening_range_high = float(opening_bars["High"].max())
+                            opening_range_low = float(opening_bars["Low"].min())
 
-        monthly_change = ltp - previous_close
+        # Monthly ranking is deliberately fixed to the previous completed close.
+        monthly_change = float(latest["Close"]) - previous_close
         monthly_pct = monthly_change / previous_close * 100.0
         day_pct = (ltp - open_price) / open_price * 100.0
         last_20 = completed.tail(20)
@@ -268,6 +285,7 @@ def build_metrics(
             "Day Change %": day_pct, "Today's Volume": int(volume),
             "20D Avg Volume": int(avg_volume), "Today's Traded Value ₹": current_value,
             "20D Avg Traded Value ₹": avg_value, "Relative Volume": relative_volume,
+            "15m High": opening_range_high, "15m Low": opening_range_low,
             "Latest Data Date": latest_date.isoformat(), "Yahoo Ticker": ticker,
         })
     metrics = pd.DataFrame(rows)
@@ -299,6 +317,8 @@ def render_table(title: str, frame: pd.DataFrame, key: str) -> None:
             "Relative Volume": st.column_config.NumberColumn(format="%.2fx"),
             "LTP vs Open ₹": st.column_config.NumberColumn(format="₹%.2f"),
             "LTP vs Open %": st.column_config.NumberColumn(format="%.2f%%"),
+            "15m High": st.column_config.NumberColumn(format="₹%.2f"),
+            "15m Low": st.column_config.NumberColumn(format="₹%.2f"),
             "Liquidity Rank": st.column_config.NumberColumn(format="%d"),
             "Today's Activity Rank": st.column_config.NumberColumn(format="%d"),
         },
@@ -414,15 +434,24 @@ liquid = metrics[
     & (metrics["Relative Volume"].fillna(0) >= min_relative_volume)
 ].copy()
 
-# Keep both sides of the Open; display the distance rather than filtering by it.
+# Only show monthly gainers breaking above the opening 15-minute high,
+# and monthly losers breaking below the opening 15-minute low.
 qualified = liquid.copy()
-losers = qualified[qualified["Monthly Change %"] < 0].sort_values(
-    ["Monthly Change %", "Today's Traded Value ₹", "20D Avg Traded Value ₹"],
-    ascending=[True, False, False],
+gainers = qualified[
+    (qualified["Monthly Change %"] > 0)
+    & qualified["15m High"].notna()
+    & (qualified["LTP"] > qualified["15m High"])
+].sort_values(
+    ["Monthly Change %", "20D Avg Traded Value ₹"],
+    ascending=[False, False],
 ).head(rows_per_table)
-gainers = qualified[qualified["Monthly Change %"] > 0].sort_values(
-    ["Monthly Change %", "Today's Traded Value ₹", "20D Avg Traded Value ₹"],
-    ascending=[False, False, False],
+losers = qualified[
+    (qualified["Monthly Change %"] < 0)
+    & qualified["15m Low"].notna()
+    & (qualified["LTP"] < qualified["15m Low"])
+].sort_values(
+    ["Monthly Change %", "20D Avg Traded Value ₹"],
+    ascending=[True, False],
 ).head(rows_per_table)
 
 a, b, c, d = st.columns(4)
@@ -431,7 +460,7 @@ b.metric("Stocks with price data", f"{len(metrics):,}")
 c.metric("Stocks passing liquidity filters", f"{len(qualified):,}")
 d.metric("Latest available data date", str(metrics["Latest Data Date"].max()))
 
-st.info("Monthly gainers/losers and liquidity filters are frozen at the previous completed trading session; today's partial prices and volume are excluded from those calculations. During market hours, only LTP and LTP-vs-Open update from one-minute bars.")
+st.info("Monthly ranking and liquidity filters use only the previous completed trading session. Monthly gainers appear only after LTP breaks above the 09:15–09:30 high; monthly losers appear only after LTP breaks below the 09:15–09:30 low. Breakout levels and LTP refresh from one-minute bars during market hours.")
 
 loser_tab, gainer_tab, all_tab, methodology_tab = st.tabs(
     ["🔻 Monthly Losers", "🚀 Monthly Gainers", "📋 All qualifying stocks", "ℹ️ Methodology"]
@@ -452,6 +481,12 @@ with methodology_tab:
         (Previous completed trading session Close − previous calendar month's final available Close)
         ÷ previous calendar month's final available Close × 100. Today's partial session is excluded.
 
+        ### Opening 15-minute breakout filter
+        - **Monthly gainers:** shown only when current LTP is strictly above the high of the 09:15–09:30 IST opening range.
+        - **Monthly losers:** shown only when current LTP is strictly below the low of the 09:15–09:30 IST opening range.
+        - The opening range is calculated from one-minute bars stamped 09:15 through 09:29. Breakout checks begin after 09:30. Stocks without a complete opening range or current intraday data are not shown in the breakout lists.
+        - Monthly gainers/losers ranking remains fixed to the previous completed trading day's close; today's live price is used only to check the breakout and show LTP.
+        
         ### LTP distance from Open
         LTP vs Open ₹ = latest available Close − latest available session Open.
         LTP vs Open % = (latest available Close − Open) / Open × 100.
@@ -466,7 +501,7 @@ with methodology_tab:
         ### Data limitations
         - Yahoo Finance through yfinance is an unofficial data source; data can be delayed,
           incomplete, rate-limited, or unavailable for some symbols.
-        - During regular NSE hours the app requests one-minute Yahoo Finance bars and uses the latest available minute close as LTP and the first minute's Open for today's Open. These intraday values do not change monthly returns or liquidity filters. The page reruns every 60 seconds. This is not an exchange-grade live feed; Yahoo can delay, omit, or rate-limit updates. Outside market hours, the last completed daily close is shown.
+        - During regular NSE hours the app requests one-minute Yahoo Finance bars for LTP, today's Open, and the opening-range breakout check. The page reruns every 60 seconds. This is not an exchange-grade live feed; Yahoo can delay, omit, or rate-limit updates. Outside market hours, no current-session breakout signal is available.
         - A stock is omitted when its prior-month closing baseline is not present in the downloaded history.
         - Average traded value is a liquidity proxy, not exchange-reported turnover. Monthly returns, average liquidity, and latest-session activity metrics use completed daily sessions only; today's partial session is excluded.
         - High turnover does not guarantee tight bid-ask spreads, order-book depth, execution quality, or suitability for an individual trader. Confirm live quotes, spreads, and depth with your broker.
