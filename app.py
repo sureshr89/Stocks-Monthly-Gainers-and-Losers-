@@ -157,13 +157,18 @@ def build_index_snapshot(
         daily = daily.sort_index().dropna(subset=["Close"])
         if daily.empty:
             continue
-        prior = daily.loc[daily.index.date < today]
-        if prior.empty:
+        # After the NSE cash-market closing process, today's daily bar may be
+        # used as the completed session for next-day preparation. Before 15:45
+        # IST, always exclude today's potentially incomplete daily candle.
+        now_ist = pd.Timestamp.now(tz="Asia/Kolkata")
+        allow_today = now_ist.weekday() < 5 and now_ist.time() >= pd.Timestamp("15:45").time()
+        completed = daily.loc[(daily.index.date <= today) if allow_today else (daily.index.date < today)]
+        if completed.empty:
             continue
-        previous_close = float(prior.iloc[-1]["Close"])
-        ltp = float(daily.iloc[-1]["Close"])
-        open_price = float(daily.iloc[-1]["Open"]) if pd.notna(daily.iloc[-1]["Open"]) else ltp
-        latest_time = str(pd.Timestamp(daily.index[-1]))
+        previous_close = float(completed.iloc[-1]["Close"])
+        ltp = float(completed.iloc[-1]["Close"])
+        open_price = float(completed.iloc[-1]["Open"]) if pd.notna(completed.iloc[-1]["Open"]) else ltp
+        latest_time = str(pd.Timestamp(completed.index[-1]))
         if live:
             minute = intraday_data.get(label)
             if minute is not None and not minute.empty:
@@ -216,7 +221,13 @@ def build_metrics(
         # Freeze all monthly-performance and liquidity calculations at the last
         # completed trading session. Today's partial daily candle must not enter
         # the planned gainers/losers list or its liquidity filters.
-        completed = valid.loc[valid.index.date < today_ist]
+        # Use today's daily candle only after the NSE closing process has
+        # completed. Before 15:45 IST, keep the previous completed session.
+        now_ist = pd.Timestamp.now(tz="Asia/Kolkata")
+        allow_today = now_ist.weekday() < 5 and now_ist.time() >= pd.Timestamp("15:45").time()
+        completed = valid.loc[
+            (valid.index.date <= today_ist) if allow_today else (valid.index.date < today_ist)
+        ]
         if completed.empty:
             continue
         latest = completed.iloc[-1]
@@ -331,19 +342,26 @@ def render_table(title: str, frame: pd.DataFrame, key: str) -> None:
     )
 
 
-# Auto-rerun every minute only during regular NSE cash-market hours (IST).
+# Refresh every minute during market hours, then every 5 minutes after
+# the closing process so the completed daily candle can populate next-day lists.
 now_ist = pd.Timestamp.now(tz="Asia/Kolkata")
-market_open = now_ist.weekday() < 5 and (
+is_weekday = now_ist.weekday() < 5
+market_open = is_weekday and (
     (now_ist.hour, now_ist.minute) >= (9, 15)
     and (now_ist.hour, now_ist.minute) <= (15, 30)
 )
-if market_open:
+post_close_refresh = is_weekday and (
+    (now_ist.hour, now_ist.minute) > (15, 30)
+    and (now_ist.hour, now_ist.minute) <= (16, 30)
+)
+if market_open or post_close_refresh:
     from streamlit_autorefresh import st_autorefresh
-    st_autorefresh(interval=60_000, limit=None, key="nse_market_minute_refresh")
+    interval_ms = 60_000 if market_open else 5 * 60_000
+    st_autorefresh(interval=interval_ms, limit=None, key="nse_market_minute_refresh")
 
 st.title("📈 Nifty 500 Monthly Gainers & Losers")
 
-st.caption("LTP refreshes every 1 minute during NSE regular trading hours (09:15–15:30 IST), subject to Yahoo Finance data availability.")
+st.caption("Intraday LTP refreshes every 1 minute during NSE regular trading hours. After the closing process (15:45 IST), monthly rankings refresh every 5 minutes through 16:30 IST for next-session preparation, subject to Yahoo Finance data availability.")
 
 with st.sidebar:
     st.header("⚙️ Scanner settings")
