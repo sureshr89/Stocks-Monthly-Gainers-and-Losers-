@@ -66,7 +66,39 @@ def download_prices(tickers: tuple[str, ...]) -> dict[str, pd.DataFrame]:
     return all_prices
 
 
-def build_metrics(universe: pd.DataFrame, price_data: dict[str, pd.DataFrame]) -> pd.DataFrame:
+@st.cache_data(ttl=50, show_spinner=False)
+def download_intraday(tickers: tuple[str, ...]) -> dict[str, pd.DataFrame]:
+    """Fetch one-minute bars; Yahoo only exposes a short recent intraday history."""
+    live_prices: dict[str, pd.DataFrame] = {}
+    for offset in range(0, len(tickers), BATCH_SIZE):
+        batch = list(tickers[offset : offset + BATCH_SIZE])
+        downloaded = yf.download(
+            tickers=batch, period="1d", interval="1m", group_by="ticker",
+            auto_adjust=False, actions=False, progress=False, threads=True, timeout=30,
+            prepost=False,
+        )
+        if downloaded is None or downloaded.empty:
+            continue
+        if isinstance(downloaded.columns, pd.MultiIndex):
+            top_level = set(downloaded.columns.get_level_values(0))
+            for ticker in batch:
+                if ticker in top_level:
+                    frame = downloaded[ticker].copy().dropna(how="all")
+                    if not frame.empty:
+                        live_prices[ticker] = frame
+        elif len(batch) == 1:
+            frame = downloaded.copy().dropna(how="all")
+            if not frame.empty:
+                live_prices[batch[0]] = frame
+        time.sleep(0.2)
+    return live_prices
+
+
+def build_metrics(
+    universe: pd.DataFrame,
+    price_data: dict[str, pd.DataFrame],
+    intraday_data: dict[str, pd.DataFrame],
+) -> pd.DataFrame:
     """Build monthly performance and liquidity metrics for every usable constituent."""
     today_ist = pd.Timestamp.now(tz="Asia/Kolkata").date()
     first_day_this_month = pd.Timestamp(date(today_ist.year, today_ist.month, 1))
@@ -87,18 +119,39 @@ def build_metrics(universe: pd.DataFrame, price_data: dict[str, pd.DataFrame]) -
         if valid.empty:
             continue
 
-        # Yahoo's latest daily Close is used as the LTP proxy; it is not a live tick.
         latest = valid.iloc[-1]
         latest_date = pd.Timestamp(valid.index[-1]).date()
         previous_month = valid.loc[valid.index < first_day_this_month]
         if previous_month.empty:
             continue
         previous_close = float(previous_month.iloc[-1]["Close"])
-        ltp = float(latest["Close"])
         open_price = float(latest["Open"])
-        volume = float(latest["Volume"])
         if previous_close <= 0 or open_price <= 0:
             continue
+
+        # Prefer the latest one-minute close for LTP during the session.
+        # Use today's accumulated one-minute volume/value for activity metrics.
+        ltp = float(latest["Close"])
+        volume = float(latest["Volume"])
+        current_value = ltp * volume
+        live_frame = intraday_data.get(ticker)
+        if live_frame is not None and not live_frame.empty:
+            live_frame = live_frame.copy()
+            live_frame.index = pd.to_datetime(live_frame.index)
+            if getattr(live_frame.index, "tz", None) is not None:
+                live_frame.index = live_frame.index.tz_convert("Asia/Kolkata").tz_localize(None)
+            live_frame = live_frame.sort_index()
+            session_bars = live_frame.loc[live_frame.index.date == today_ist]
+            if not session_bars.empty:
+                last_minute = session_bars.dropna(subset=["Close"]).iloc[-1]
+                ltp = float(last_minute["Close"])
+                if "Volume" in session_bars.columns:
+                    volume = float(session_bars["Volume"].fillna(0).sum())
+                    current_value = float(
+                        (session_bars["Close"].fillna(0) * session_bars["Volume"].fillna(0)).sum()
+                    )
+                latest_date = today_ist
+
 
         monthly_change = ltp - previous_close
         monthly_pct = monthly_change / previous_close * 100.0
@@ -106,7 +159,6 @@ def build_metrics(universe: pd.DataFrame, price_data: dict[str, pd.DataFrame]) -
         last_20 = valid.tail(20)
         avg_value = float((last_20["Close"].astype(float) * last_20["Volume"].astype(float)).mean())
         avg_volume = float(last_20["Volume"].astype(float).mean())
-        current_value = ltp * volume
         relative_volume = volume / avg_volume if avg_volume > 0 else float("nan")
 
         rows.append({
@@ -160,8 +212,18 @@ def render_table(title: str, frame: pd.DataFrame, key: str) -> None:
     )
 
 
+# Auto-rerun every minute only during regular NSE cash-market hours (IST).
+now_ist = pd.Timestamp.now(tz="Asia/Kolkata")
+market_open = now_ist.weekday() < 5 and (
+    (now_ist.hour, now_ist.minute) >= (9, 15)
+    and (now_ist.hour, now_ist.minute) <= (15, 30)
+)
+if market_open:
+    from streamlit_autorefresh import st_autorefresh
+    st_autorefresh(interval=60_000, limit=None, key="nse_market_minute_refresh")
+
 st.title("📈 Nifty 500 Monthly Gainers & Losers")
-st.caption("Nifty 500 monthly movers • Liquidity-first intraday screening • Yahoo Finance daily OHLCV")
+st.caption("LTP refreshes every 1 minute during NSE regular trading hours (09:15–15:30 IST), subject to Yahoo Finance data availability.")
 
 with st.sidebar:
     st.header("⚙️ Scanner settings")
@@ -188,11 +250,12 @@ with st.sidebar:
     refresh = st.button("🔄 Refresh market data", use_container_width=True)
     st.divider()
     st.caption(f"Cache duration: {CACHE_TTL // 60} minutes")
-    st.caption("Yahoo daily bars are not guaranteed live ticks. Confirm live prices, spreads, and order-book depth with your broker.")
+    st.caption("One-minute Yahoo bars are indicative and may be delayed or unavailable. Confirm live prices, spreads, and order-book depth with your broker.")
 
 if refresh:
     load_universe.clear()
     download_prices.clear()
+    download_intraday.clear()
     st.rerun()
 
 try:
@@ -201,9 +264,14 @@ try:
     if constituents.empty:
         st.error("The Nifty 500 constituent list returned no symbols.")
         st.stop()
-    with st.spinner(f"Downloading daily prices for {len(constituents)} stocks from Yahoo Finance…"):
-        prices = download_prices(tuple(constituents["Yahoo Ticker"].tolist()))
-    metrics = build_metrics(constituents, prices)
+    tickers = tuple(constituents["Yahoo Ticker"].tolist())
+    with st.spinner(f"Loading daily history for {len(constituents)} Nifty 500 stocks…"):
+        prices = download_prices(tickers)
+    intraday = {}
+    if market_open:
+        with st.spinner("Refreshing one-minute prices…"):
+            intraday = download_intraday(tickers)
+    metrics = build_metrics(constituents, prices, intraday)
 except Exception as error:
     st.error(f"Unable to load market data: {error}")
     st.info("Check connectivity and try Refresh. NSE or Yahoo Finance may temporarily rate-limit requests.")
@@ -237,7 +305,7 @@ b.metric("Stocks with price data", f"{len(metrics):,}")
 c.metric("Stocks passing liquidity filters", f"{len(qualified):,}")
 d.metric("Latest available data date", str(metrics["Latest Data Date"].max()))
 
-st.info("No LTP/Open direction filter. LTP vs Open shows the ₹ and % distance. Liquidity filters prioritize 20-day turnover, latest-session traded value, and above-normal volume. Monthly return ranks first; active traded value breaks ties.")
+st.info("No LTP/Open direction filter. LTP vs Open shows the ₹ and % distance. During market hours, LTP and current-session volume/traded value use the latest available one-minute Yahoo bars. Daily history supplies monthly returns and 20-day liquidity averages.")
 
 loser_tab, gainer_tab, all_tab, methodology_tab = st.tabs(
     ["🔻 Monthly Losers", "🚀 Monthly Gainers", "📋 All qualifying stocks", "ℹ️ Methodology"]
@@ -266,13 +334,13 @@ with methodology_tab:
         ### Liquidity
         - **20-day average traded value:** average of daily Close × Volume across the latest 20 available sessions.
         - **20-day average volume:** average shares traded per session across those sessions.
-        - **Relative volume:** latest available session's volume divided by 20-day average volume.
+        - **Relative volume:** accumulated one-minute session volume divided by 20-day average daily volume while live bars are available. It is not normalized for time of day.
         - **Activity rank:** ranked by latest-session traded value. **Liquidity rank:** ranked by 20-day average traded value.
 
         ### Data limitations
         - Yahoo Finance through yfinance is an unofficial data source; data can be delayed,
           incomplete, rate-limited, or unavailable for some symbols.
-        - LTP is the latest available daily Close, not a guaranteed live tick. The latest daily candle may be incomplete during market hours, delayed, or from the previous session.
+        - During regular NSE hours the app requests one-minute Yahoo Finance bars and uses the latest available minute close as LTP. The page reruns every 60 seconds. This is not an exchange-grade live feed; Yahoo can delay, omit, or rate-limit updates. Outside market hours, the last daily close is shown.
         - A stock is omitted when its prior-month closing baseline is not present in the downloaded history.
         - Average traded value is a liquidity proxy, not exchange-reported turnover. Daily volume may be incomplete during market hours; relative volume is not normalized for time of day.
         - High turnover does not guarantee tight bid-ask spreads, order-book depth, execution quality, or suitability for an individual trader. Confirm live quotes, spreads, and depth with your broker.
