@@ -39,7 +39,7 @@ def load_universe() -> pd.DataFrame:
     return universe.reset_index(drop=True)
 
 
-@st.cache_data(ttl=CACHE_TTL, show_spinner=False)
+@st.cache_data(ttl=300, show_spinner=False)
 def download_prices(tickers: tuple[str, ...]) -> dict[str, pd.DataFrame]:
     """Download daily OHLCV in batches and return one frame per Yahoo ticker."""
     all_prices: dict[str, pd.DataFrame] = {}
@@ -97,7 +97,7 @@ def download_intraday(tickers: tuple[str, ...]) -> dict[str, pd.DataFrame]:
 INDEX_TICKERS = {"Nifty 50": "^NSEI", "Nifty 100": "^CNX100", "Nifty 500": "^CRSLDX"}
 
 
-@st.cache_data(ttl=900, show_spinner=False)
+@st.cache_data(ttl=300, show_spinner=False)
 def download_index_daily() -> dict[str, pd.DataFrame]:
     """Daily index bars provide the previous completed session close."""
     tickers = list(INDEX_TICKERS.values())
@@ -387,7 +387,7 @@ with st.sidebar:
     rows_per_table = st.slider("Maximum rows per table", 10, 200, 50, 10)
     refresh = st.button("🔄 Refresh market data", use_container_width=True)
     st.divider()
-    st.caption(f"Cache duration: {CACHE_TTL // 60} minutes")
+    st.caption("Daily price cache: 5 minutes · Universe cache: 15 minutes")
     st.caption("One-minute Yahoo bars are indicative and may be delayed or unavailable. Confirm live prices, spreads, and order-book depth with your broker.")
 
 if refresh:
