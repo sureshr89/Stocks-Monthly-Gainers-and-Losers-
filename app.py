@@ -241,7 +241,7 @@ def build_metrics(
             continue
 
         # Monthly return and liquidity metrics use completed daily data only.
-        # Intraday bars update LTP/Open distance and the 09:15-09:30 opening range.
+        # Intraday bars update LTP and today's Open only.
         ltp = float(latest["Close"])
         volume = float(latest["Volume"])
         current_value = ltp * volume
