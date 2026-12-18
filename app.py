@@ -331,10 +331,11 @@ def scan_wick_rejections(
         body = abs(float(candle["Close"] - candle["Open"]))
         upper_wick = float(candle["High"] - max(candle["Open"], candle["Close"]))
         lower_wick = float(min(candle["Open"], candle["Close"]) - candle["Low"])
-        body_floor = max(body, 0.01)
+        body_pct = body / candle_range * 100.0
         wick = upper_wick if wick_side == "upper" else lower_wick
         wick_pct = wick / candle_range * 100.0
-        if wick >= 2.0 * body_floor and wick_pct >= 40.0:
+        # Reject doji-like candles: the real body must be at least 20% of total range.
+        if body_pct >= 20.0 and wick >= 2.0 * body and wick_pct >= 40.0:
             rows.append({
                 "Company": stock["Company"],
                 "Symbol": stock["Symbol"],
@@ -539,7 +540,7 @@ with loser_tab:
 with gainer_tab:
     render_table("Monthly Gainers · biggest gain first", gainers, "nifty500_monthly_gainers")
 with wick_tab:
-    st.caption("Buy-side: long lower wicks among Monthly Gainers. Sell-side: long upper wicks among Monthly Losers. Only the latest completed 5-minute candle per stock is checked; a qualifying wick is at least 2× the candle body and at least 40% of the candle range.")
+    st.caption("Buy-side: long lower wicks among Monthly Gainers. Sell-side: long upper wicks among Monthly Losers. Only the latest completed 5-minute candle per stock is checked. Doji-like candles are excluded: the body must be at least 20% of the candle range, and the wick must be at least 2× the body and at least 40% of the range.")
     if not market_open:
         st.info("The 5-minute scanner runs during NSE market hours. Open the app during market hours to see today's completed 5-minute rejection candles.")
     buy_tab, sell_tab = st.tabs(["🟢 Buy-side · Lower Wicks / Gainers", "🔴 Sell-side · Upper Wicks / Losers"])
