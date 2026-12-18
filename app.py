@@ -94,6 +94,100 @@ def download_intraday(tickers: tuple[str, ...]) -> dict[str, pd.DataFrame]:
     return live_prices
 
 
+INDEX_TICKERS = {"Nifty 50": "^NSEI", "Nifty 100": "^CNX100"}
+
+
+@st.cache_data(ttl=900, show_spinner=False)
+def download_index_daily() -> dict[str, pd.DataFrame]:
+    """Daily index bars provide the previous completed session close."""
+    tickers = list(INDEX_TICKERS.values())
+    downloaded = yf.download(
+        tickers=tickers, period="5d", interval="1d", group_by="ticker",
+        auto_adjust=False, actions=False, progress=False, threads=True, timeout=25,
+    )
+    result: dict[str, pd.DataFrame] = {}
+    if downloaded is None or downloaded.empty or not isinstance(downloaded.columns, pd.MultiIndex):
+        return result
+    top_level = set(downloaded.columns.get_level_values(0))
+    for label, ticker in INDEX_TICKERS.items():
+        if ticker in top_level:
+            frame = downloaded[ticker].copy().dropna(how="all")
+            if not frame.empty:
+                result[label] = frame
+    return result
+
+
+@st.cache_data(ttl=50, show_spinner=False)
+def download_index_intraday() -> dict[str, pd.DataFrame]:
+    """Fetch one-minute index bars for Nifty 50 and Nifty 100."""
+    tickers = list(INDEX_TICKERS.values())
+    downloaded = yf.download(
+        tickers=tickers, period="1d", interval="1m", group_by="ticker",
+        auto_adjust=False, actions=False, progress=False, threads=True, timeout=25,
+        prepost=False,
+    )
+    result: dict[str, pd.DataFrame] = {}
+    if downloaded is None or downloaded.empty or not isinstance(downloaded.columns, pd.MultiIndex):
+        return result
+    top_level = set(downloaded.columns.get_level_values(0))
+    for label, ticker in INDEX_TICKERS.items():
+        if ticker in top_level:
+            frame = downloaded[ticker].copy().dropna(how="all")
+            if not frame.empty:
+                result[label] = frame
+    return result
+
+
+def build_index_snapshot(
+    daily_data: dict[str, pd.DataFrame],
+    intraday_data: dict[str, pd.DataFrame],
+    live: bool,
+) -> dict[str, dict[str, float | str]]:
+    """Combine latest index minute bar with the previous completed daily close."""
+    today = pd.Timestamp.now(tz="Asia/Kolkata").date()
+    snapshot: dict[str, dict[str, float | str]] = {}
+    for label in INDEX_TICKERS:
+        daily = daily_data.get(label)
+        if daily is None or daily.empty:
+            continue
+        daily = daily.copy()
+        daily.index = pd.to_datetime(daily.index)
+        if getattr(daily.index, "tz", None) is not None:
+            daily.index = daily.index.tz_convert("Asia/Kolkata").tz_localize(None)
+        daily = daily.sort_index().dropna(subset=["Close"])
+        if daily.empty:
+            continue
+        prior = daily.loc[daily.index.date < today]
+        if prior.empty:
+            continue
+        previous_close = float(prior.iloc[-1]["Close"])
+        ltp = float(daily.iloc[-1]["Close"])
+        open_price = float(daily.iloc[-1]["Open"]) if pd.notna(daily.iloc[-1]["Open"]) else ltp
+        latest_time = str(pd.Timestamp(daily.index[-1]))
+        if live:
+            minute = intraday_data.get(label)
+            if minute is not None and not minute.empty:
+                minute = minute.copy()
+                minute.index = pd.to_datetime(minute.index)
+                if getattr(minute.index, "tz", None) is not None:
+                    minute.index = minute.index.tz_convert("Asia/Kolkata").tz_localize(None)
+                minute = minute.sort_index()
+                session = minute.loc[minute.index.date == today].dropna(subset=["Close"])
+                if not session.empty:
+                    ltp = float(session.iloc[-1]["Close"])
+                    first_open = session.iloc[0].get("Open")
+                    if pd.notna(first_open) and float(first_open) > 0:
+                        open_price = float(first_open)
+                    latest_time = str(pd.Timestamp(session.index[-1]))
+        change = ltp - previous_close
+        change_pct = change / previous_close * 100 if previous_close else 0.0
+        snapshot[label] = {
+            "LTP": ltp, "Open": open_price, "Previous Close": previous_close,
+            "Change": change, "Change %": change_pct, "Latest Bar": latest_time,
+        }
+    return snapshot
+
+
 def build_metrics(
     universe: pd.DataFrame,
     price_data: dict[str, pd.DataFrame],
@@ -228,6 +322,28 @@ if market_open:
     st_autorefresh(interval=60_000, limit=None, key="nse_market_minute_refresh")
 
 st.title("📈 Nifty 500 Monthly Gainers & Losers")
+
+st.subheader("🇮🇳 Market Indices")
+if index_snapshot:
+    index_cols = st.columns(2)
+    for col, index_name in zip(index_cols, ["Nifty 50", "Nifty 100"]):
+        quote = index_snapshot.get(index_name)
+        with col:
+            if quote:
+                col.metric(
+                    index_name,
+                    f'{quote["LTP"]:,.2f}',
+                    f'{quote["Change"]:+,.2f} ({quote["Change %"]:+.2f}%)',
+                )
+                col.caption(
+                    f'Open: {quote["Open"]:,.2f} · Previous close: {quote["Previous Close"]:,.2f} · '
+                    f'Latest bar: {quote["Latest Bar"]}'
+                )
+            else:
+                col.warning(f"{index_name} data is temporarily unavailable.")
+else:
+    st.warning("Nifty 50 / Nifty 100 index data is temporarily unavailable from Yahoo Finance.")
+
 st.caption("LTP refreshes every 1 minute during NSE regular trading hours (09:15–15:30 IST), subject to Yahoo Finance data availability.")
 
 with st.sidebar:
@@ -261,6 +377,8 @@ if refresh:
     load_universe.clear()
     download_prices.clear()
     download_intraday.clear()
+    download_index_daily.clear()
+    download_index_intraday.clear()
     st.rerun()
 
 try:
@@ -277,6 +395,9 @@ try:
         with st.spinner("Refreshing one-minute prices…"):
             intraday = download_intraday(tickers)
     metrics = build_metrics(constituents, prices, intraday)
+    index_daily = download_index_daily()
+    index_intraday = download_index_intraday() if market_open else {}
+    index_snapshot = build_index_snapshot(index_daily, index_intraday, market_open)
 except Exception as error:
     st.error(f"Unable to load market data: {error}")
     st.info("Check connectivity and try Refresh. NSE or Yahoo Finance may temporarily rate-limit requests.")
