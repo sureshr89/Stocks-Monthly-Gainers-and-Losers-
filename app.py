@@ -113,12 +113,17 @@ def build_metrics(universe: pd.DataFrame, price_data: dict[str, pd.DataFrame]) -
             "Company": company, "Symbol": symbol, "LTP": ltp, "Open": open_price,
             "Previous Month Close": previous_close,
             "Monthly Change ₹": monthly_change, "Monthly Change %": monthly_pct,
+            "LTP vs Open ₹": ltp - open_price, "LTP vs Open %": day_pct,
             "Day Change %": day_pct, "Today's Volume": int(volume),
             "20D Avg Volume": int(avg_volume), "Today's Traded Value ₹": current_value,
             "20D Avg Traded Value ₹": avg_value, "Relative Volume": relative_volume,
             "Latest Data Date": latest_date.isoformat(), "Yahoo Ticker": ticker,
         })
-    return pd.DataFrame(rows)
+    metrics = pd.DataFrame(rows)
+    if not metrics.empty:
+        metrics["Liquidity Rank"] = metrics["20D Avg Traded Value ₹"].rank(method="min", ascending=False).astype(int)
+        metrics["Today's Activity Rank"] = metrics["Today's Traded Value ₹"].rank(method="min", ascending=False).astype(int)
+    return metrics
 
 
 def render_table(title: str, frame: pd.DataFrame, key: str) -> None:
@@ -141,6 +146,10 @@ def render_table(title: str, frame: pd.DataFrame, key: str) -> None:
             "Today's Traded Value ₹": st.column_config.NumberColumn(format="₹%.0f"),
             "20D Avg Traded Value ₹": st.column_config.NumberColumn(format="₹%.0f"),
             "Relative Volume": st.column_config.NumberColumn(format="%.2fx"),
+            "LTP vs Open ₹": st.column_config.NumberColumn(format="₹%.2f"),
+            "LTP vs Open %": st.column_config.NumberColumn(format="%.2f%%"),
+            "Liquidity Rank": st.column_config.NumberColumn(format="%d"),
+            "Today's Activity Rank": st.column_config.NumberColumn(format="%d"),
         },
         key=key,
     )
@@ -152,14 +161,19 @@ def render_table(title: str, frame: pd.DataFrame, key: str) -> None:
 
 
 st.title("📈 Nifty 500 Monthly Gainers & Losers")
-st.caption("Monthly performance and liquidity scanner • Yahoo Finance data • Both lists require LTP below the latest session's Open")
+st.caption("Nifty 500 monthly movers • Liquidity-first intraday screening • Yahoo Finance daily OHLCV")
 
 with st.sidebar:
     st.header("⚙️ Scanner settings")
-    min_avg_value_lakh = st.number_input(
-        "Minimum 20-day average traded value (₹ lakh)",
-        min_value=0.0, max_value=100000.0, value=5.0, step=5.0,
-        help="Liquidity threshold: average daily Close × Volume over the latest 20 sessions.",
+    min_avg_value_crore = st.number_input(
+        "Minimum 20-day average traded value (₹ crore)",
+        min_value=0.0, max_value=100000.0, value=5.0, step=1.0,
+        help="Higher threshold favors consistently liquid stocks; based on average daily Close × Volume over 20 sessions.",
+    )
+    min_latest_value_crore = st.number_input(
+        "Minimum latest-session traded value (₹ crore)",
+        min_value=0.0, max_value=100000.0, value=1.0, step=0.5,
+        help="Requires meaningful traded value in the latest available session.",
     )
     min_avg_volume = st.number_input(
         "Minimum 20-day average volume (shares)",
@@ -167,14 +181,14 @@ with st.sidebar:
     )
     min_relative_volume = st.number_input(
         "Minimum relative volume (x)", min_value=0.0, max_value=100.0,
-        value=0.0, step=0.25,
-        help="Latest available daily volume divided by 20-session average volume.",
+        value=0.75, step=0.25,
+        help="Latest available session volume divided by 20-session average volume; above 1 means higher-than-usual activity.",
     )
     rows_per_table = st.slider("Maximum rows per table", 10, 200, 50, 10)
     refresh = st.button("🔄 Refresh market data", use_container_width=True)
     st.divider()
     st.caption(f"Cache duration: {CACHE_TTL // 60} minutes")
-    st.caption("LTP is the latest available daily Close, not a guaranteed live quote.")
+    st.caption("Yahoo daily bars are not guaranteed live ticks. Confirm live prices, spreads, and order-book depth with your broker.")
 
 if refresh:
     load_universe.clear()
@@ -200,27 +214,30 @@ if metrics.empty:
     st.stop()
 
 liquid = metrics[
-    (metrics["20D Avg Traded Value ₹"] >= min_avg_value_lakh * 100_000)
+    (metrics["20D Avg Traded Value ₹"] >= min_avg_value_crore * 10_000_000)
+    & (metrics["Today's Traded Value ₹"] >= min_latest_value_crore * 10_000_000)
     & (metrics["20D Avg Volume"] >= min_avg_volume)
     & (metrics["Relative Volume"].fillna(0) >= min_relative_volume)
 ].copy()
 
-# User-requested LTP-below-open filter is applied to BOTH monthly movers tables.
-below_open = liquid[liquid["LTP"] < liquid["Open"]].copy()
-losers = below_open[below_open["Monthly Change %"] < 0].sort_values(
-    ["Monthly Change %", "20D Avg Traded Value ₹"], ascending=[True, False]
+# Keep both sides of the Open; display the distance rather than filtering by it.
+qualified = liquid.copy()
+losers = qualified[qualified["Monthly Change %"] < 0].sort_values(
+    ["Monthly Change %", "Today's Traded Value ₹", "20D Avg Traded Value ₹"],
+    ascending=[True, False, False],
 ).head(rows_per_table)
-gainers = below_open[below_open["Monthly Change %"] > 0].sort_values(
-    ["Monthly Change %", "20D Avg Traded Value ₹"], ascending=[False, False]
+gainers = qualified[qualified["Monthly Change %"] > 0].sort_values(
+    ["Monthly Change %", "Today's Traded Value ₹", "20D Avg Traded Value ₹"],
+    ascending=[False, False, False],
 ).head(rows_per_table)
 
 a, b, c, d = st.columns(4)
 a.metric("Nifty 500 constituents", f"{len(constituents):,}")
 b.metric("Stocks with price data", f"{len(metrics):,}")
-c.metric("Liquid stocks below Open", f"{len(below_open):,}")
+c.metric("Stocks passing liquidity filters", f"{len(qualified):,}")
 d.metric("Latest available data date", str(metrics["Latest Data Date"].max()))
 
-st.info("Liquidity filters remove thinly traded names. Movers are ranked by monthly percentage change; ties are ordered by higher 20-day average traded value.")
+st.info("No LTP/Open direction filter. LTP vs Open shows the ₹ and % distance. Liquidity filters prioritize 20-day turnover, latest-session traded value, and above-normal volume. Monthly return ranks first; active traded value breaks ties.")
 
 loser_tab, gainer_tab, all_tab, methodology_tab = st.tabs(
     ["🔻 Monthly Losers", "🚀 Monthly Gainers", "📋 All qualifying stocks", "ℹ️ Methodology"]
@@ -230,10 +247,10 @@ with loser_tab:
 with gainer_tab:
     render_table("Monthly Gainers · biggest gain first", gainers, "nifty500_monthly_gainers")
 with all_tab:
-    all_rows = below_open.sort_values(
-        ["20D Avg Traded Value ₹", "Monthly Change %"], ascending=[False, True]
+    all_rows = qualified.sort_values(
+        ["Today's Traded Value ₹", "20D Avg Traded Value ₹"], ascending=[False, False]
     ).head(500)
-    render_table("All qualifying liquid stocks · highest traded value first", all_rows, "nifty500_filtered_stocks")
+    render_table("Most active qualifying stocks · latest traded value first", all_rows, "nifty500_filtered_stocks")
 with methodology_tab:
     st.markdown(
         """
@@ -241,23 +258,25 @@ with methodology_tab:
         (Latest available daily Close − previous calendar month's final available Close)
         ÷ previous calendar month's final available Close × 100.
 
-        ### LTP below Open
-        The latest available daily Close must be lower than the Open from that same daily bar.
-        This screen is applied to both gainers and losers.
+        ### LTP distance from Open
+        LTP vs Open ₹ = latest available Close − latest available session Open.
+        LTP vs Open % = (latest available Close − Open) / Open × 100.
+        Positive means above Open; negative means below Open. Neither direction is filtered out.
 
         ### Liquidity
         - **20-day average traded value:** average of daily Close × Volume across the latest 20 available sessions.
         - **20-day average volume:** average shares traded per session across those sessions.
         - **Relative volume:** latest available session's volume divided by 20-day average volume.
+        - **Activity rank:** ranked by latest-session traded value. **Liquidity rank:** ranked by 20-day average traded value.
 
         ### Data limitations
         - Yahoo Finance through yfinance is an unofficial data source; data can be delayed,
           incomplete, rate-limited, or unavailable for some symbols.
-        - The LTP displayed is the latest available daily Close, not a live tick quote.
-          On a market holiday or before a new daily bar is available, the previous session is used.
+        - LTP is the latest available daily Close, not a guaranteed live tick. The latest daily candle may be incomplete during market hours, delayed, or from the previous session.
         - A stock is omitted when its prior-month closing baseline is not present in the downloaded history.
-        - Average traded value is a liquidity proxy, not exchange-reported turnover.
-        - This tool is for screening and education, not investment advice.
+        - Average traded value is a liquidity proxy, not exchange-reported turnover. Daily volume may be incomplete during market hours; relative volume is not normalized for time of day.
+        - High turnover does not guarantee tight bid-ask spreads, order-book depth, execution quality, or suitability for an individual trader. Confirm live quotes, spreads, and depth with your broker.
+        - This is a screening aid, not a recommendation or investment advice.
         """
     )
 
