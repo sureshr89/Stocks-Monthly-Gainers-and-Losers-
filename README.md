@@ -11,6 +11,8 @@ A Streamlit stock screener for Nifty 500 equities, powered by Yahoo Finance dail
 - Relative-volume filter (latest available volume divided by 20-session average volume).
 - Biggest monthly percentage movers rank first; ties prioritize higher 20-day average traded value.
 - Filtered-stock table, summary metrics, CSV downloads, cached data, and manual refresh.
+- One-minute refresh of Nifty 50 (`^NSEI`) and Nifty 100 (`^CNX100`) index quotes during regular NSE cash-market hours (09:15–15:30 IST), when Yahoo Finance supplies minute bars.
+- One-minute refresh of stock LTP/current-session volume during market hours, with the daily history used for monthly returns and 20-session liquidity averages.
 
 ## Run locally
 
@@ -49,7 +51,7 @@ streamlit run app.py
 - Displayed LTP is the latest daily Close available from Yahoo Finance. It is not guaranteed to be a live quote.
 - The LTP-below-Open filter compares the latest available daily Close and Open from the same daily candle.
 - 20-day average traded value = mean of daily Close × Volume over up to 20 available sessions. This is a liquidity proxy.
-- Yahoo Finance is unofficial and can delay, omit, or rate-limit data.
+- Yahoo Finance is unofficial and can delay, omit, or rate-limit data. One-minute index and stock values are indicative, not exchange-grade real-time quotes; refresh frequency does not guarantee a new quote each minute. Check live broker prices, spreads, and market depth before trading.
 - Optional environment variable \`NIFTY500_CSV_URL\` can override the constituents CSV URL; the replacement CSV must contain a \`Symbol\` column.
 
 For screening and education only; not investment advice.
