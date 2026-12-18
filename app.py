@@ -286,6 +286,76 @@ def build_metrics(
     return metrics
 
 
+
+def scan_upper_wick_rejections(
+    candidates: pd.DataFrame,
+    intraday_data: dict[str, pd.DataFrame],
+) -> pd.DataFrame:
+    """Find latest completed 5-minute upper-wick rejection candle in monthly movers only."""
+    now_ist = pd.Timestamp.now(tz="Asia/Kolkata")
+    now_naive = now_ist.tz_localize(None)
+    rows: list[dict] = []
+    if candidates.empty:
+        return pd.DataFrame()
+
+    for row in candidates.itertuples(index=False):
+        ticker = getattr(row, "_")
+        # Use column-based access below because DataFrame column names contain spaces.
+        stock = candidates.loc[candidates["Yahoo Ticker"] == ticker].iloc[0]
+        minute = intraday_data.get(ticker)
+        if minute is None or minute.empty:
+            continue
+        frame = minute.copy()
+        frame.index = pd.to_datetime(frame.index)
+        if getattr(frame.index, "tz", None) is not None:
+            frame.index = frame.index.tz_convert("Asia/Kolkata").tz_localize(None)
+        frame = frame.sort_index()
+        frame = frame.loc[frame.index.date == now_ist.date()]
+        frame = frame.dropna(subset=["Open", "High", "Low", "Close"])
+        if frame.empty:
+            continue
+
+        candles = frame.resample(
+            "5min", origin="start_day", offset="9h15min", label="left", closed="left"
+        ).agg({"Open": "first", "High": "max", "Low": "min", "Close": "last", "Volume": "sum"})
+        # Only use fully completed 5-minute candles; never classify a forming candle.
+        candles = candles.loc[(candles.index + pd.Timedelta(minutes=5)) <= now_naive]
+        candles = candles.dropna(subset=["Open", "High", "Low", "Close"])
+        if candles.empty:
+            continue
+
+        candle = candles.iloc[-1]
+        candle_time = candles.index[-1]
+        candle_range = float(candle["High"] - candle["Low"])
+        if candle_range <= 0:
+            continue
+        body = abs(float(candle["Close"] - candle["Open"]))
+        upper_wick = float(candle["High"] - max(candle["Open"], candle["Close"]))
+        body_floor = max(body, 0.01)
+        upper_pct = upper_wick / candle_range * 100.0
+        if upper_wick >= 2.0 * body_floor and upper_pct >= 40.0:
+            rows.append({
+                "Company": stock["Company"],
+                "Symbol": stock["Symbol"],
+                "Monthly Change %": stock["Monthly Change %"],
+                "Candle Time": candle_time.strftime("%H:%M"),
+                "5m Open": float(candle["Open"]),
+                "5m High": float(candle["High"]),
+                "5m Low": float(candle["Low"]),
+                "5m Close": float(candle["Close"]),
+                "Upper Wick ₹": upper_wick,
+                "Upper Wick % Range": upper_pct,
+                "5m Volume": int(candle.get("Volume", 0)),
+                "LTP": float(stock["LTP"]),
+                "Yahoo Ticker": ticker,
+            })
+    result = pd.DataFrame(rows)
+    if not result.empty:
+        result = result.sort_values(
+            ["Upper Wick % Range", "Upper Wick ₹"], ascending=[False, False]
+        )
+    return result
+
 def render_table(title: str, frame: pd.DataFrame, key: str) -> None:
     st.subheader(title)
     if frame.empty:
@@ -444,6 +514,10 @@ losers = loser_candidates.sort_values(
     ascending=[True, False],
 ).head(rows_per_table)
 
+# Scan 5-minute upper-wick rejection candles only within the monthly mover universe.
+upper_wick_gainers = scan_upper_wick_rejections(gainer_candidates, intraday) if market_open else pd.DataFrame()
+upper_wick_losers = scan_upper_wick_rejections(loser_candidates, intraday) if market_open else pd.DataFrame()
+
 a, b, c, d = st.columns(4)
 a.metric("Nifty 500 constituents", f"{len(constituents):,}")
 b.metric("Stocks with price data", f"{len(metrics):,}")
@@ -455,13 +529,22 @@ if market_open:
 else:
     st.info("Planning view: monthly gainers and losers are ranked by the latest completed trading session. LTP, monthly performance and liquidity metrics are shown without any breakout filter.")
 
-loser_tab, gainer_tab, all_tab, methodology_tab = st.tabs(
-    ["🔻 Monthly Losers", "🚀 Monthly Gainers", "📋 All qualifying stocks", "ℹ️ Methodology"]
+loser_tab, gainer_tab, upper_wick_tab, all_tab, methodology_tab = st.tabs(
+    ["🔻 Monthly Losers", "🚀 Monthly Gainers", "🕯️ 5m Upper Wick Rejections", "📋 All qualifying stocks", "ℹ️ Methodology"]
 )
 with loser_tab:
     render_table("Monthly Losers · biggest loss first", losers, "nifty500_monthly_losers")
 with gainer_tab:
     render_table("Monthly Gainers · biggest gain first", gainers, "nifty500_monthly_gainers")
+with upper_wick_tab:
+    st.caption("Only stocks already in the monthly gainers/losers universe are scanned. Shows the latest completed 5-minute candle per stock. A long upper wick is at least 2× the candle body and at least 40% of the candle range.")
+    if not market_open:
+        st.info("The 5-minute scanner runs during NSE market hours. Open the app during market hours to see today's completed 5-minute rejection candles.")
+    wick_gainer_tab, wick_loser_tab = st.tabs(["Gainer-list rejections", "Loser-list rejections"])
+    with wick_gainer_tab:
+        render_table("5-minute upper-wick rejections · Monthly Gainers", upper_wick_gainers, "monthly_gainers_5m_upper_wicks")
+    with wick_loser_tab:
+        render_table("5-minute upper-wick rejections · Monthly Losers", upper_wick_losers, "monthly_losers_5m_upper_wicks")
 with all_tab:
     all_rows = qualified.sort_values(
         ["Today's Traded Value ₹", "20D Avg Traded Value ₹"], ascending=[False, False]
@@ -488,7 +571,7 @@ with methodology_tab:
         ### Data limitations
         - Yahoo Finance through yfinance is an unofficial data source; data can be delayed,
           incomplete, rate-limited, or unavailable for some symbols.
-        - During regular NSE hours the app requests one-minute Yahoo Finance bars for LTP, today's Open, and the opening-range breakout check. The page reruns every 60 seconds. This is not an exchange-grade live feed; Yahoo can delay, omit, or rate-limit updates. Outside market hours, no current-session breakout signal is available.
+        - During regular NSE hours the app requests one-minute Yahoo Finance bars for LTP, today's Open, and the 5-minute upper-wick scanner. The page reruns every 60 seconds. This is not an exchange-grade live feed; Yahoo can delay, omit, or rate-limit updates. Outside market hours, no current-session breakout signal is available.
         - A stock is omitted when its prior-month closing baseline is not present in the downloaded history.
         - Average traded value is a liquidity proxy, not exchange-reported turnover. Monthly returns, average liquidity, and latest-session activity metrics use completed daily sessions only; today's partial session is excluded.
         - High turnover does not guarantee tight bid-ask spreads, order-book depth, execution quality, or suitability for an individual trader. Confirm live quotes, spreads, and depth with your broker.
