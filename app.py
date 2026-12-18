@@ -323,27 +323,6 @@ if market_open:
 
 st.title("📈 Nifty 500 Monthly Gainers & Losers")
 
-st.subheader("🇮🇳 Market Indices")
-if index_snapshot:
-    index_cols = st.columns(2)
-    for col, index_name in zip(index_cols, ["Nifty 50", "Nifty 100"]):
-        quote = index_snapshot.get(index_name)
-        with col:
-            if quote:
-                col.metric(
-                    index_name,
-                    f'{quote["LTP"]:,.2f}',
-                    f'{quote["Change"]:+,.2f} ({quote["Change %"]:+.2f}%)',
-                )
-                col.caption(
-                    f'Open: {quote["Open"]:,.2f} · Previous close: {quote["Previous Close"]:,.2f} · '
-                    f'Latest bar: {quote["Latest Bar"]}'
-                )
-            else:
-                col.warning(f"{index_name} data is temporarily unavailable.")
-else:
-    st.warning("Nifty 50 / Nifty 100 index data is temporarily unavailable from Yahoo Finance.")
-
 st.caption("LTP refreshes every 1 minute during NSE regular trading hours (09:15–15:30 IST), subject to Yahoo Finance data availability.")
 
 with st.sidebar:
@@ -402,6 +381,27 @@ except Exception as error:
     st.error(f"Unable to load market data: {error}")
     st.info("Check connectivity and try Refresh. NSE or Yahoo Finance may temporarily rate-limit requests.")
     st.stop()
+
+st.subheader("🇮🇳 Market Indices")
+if index_snapshot:
+    index_cols = st.columns(2)
+    for col, index_name in zip(index_cols, ["Nifty 50", "Nifty 100"]):
+        quote = index_snapshot.get(index_name)
+        with col:
+            if quote:
+                col.metric(
+                    index_name,
+                    f'{quote["LTP"]:,.2f}',
+                    f'{quote["Change"]:+,.2f} ({quote["Change %"]:+.2f}%)',
+                )
+                col.caption(
+                    f'Open: {quote["Open"]:,.2f} · Previous close: {quote["Previous Close"]:,.2f} · '
+                    f'Latest bar: {quote["Latest Bar"]}'
+                )
+            else:
+                col.warning(f"{index_name} data is temporarily unavailable.")
+else:
+    st.warning("Nifty 50 / Nifty 100 index data is temporarily unavailable from Yahoo Finance.")
 
 if metrics.empty:
     st.warning("No usable price history was returned. Try again later.")
