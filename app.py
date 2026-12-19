@@ -398,20 +398,39 @@ if market_open or post_close_refresh:
 
 st.markdown("""
 <style>
-/* Constrain the scanner dashboard to the phone viewport and force two equal columns. */
-.st-key-scanner_dashboard { width:100% !important; max-width:100% !important; min-width:0 !important; overflow:hidden !important; }
-.st-key-scanner_dashboard [data-testid="stHorizontalBlock"] { display:flex !important; flex-direction:row !important; flex-wrap:nowrap !important; width:100% !important; max-width:100% !important; min-width:0 !important; gap:8px !important; }
-.st-key-scanner_dashboard [data-testid="stHorizontalBlock"] > [data-testid="column"] { display:block !important; flex:0 0 calc(50% - 4px) !important; width:calc(50% - 4px) !important; max-width:calc(50% - 4px) !important; min-width:0 !important; box-sizing:border-box !important; }
-.st-key-scanner_dashboard [data-testid="stVerticalBlock"], .st-key-scanner_dashboard [data-testid="stElementContainer"], .st-key-scanner_dashboard [data-testid="stMarkdownContainer"] { min-width:0 !important; max-width:100% !important; box-sizing:border-box !important; }
-.st-key-scanner_dashboard h3 { font-size:clamp(.82rem, 2.8vw, 1.05rem) !important; line-height:1.2 !important; overflow-wrap:anywhere !important; }
-.st-key-scanner_dashboard [data-testid="stMetricValue"] { font-size:clamp(1.05rem, 3.6vw, 1.45rem) !important; }
-.st-key-scanner_dashboard [data-testid="stButton"], .st-key-scanner_dashboard [data-testid="stButton"] button { width:100% !important; min-width:0 !important; box-sizing:border-box !important; white-space:normal !important; overflow-wrap:anywhere !important; padding:.4rem .2rem !important; font-size:clamp(.65rem, 2.3vw, .78rem) !important; }
-.st-key-scanner_dashboard [data-testid="stMarkdownContainer"] p { font-size:clamp(.65rem, 2.3vw, .78rem) !important; overflow-wrap:anywhere !important; }
-@media(max-width:600px) {
-  .st-key-scanner_dashboard [data-testid="stHorizontalBlock"] { flex-wrap:nowrap !important; gap:6px !important; }
-  .st-key-scanner_dashboard [data-testid="stHorizontalBlock"] > [data-testid="column"] { flex:0 0 calc(50% - 3px) !important; width:calc(50% - 3px) !important; max-width:calc(50% - 3px) !important; }
+/* Make the actual Streamlit page fit the phone viewport. */
+html, body, [data-testid="stApp"], [data-testid="stAppViewContainer"], [data-testid="stMain"], [data-testid="stMainBlockContainer"] {
+  width:100% !important; max-width:100% !important; min-width:0 !important; box-sizing:border-box !important;
+}
+[data-testid="stMainBlockContainer"] { padding-left:12px !important; padding-right:12px !important; }
+@media(max-width:768px) {
+  [data-testid="stHorizontalBlock"] {
+    display:flex !important; flex-direction:row !important; flex-wrap:nowrap !important;
+    width:100% !important; max-width:100% !important; min-width:0 !important; gap:8px !important;
+    box-sizing:border-box !important;
+  }
+  [data-testid="stHorizontalBlock"] > [data-testid="column"] {
+    display:block !important; flex:0 0 calc(50% - 4px) !important;
+    width:calc(50% - 4px) !important; max-width:calc(50% - 4px) !important;
+    min-width:0 !important; box-sizing:border-box !important;
+  }
+  [data-testid="stVerticalBlock"], [data-testid="stElementContainer"], [data-testid="stMarkdownContainer"] {
+    min-width:0 !important; max-width:100% !important; box-sizing:border-box !important;
+  }
+  .st-key-scanner_dashboard { width:100% !important; max-width:100% !important; min-width:0 !important; overflow:hidden !important; }
+  .st-key-scanner_dashboard h3 { font-size:clamp(.82rem, 2.8vw, 1.05rem) !important; line-height:1.2 !important; overflow-wrap:anywhere !important; }
+  .st-key-scanner_dashboard [data-testid="stMetricValue"] { font-size:clamp(1.05rem, 3.6vw, 1.45rem) !important; }
+  .st-key-scanner_dashboard [data-testid="stButton"], .st-key-scanner_dashboard [data-testid="stButton"] button {
+    width:100% !important; min-width:0 !important; box-sizing:border-box !important;
+    white-space:normal !important; overflow-wrap:anywhere !important; padding:.4rem .2rem !important;
+    font-size:clamp(.65rem, 2.3vw, .78rem) !important;
+  }
+  .st-key-scanner_dashboard [data-testid="stMarkdownContainer"] p {
+    font-size:clamp(.65rem, 2.3vw, .78rem) !important; overflow-wrap:anywhere !important;
+  }
 }
 </style>
+""", unsafe_allow_html=True)
 """, unsafe_allow_html=True)
 
 st.title("📊 TradeMind India | Nifty 500 Scanner")
