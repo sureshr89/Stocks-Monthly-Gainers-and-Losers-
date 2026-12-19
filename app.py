@@ -635,7 +635,6 @@ st.markdown("""
 }
 </style>
 """, unsafe_allow_html=True)
-""", unsafe_allow_html=True)
 
 with st.container(key="scanner_dashboard"):
     st.subheader("Scanner Dashboard")
