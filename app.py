@@ -513,6 +513,54 @@ st.markdown("""
   font-size:1.08rem !important;
   letter-spacing:.01em !important;
 }
+
+/* Final shared card typography: identical font family, heading, label and value sizes. */
+.st-key-index_dashboard [data-testid="stVerticalBlockBorderWrapper"],
+.st-key-scanner_dashboard [data-testid="stVerticalBlockBorderWrapper"],
+.st-key-universe_summary [data-testid="stVerticalBlockBorderWrapper"] {
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Arial, sans-serif !important;
+}
+.st-key-index_dashboard [data-testid="stVerticalBlockBorderWrapper"] h3,
+.st-key-scanner_dashboard [data-testid="stVerticalBlockBorderWrapper"] h3,
+.st-key-universe_summary [data-testid="stVerticalBlockBorderWrapper"] h3,
+.st-key-index_dashboard [data-testid="stVerticalBlockBorderWrapper"] strong,
+.st-key-scanner_dashboard [data-testid="stVerticalBlockBorderWrapper"] strong,
+.st-key-universe_summary [data-testid="stVerticalBlockBorderWrapper"] strong {
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Arial, sans-serif !important;
+  font-size: 16px !important;
+  font-weight: 700 !important;
+  line-height: 1.3 !important;
+  letter-spacing: 0 !important;
+}
+.st-key-index_dashboard [data-testid="stVerticalBlockBorderWrapper"] [data-testid="stMetricLabel"],
+.st-key-scanner_dashboard [data-testid="stVerticalBlockBorderWrapper"] [data-testid="stMetricLabel"],
+.st-key-universe_summary [data-testid="stVerticalBlockBorderWrapper"] [data-testid="stMetricLabel"] {
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Arial, sans-serif !important;
+  font-size: 13px !important;
+  font-weight: 600 !important;
+  line-height: 1.3 !important;
+}
+.st-key-index_dashboard [data-testid="stVerticalBlockBorderWrapper"] [data-testid="stMetricValue"],
+.st-key-scanner_dashboard [data-testid="stVerticalBlockBorderWrapper"] [data-testid="stMetricValue"],
+.st-key-universe_summary [data-testid="stVerticalBlockBorderWrapper"] [data-testid="stMetricValue"] {
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Arial, sans-serif !important;
+  font-size: 24px !important;
+  font-weight: 700 !important;
+  line-height: 1.2 !important;
+}
+.st-key-index_dashboard [data-testid="stVerticalBlockBorderWrapper"] [data-testid="stCaptionContainer"],
+.st-key-scanner_dashboard [data-testid="stVerticalBlockBorderWrapper"] [data-testid="stCaptionContainer"],
+.st-key-universe_summary [data-testid="stVerticalBlockBorderWrapper"] [data-testid="stCaptionContainer"] {
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Arial, sans-serif !important;
+  font-size: 12px !important;
+  line-height: 1.4 !important;
+}
+.st-key-scanner_dashboard [data-testid="stVerticalBlockBorderWrapper"] [data-testid="stButton"] button {
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Arial, sans-serif !important;
+  font-size: 13px !important;
+  font-weight: 700 !important;
+  line-height: 1.3 !important;
+}
 </style>
 """, unsafe_allow_html=True)
 
@@ -582,13 +630,13 @@ with st.container(key="index_dashboard"):
     st.subheader("🇮🇳 Market Indices")
     if index_snapshot:
         index_cols = st.columns(2, gap="small")
-        for index_number, index_name in enumerate(["Nifty 50", "Nifty 100", "Nifty 500"]):
+        for index_number, index_name in enumerate(["🇮🇳 Nifty 50", "📊 Nifty 100", "🏢 Nifty 500"]):
             quote = index_snapshot.get(index_name)
             with index_cols[index_number % 2]:
                 with st.container(border=True):
                     st.markdown(f"**{index_name}**")
                     if quote:
-                        st.metric("Index LTP", f'{quote["LTP"]:,.2f}',
+                        st.metric("💹 Index LTP", f'{quote["LTP"]:,.2f}',
                                   f'{quote["Change"]:+,.2f} ({quote["Change %"]:+.2f}%)')
                         st.caption(f'Open {quote["Open"]:,.2f} · Previous close {quote["Previous Close"]:,.2f}')
                         st.caption(f'Latest update: {quote["Latest Bar"]}')
