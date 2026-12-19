@@ -505,14 +505,7 @@ st.markdown("""
   font-size:13px !important;
   line-height:1.25 !important;
 }
-.st-key-index_dashboard [data-testid="stMarkdownContainer"] strong {
-  font-size:1.05rem !important;
-  letter-spacing:.01em !important;
-}
-.st-key-universe_summary [data-testid="stMarkdownContainer"] strong {
-  font-size:1.08rem !important;
-  letter-spacing:.01em !important;
-}
+/* No section-specific heading overrides: all card titles share the same 16px style. */
 
 /* Final shared card typography: identical font family, heading, label and value sizes. */
 .st-key-index_dashboard [data-testid="stVerticalBlockBorderWrapper"],
