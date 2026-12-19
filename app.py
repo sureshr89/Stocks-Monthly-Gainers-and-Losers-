@@ -465,6 +465,46 @@ st.markdown("""
   font-weight:700 !important;
   min-height:42px !important;
 }
+
+/* Match typography across every dashboard card on desktop and mobile. */
+.st-key-index_dashboard [data-testid="stVerticalBlockBorderWrapper"] h3,
+.st-key-scanner_dashboard [data-testid="stVerticalBlockBorderWrapper"] h3,
+.st-key-universe_summary [data-testid="stVerticalBlockBorderWrapper"] h3 {
+  font-size:16px !important;
+  line-height:1.25 !important;
+  font-weight:700 !important;
+}
+.st-key-index_dashboard [data-testid="stMarkdownContainer"] strong,
+.st-key-scanner_dashboard [data-testid="stMarkdownContainer"] strong,
+.st-key-universe_summary [data-testid="stMarkdownContainer"] strong {
+  font-size:16px !important;
+  line-height:1.25 !important;
+  font-weight:700 !important;
+}
+.st-key-index_dashboard [data-testid="stCaptionContainer"],
+.st-key-scanner_dashboard [data-testid="stCaptionContainer"],
+.st-key-universe_summary [data-testid="stCaptionContainer"] {
+  font-size:12px !important;
+  line-height:1.35 !important;
+}
+.st-key-index_dashboard [data-testid="stMetricLabel"],
+.st-key-scanner_dashboard [data-testid="stMetricLabel"],
+.st-key-universe_summary [data-testid="stMetricLabel"] {
+  font-size:13px !important;
+  line-height:1.3 !important;
+  font-weight:600 !important;
+}
+.st-key-index_dashboard [data-testid="stMetricValue"],
+.st-key-scanner_dashboard [data-testid="stMetricValue"],
+.st-key-universe_summary [data-testid="stMetricValue"] {
+  font-size:24px !important;
+  line-height:1.15 !important;
+  font-weight:750 !important;
+}
+.st-key-scanner_dashboard [data-testid="stButton"] button {
+  font-size:13px !important;
+  line-height:1.25 !important;
+}
 .st-key-index_dashboard [data-testid="stMarkdownContainer"] strong {
   font-size:1.05rem !important;
   letter-spacing:.01em !important;
