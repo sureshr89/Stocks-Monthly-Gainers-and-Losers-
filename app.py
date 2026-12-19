@@ -158,10 +158,10 @@ def build_index_snapshot(
         if daily.empty:
             continue
         # After the NSE cash-market closing process, today's daily bar may be
-        # used as the completed session for next-day preparation. Before 15:45
+        # used as the completed session for next-day preparation. Before 16:00
         # IST, always exclude today's potentially incomplete daily candle.
         now_ist = pd.Timestamp.now(tz="Asia/Kolkata")
-        allow_today = now_ist.weekday() < 5 and now_ist.time() >= pd.Timestamp("15:45").time()
+        allow_today = now_ist.weekday() < 5 and now_ist.time() >= pd.Timestamp("16:00").time()
         completed = daily.loc[(daily.index.date <= today) if allow_today else (daily.index.date < today)]
         if completed.empty:
             continue
@@ -222,9 +222,9 @@ def build_metrics(
         # completed trading session. Today's partial daily candle must not enter
         # the planned gainers/losers list or its liquidity filters.
         # Use today's daily candle only after the NSE closing process has
-        # completed. Before 15:45 IST, keep the previous completed session.
+        # completed. Before 16:00 IST, keep the previous completed session.
         now_ist = pd.Timestamp.now(tz="Asia/Kolkata")
-        allow_today = now_ist.weekday() < 5 and now_ist.time() >= pd.Timestamp("15:45").time()
+        allow_today = now_ist.weekday() < 5 and now_ist.time() >= pd.Timestamp("16:00").time()
         completed = valid.loc[
             (valid.index.date <= today_ist) if allow_today else (valid.index.date < today_ist)
         ]
@@ -396,8 +396,8 @@ def render_table(title: str, frame: pd.DataFrame, key: str) -> None:
     )
 
 
-# Refresh every minute during market hours, then every 5 minutes after
-# the closing process so the completed daily candle can populate next-day lists.
+# Refresh live scanners every minute during market hours. After 16:00 IST,
+# refresh every 5 minutes so the completed session can update monthly lists.
 now_ist = pd.Timestamp.now(tz="Asia/Kolkata")
 is_weekday = now_ist.weekday() < 5
 market_open = is_weekday and (
@@ -405,7 +405,7 @@ market_open = is_weekday and (
     and (now_ist.hour, now_ist.minute) <= (15, 30)
 )
 post_close_refresh = is_weekday and (
-    (now_ist.hour, now_ist.minute) > (15, 30)
+    (now_ist.hour, now_ist.minute) >= (16, 0)
     and (now_ist.hour, now_ist.minute) <= (16, 30)
 )
 if market_open or post_close_refresh:
@@ -415,7 +415,7 @@ if market_open or post_close_refresh:
 
 st.title("📊 TradeMind India | Nifty 500 Scanner")
 
-st.caption("Intraday LTP refreshes every 1 minute during NSE regular trading hours. After the closing process (15:45 IST), monthly rankings refresh every 5 minutes through 16:30 IST for next-session preparation, subject to Yahoo Finance data availability.")
+st.caption("Intraday LTP refreshes every 1 minute during NSE regular trading hours. Live scanners refresh every minute during NSE market hours. Monthly Gainers and Losers update from the completed daily session after 16:00 IST and remain fixed until the next trading day's 16:00 IST update, subject to Yahoo Finance data availability.")
 
 with st.sidebar:
     st.header("⚙️ Scanner settings")
@@ -559,9 +559,9 @@ if "active_section" not in st.session_state:
 
 st.subheader("Scanner Dashboard")
 st.caption("The first four scanners use only liquidity-qualified Monthly Gainers and Monthly Losers. The final two cards show the monthly lists.")
-card_rows = [list(sections.items())[i:i + 3] for i in range(0, 6, 3)]
+card_rows = [list(sections.items())[i:i + 2] for i in range(0, 6, 2)]
 for card_row in card_rows:
-    cols = st.columns(3)
+    cols = st.columns(2)
     for col, (key, (label, description, data)) in zip(cols, card_row):
         with col:
             with st.container(border=True):
