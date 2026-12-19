@@ -408,6 +408,25 @@ if market_open or post_close_refresh:
     interval_ms = 60_000 if market_open else 5 * 60_000
     st_autorefresh(interval=interval_ms, limit=None, key="nse_market_minute_refresh")
 
+st.markdown("""
+<style>
+.stock-card-grid { display:grid !important; grid-template-columns:repeat(2,minmax(0,1fr)) !important; gap:12px !important; width:100% !important; }
+.stock-card { min-width:0; border:1px solid rgba(128,128,128,.4); border-radius:14px; padding:12px; background:rgba(128,128,128,.07); overflow-wrap:anywhere; }
+.stock-card h4 { margin:0 0 6px; font-size:1rem; line-height:1.25; }
+.stock-card .symbol { opacity:.72; font-size:.82rem; }
+.stock-card .price { font-size:1.15rem; font-weight:700; margin:7px 0 3px; }
+.stock-card .change { font-size:.84rem; font-weight:600; }
+.stock-card .details { margin-top:8px; font-size:.78rem; line-height:1.5; }
+@media(max-width:600px) {
+  .stock-card-grid { grid-template-columns:repeat(2,minmax(0,1fr)) !important; gap:7px !important; }
+  .stock-card { padding:9px; }
+  .stock-card h4 { font-size:.86rem; }
+  .stock-card .price { font-size:1rem; }
+  .stock-card .change { font-size:.76rem; }
+}
+</style>
+""", unsafe_allow_html=True)
+
 st.title("📊 TradeMind India | Nifty 500 Scanner")
 
 st.caption("Intraday LTP refreshes every 1 minute during NSE regular trading hours. Live scanners refresh every minute during NSE market hours. Monthly Gainers and Losers update from the completed daily session after 16:00 IST and remain fixed until the next trading day's 16:00 IST update, subject to Yahoo Finance data availability.")
@@ -550,11 +569,11 @@ sections = {
     "losers": ("📉 Monthly Losers", "Monthly fall ranking", losers),
     "gainers": ("📈 Monthly Gainers", "Monthly rise ranking", gainers),
 }
-if "active_section" not in st.session_state:
-    st.session_state.active_section = "upper"
+if st.session_state.get("active_section") not in sections:
+    st.session_state.active_section = "orb_upper"
 
 st.subheader("Scanner Dashboard")
-st.caption("The first four scanners use only liquidity-qualified Monthly Gainers and Monthly Losers. The final two cards show the monthly lists.")
+st.caption("The first six intraday level scanners use all liquidity-qualified Monthly Gainers and Monthly Losers (not just the displayed top rows). Monthly lists remain separately ranked below.")
 card_rows = [list(sections.items())[i:i + 2] for i in range(0, 8, 2)]
 for card_row in card_rows:
     cols = st.columns(2)
@@ -579,22 +598,6 @@ if active_key in {"orb_upper","orb_lower","pdh_wick","pdl_wick"}:
         st.info("Wick-at-level signals are available during market hours. ORB signals start after the 09:15–09:30 opening range completes.")
     st.caption(f"Latest completed 5-minute candle. Body ≥20% of range; wick ≥2× body and ≥40% of range. Candle extreme must be within {pdh_pdl_distance:.1f}% of its reference level.")
     render_table(active_label,active_data,f"nifty500_{active_key}")
-elif active_key == "upper":
-    if not market_open:
-        st.info("5-minute wick signals are available during NSE market hours only.")
-    st.caption("Latest completed 5-minute candle; doji-like candles excluded. Body ≥20% of range, wick ≥2× body and ≥40% of range.")
-    render_table("5-minute Upper Wick · Monthly Gainers & Losers", active_data, "nifty500_5m_upper_wicks")
-elif active_key == "lower":
-    if not market_open:
-        st.info("5-minute wick signals are available during NSE market hours only.")
-    st.caption("Latest completed 5-minute candle; doji-like candles excluded. Body ≥20% of range, wick ≥2× body and ≥40% of range.")
-    render_table("5-minute Lower Wick · Monthly Gainers & Losers", active_data, "nifty500_5m_lower_wicks")
-elif active_key == "pdh":
-    st.caption(f"LTP is within {pdh_pdl_distance:.1f}% of the previous completed session high (PDH).")
-    render_table("LTP Near Previous Day High · Monthly Gainers & Losers", active_data, "nifty500_ltp_near_pdh")
-elif active_key == "pdl":
-    st.caption(f"LTP is within {pdh_pdl_distance:.1f}% of the previous completed session low (PDL).")
-    render_table("LTP Near Previous Day Low · Monthly Gainers & Losers", active_data, "nifty500_ltp_near_pdl")
 elif active_key == "losers":
     render_table("Monthly Losers · biggest loss first", active_data, "nifty500_monthly_losers")
 elif active_key == "gainers":
