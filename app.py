@@ -584,31 +584,57 @@ if st.session_state.get("active_section") not in sections:
 
 st.markdown("""
 <style>
+/* Use CSS Grid on Streamlit's two-column row: fixed equal tracks prevent mobile flex overflow. */
 @media(max-width:768px) {
   .st-key-index_dashboard [data-testid="stHorizontalBlock"],
   .st-key-scanner_dashboard [data-testid="stHorizontalBlock"] {
-    display:flex !important; flex-direction:row !important; flex-wrap:nowrap !important;
-    width:100% !important; max-width:100% !important; min-width:0 !important;
-    gap:8px !important; box-sizing:border-box !important;
+    display:grid !important;
+    grid-template-columns:repeat(2,minmax(0,1fr)) !important;
+    grid-auto-flow:row !important;
+    gap:8px !important;
+    width:100% !important;
+    max-width:100% !important;
+    min-width:0 !important;
+    box-sizing:border-box !important;
   }
   .st-key-index_dashboard [data-testid="stHorizontalBlock"] > [data-testid="column"],
   .st-key-scanner_dashboard [data-testid="stHorizontalBlock"] > [data-testid="column"] {
-    flex:1 1 0% !important; width:0 !important; max-width:50% !important;
-    min-width:0 !important; box-sizing:border-box !important;
+    display:block !important;
+    width:100% !important;
+    max-width:100% !important;
+    min-width:0 !important;
+    flex:none !important;
+    box-sizing:border-box !important;
   }
   .st-key-index_dashboard [data-testid="stVerticalBlock"],
-  .st-key-scanner_dashboard [data-testid="stVerticalBlock"] {
-    min-width:0 !important; max-width:100% !important; box-sizing:border-box !important;
+  .st-key-scanner_dashboard [data-testid="stVerticalBlock"],
+  .st-key-index_dashboard [data-testid="stElementContainer"],
+  .st-key-scanner_dashboard [data-testid="stElementContainer"] {
+    min-width:0 !important;
+    max-width:100% !important;
+    box-sizing:border-box !important;
   }
-  .st-key-scanner_dashboard h3 { font-size:clamp(.82rem,2.8vw,1.05rem) !important; line-height:1.2 !important; overflow-wrap:anywhere !important; }
-  .st-key-scanner_dashboard [data-testid="stMetricValue"] { font-size:clamp(1.05rem,3.6vw,1.45rem) !important; }
+  .st-key-scanner_dashboard h3 {
+    font-size:clamp(.82rem,2.8vw,1.05rem) !important;
+    line-height:1.2 !important;
+    overflow-wrap:anywhere !important;
+  }
+  .st-key-scanner_dashboard [data-testid="stMetricValue"] {
+    font-size:clamp(1.05rem,3.6vw,1.45rem) !important;
+  }
+  .st-key-scanner_dashboard [data-testid="stButton"],
   .st-key-scanner_dashboard [data-testid="stButton"] button {
-    width:100% !important; min-width:0 !important; white-space:normal !important;
-    overflow-wrap:anywhere !important; padding:.4rem .2rem !important;
+    width:100% !important;
+    min-width:0 !important;
+    box-sizing:border-box !important;
+    white-space:normal !important;
+    overflow-wrap:anywhere !important;
+    padding:.4rem .2rem !important;
     font-size:clamp(.65rem,2.3vw,.78rem) !important;
   }
 }
 </style>
+""", unsafe_allow_html=True)
 """, unsafe_allow_html=True)
 
 with st.container(key="scanner_dashboard"):
