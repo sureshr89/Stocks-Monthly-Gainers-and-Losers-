@@ -436,7 +436,7 @@ st.markdown("""
 /* Consistent polished typography and card styling across dashboards. */
 .st-key-index_dashboard [data-testid="stVerticalBlockBorderWrapper],
 .st-key-scanner_dashboard [data-testid="stVerticalBlockBorderWrapper],
-.st-key-universe_summary [data-testid="stVerticalBlockBorderWrapper] {
+.st-key-universe_summary [data-testid="stVerticalBlockBorderWrapper"] {
   border-radius:16px !important;
   border:1px solid rgba(128,128,128,.28) !important;
   background:linear-gradient(145deg,rgba(128,128,128,.09),rgba(128,128,128,.025)) !important;
