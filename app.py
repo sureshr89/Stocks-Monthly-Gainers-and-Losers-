@@ -632,7 +632,8 @@ st.markdown("""
 /* Use CSS Grid on Streamlit's two-column row: fixed equal tracks prevent mobile flex overflow. */
 @media(max-width:768px) {
   .st-key-index_dashboard [data-testid="stHorizontalBlock"],
-  .st-key-scanner_dashboard [data-testid="stHorizontalBlock"] {
+  .st-key-scanner_dashboard [data-testid="stHorizontalBlock"],
+  .st-key-universe_summary [data-testid="stHorizontalBlock"] {
     display:grid !important;
     grid-template-columns:repeat(2,minmax(0,1fr)) !important;
     grid-auto-flow:row !important;
@@ -643,7 +644,8 @@ st.markdown("""
     box-sizing:border-box !important;
   }
   .st-key-index_dashboard [data-testid="stHorizontalBlock"] > [data-testid="column"],
-  .st-key-scanner_dashboard [data-testid="stHorizontalBlock"] > [data-testid="column"] {
+  .st-key-scanner_dashboard [data-testid="stHorizontalBlock"] > [data-testid="column"],
+  .st-key-universe_summary [data-testid="stHorizontalBlock"] > [data-testid="column"] {
     display:block !important;
     width:100% !important;
     max-width:100% !important;
@@ -653,8 +655,10 @@ st.markdown("""
   }
   .st-key-index_dashboard [data-testid="stVerticalBlock"],
   .st-key-scanner_dashboard [data-testid="stVerticalBlock"],
+  .st-key-universe_summary [data-testid="stVerticalBlock"],
   .st-key-index_dashboard [data-testid="stElementContainer"],
-  .st-key-scanner_dashboard [data-testid="stElementContainer"] {
+  .st-key-scanner_dashboard [data-testid="stElementContainer"],
+  .st-key-universe_summary [data-testid="stElementContainer"] {
     min-width:0 !important;
     max-width:100% !important;
     box-sizing:border-box !important;
