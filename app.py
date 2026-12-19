@@ -529,7 +529,7 @@ pdh_stocks = qualified.copy()
 pdh_stocks["PDH Distance %"] = (pdh_stocks["LTP"] - pdh_stocks["PDH"]).abs() / pdh_stocks["PDH"] * 100
 pdh_stocks = pdh_stocks[pdh_stocks["PDH Distance %"] <= pdh_pdl_distance].sort_values("PDH Distance %")
 pdl_stocks = qualified.copy()
-pdl_stocks["PDL Distance %"] = (pdl_stocks["LTP"] - pdl_stocks["PDL"]).abs() / pdhl_pdl_distance if False else (pdl_stocks["LTP"] - pdl_stocks["PDL"]).abs() / pdl_stocks["PDL"] * 100
+pdl_stocks["PDL Distance %"] = (pdl_stocks["LTP"] - pdl_stocks["PDL"]).abs() / pdl_stocks["PDL"] * 100
 pdl_stocks = pdl_stocks[pdl_stocks["PDL Distance %"] <= pdh_pdl_distance].sort_values("PDL Distance %")
 
 a, b, c, d = st.columns(4)
