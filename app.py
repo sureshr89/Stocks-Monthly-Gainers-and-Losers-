@@ -4,6 +4,7 @@ from datetime import date
 from io import StringIO
 import os
 import time
+import html
 
 import pandas as pd
 import requests
@@ -367,43 +368,38 @@ def render_table(title: str, frame: pd.DataFrame, key: str) -> None:
         return
     display = frame.drop(columns=["Yahoo Ticker"], errors="ignore").copy()
 
-    # Responsive stock cards: readable on narrow phones without horizontal table scrolling.
+    # HTML grid guarantees two columns on narrow mobile screens.
+    cards = []
     for row_number, (_, stock) in enumerate(display.iterrows(), start=1):
-        symbol = str(stock.get("Symbol", ""))
-        company = str(stock.get("Company", symbol))
-        with st.container(border=True):
-            st.markdown(f"**{row_number}. {company} ({symbol})**")
-            top = st.columns(3)
-            if "LTP" in stock and pd.notna(stock["LTP"]):
-                top[0].metric("LTP", f"₹{float(stock['LTP']):,.2f}")
-            if "Monthly Change %" in stock and pd.notna(stock["Monthly Change %"]):
-                top[1].metric("Monthly", f"{float(stock['Monthly Change %']):+.2f}%")
-            if "Day Change %" in stock and pd.notna(stock["Day Change %"]):
-                top[2].metric("Today", f"{float(stock['Day Change %']):+.2f}%")
-            details = []
-            for field, value in stock.items():
-                if field in {"Company", "Symbol", "LTP", "Monthly Change %", "Day Change %"}:
-                    continue
-                if pd.isna(value):
-                    continue
-                if isinstance(value, (int, float)):
-                    if "₹" in field or field in {"Open", "PDH", "PDL", "5m Open", "5m High", "5m Low", "5m Close"}:
-                        shown = f"₹{float(value):,.2f}"
-                    elif "%" in field:
-                        shown = f"{float(value):+.2f}%"
-                    else:
-                        shown = f"{float(value):,.2f}"
+        symbol = html.escape(str(stock.get("Symbol", "")))
+        company = html.escape(str(stock.get("Company", symbol)))
+        ltp = stock.get("LTP")
+        monthly = stock.get("Monthly Change %")
+        today = stock.get("Day Change %")
+        price_text = f"₹{float(ltp):,.2f}" if pd.notna(ltp) else "—"
+        monthly_text = f"{float(monthly):+.2f}%" if pd.notna(monthly) else "—"
+        today_text = f"{float(today):+.2f}%" if pd.notna(today) else "—"
+        details = []
+        for field, value in stock.items():
+            if field in {"Company", "Symbol", "LTP", "Monthly Change %", "Day Change %"} or pd.isna(value):
+                continue
+            if isinstance(value, (int, float)):
+                if "₹" in field or field in {"Open", "PDH", "PDL", "5m Open", "5m High", "5m Low", "5m Close"}:
+                    shown = f"₹{float(value):,.2f}"
+                elif "%" in field:
+                    shown = f"{float(value):+.2f}%"
                 else:
-                    shown = str(value)
-                details.append((field, shown))
-            if details:
-                with st.expander("View all data"):
-                    for offset in range(0, len(details), 2):
-                        pair = details[offset:offset + 2]
-                        cols = st.columns(2)
-                        for col, (field, shown) in zip(cols, pair):
-                            col.caption(field)
-                            col.write(shown)
+                    shown = f"{float(value):,.2f}"
+            else:
+                shown = str(value)
+            details.append(f"<div><b>{html.escape(str(field))}:</b> {html.escape(shown)}</div>")
+        cards.append(
+            f'<article class="stock-card"><h4>{row_number}. {company}</h4>'
+            f'<div class="symbol">{symbol}</div><div class="price">{price_text}</div>'
+            f'<div class="change">Monthly {monthly_text} · Today {today_text}</div>'
+            f'<div class="details">{"".join(details)}</div></article>'
+        )
+    st.markdown('<div class="stock-card-grid">' + "".join(cards) + '</div>', unsafe_allow_html=True)
 
     csv_bytes = display.to_csv(index=False).encode("utf-8")
     st.download_button(
