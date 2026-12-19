@@ -366,29 +366,45 @@ def render_table(title: str, frame: pd.DataFrame, key: str) -> None:
         st.info("No stocks match these filters right now.")
         return
     display = frame.drop(columns=["Yahoo Ticker"], errors="ignore").copy()
-    st.dataframe(
-        display, use_container_width=True, hide_index=True, height=560,
-        column_config={
-            "LTP": st.column_config.NumberColumn(format="₹%.2f"),
-            "Open": st.column_config.NumberColumn(format="₹%.2f"),
-            "Previous Month Close": st.column_config.NumberColumn(format="₹%.2f"),
-            "PDH": st.column_config.NumberColumn(format="₹%.2f"),
-            "PDL": st.column_config.NumberColumn(format="₹%.2f"),
-            "Monthly Change ₹": st.column_config.NumberColumn(format="₹%.2f"),
-            "Monthly Change %": st.column_config.NumberColumn(format="%.2f%%"),
-            "Day Change %": st.column_config.NumberColumn(format="%.2f%%"),
-            "Today's Volume": st.column_config.NumberColumn(format="%d"),
-            "20D Avg Volume": st.column_config.NumberColumn(format="%d"),
-            "Today's Traded Value ₹": st.column_config.NumberColumn(format="₹%.0f"),
-            "20D Avg Traded Value ₹": st.column_config.NumberColumn(format="₹%.0f"),
-            "Relative Volume": st.column_config.NumberColumn(format="%.2fx"),
-            "LTP vs Open ₹": st.column_config.NumberColumn(format="₹%.2f"),
-            "LTP vs Open %": st.column_config.NumberColumn(format="%.2f%%"),
-            "Liquidity Rank": st.column_config.NumberColumn(format="%d"),
-            "Today's Activity Rank": st.column_config.NumberColumn(format="%d"),
-        },
-        key=key,
-    )
+
+    # Responsive stock cards: readable on narrow phones without horizontal table scrolling.
+    for row_number, (_, stock) in enumerate(display.iterrows(), start=1):
+        symbol = str(stock.get("Symbol", ""))
+        company = str(stock.get("Company", symbol))
+        with st.container(border=True):
+            st.markdown(f"**{row_number}. {company} ({symbol})**")
+            top = st.columns(3)
+            if "LTP" in stock and pd.notna(stock["LTP"]):
+                top[0].metric("LTP", f"₹{float(stock['LTP']):,.2f}")
+            if "Monthly Change %" in stock and pd.notna(stock["Monthly Change %"]):
+                top[1].metric("Monthly", f"{float(stock['Monthly Change %']):+.2f}%")
+            if "Day Change %" in stock and pd.notna(stock["Day Change %"]):
+                top[2].metric("Today", f"{float(stock['Day Change %']):+.2f}%")
+            details = []
+            for field, value in stock.items():
+                if field in {"Company", "Symbol", "LTP", "Monthly Change %", "Day Change %"}:
+                    continue
+                if pd.isna(value):
+                    continue
+                if isinstance(value, (int, float)):
+                    if "₹" in field or field in {"Open", "PDH", "PDL", "5m Open", "5m High", "5m Low", "5m Close"}:
+                        shown = f"₹{float(value):,.2f}"
+                    elif "%" in field:
+                        shown = f"{float(value):+.2f}%"
+                    else:
+                        shown = f"{float(value):,.2f}"
+                else:
+                    shown = str(value)
+                details.append((field, shown))
+            if details:
+                with st.expander("View all data"):
+                    for offset in range(0, len(details), 2):
+                        pair = details[offset:offset + 2]
+                        cols = st.columns(2)
+                        for col, (field, shown) in zip(cols, pair):
+                            col.caption(field)
+                            col.write(shown)
+
     csv_bytes = display.to_csv(index=False).encode("utf-8")
     st.download_button(
         f"Download {title} CSV", data=csv_bytes, file_name=f"{key}.csv",
@@ -477,22 +493,19 @@ except Exception as error:
 
 st.subheader("🇮🇳 Market Indices")
 if index_snapshot:
-    index_cols = st.columns(3)
-    for col, index_name in zip(index_cols, ["Nifty 50", "Nifty 100", "Nifty 500"]):
+    index_cols = st.columns(2)
+    for index_number, index_name in enumerate(["Nifty 50", "Nifty 100", "Nifty 500"]):
         quote = index_snapshot.get(index_name)
-        with col:
-            if quote:
-                col.metric(
-                    index_name,
-                    f'{quote["LTP"]:,.2f}',
-                    f'{quote["Change"]:+,.2f} ({quote["Change %"]:+.2f}%)',
-                )
-                col.caption(
-                    f'Open: {quote["Open"]:,.2f} · Previous close: {quote["Previous Close"]:,.2f} · '
-                    f'Latest bar: {quote["Latest Bar"]}'
-                )
-            else:
-                col.warning(f"{index_name} data is temporarily unavailable.")
+        with index_cols[index_number % 2]:
+            with st.container(border=True):
+                st.markdown(f"**{index_name}**")
+                if quote:
+                    st.metric("Index LTP", f'{quote["LTP"]:,.2f}',
+                              f'{quote["Change"]:+,.2f} ({quote["Change %"]:+.2f}%)')
+                    st.caption(f'Open {quote["Open"]:,.2f} · Previous close {quote["Previous Close"]:,.2f}')
+                    st.caption(f'Latest update: {quote["Latest Bar"]}')
+                else:
+                    st.warning("Index data is temporarily unavailable.")
 else:
     st.warning("Nifty 50 / Nifty 100 index data is temporarily unavailable from Yahoo Finance.")
 
