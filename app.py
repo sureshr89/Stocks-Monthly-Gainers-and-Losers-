@@ -350,46 +350,34 @@ def render_table(title: str, frame: pd.DataFrame, key: str) -> None:
         st.info("No stocks match these filters right now.")
         return
     display = frame.drop(columns=["Yahoo Ticker"], errors="ignore").copy()
-
-    # HTML grid guarantees two columns on narrow mobile screens.
-    cards = []
-    for row_number, (_, stock) in enumerate(display.iterrows(), start=1):
-        symbol = html.escape(str(stock.get("Symbol", "")))
-        company = html.escape(str(stock.get("Company", symbol)))
-        ltp = stock.get("LTP")
-        monthly = stock.get("Monthly Change %")
-        today = stock.get("Day Change %")
-        price_text = f"₹{float(ltp):,.2f}" if pd.notna(ltp) else "—"
-        monthly_text = f"{float(monthly):+.2f}%" if pd.notna(monthly) else "—"
-        today_text = f"{float(today):+.2f}%" if pd.notna(today) else "—"
-        details = []
-        for field, value in stock.items():
-            if field in {"Company", "Symbol", "LTP", "Monthly Change %", "Day Change %"} or pd.isna(value):
-                continue
-            if isinstance(value, (int, float)):
-                if "₹" in field or field in {"Open", "PDH", "PDL", "5m Open", "5m High", "5m Low", "5m Close"}:
-                    shown = f"₹{float(value):,.2f}"
-                elif "%" in field:
-                    shown = f"{float(value):+.2f}%"
-                else:
-                    shown = f"{float(value):,.2f}"
-            else:
-                shown = str(value)
-            details.append(f"<div><b>{html.escape(str(field))}:</b> {html.escape(shown)}</div>")
-        cards.append(
-            f'<article class="stock-card"><h4>{row_number}. {company}</h4>'
-            f'<div class="symbol">{symbol}</div><div class="price">{price_text}</div>'
-            f'<div class="change">Monthly {monthly_text} · Today {today_text}</div>'
-            f'<div class="details">{"".join(details)}</div></article>'
-        )
-    st.markdown('<div class="stock-card-grid">' + "".join(cards) + '</div>', unsafe_allow_html=True)
-
-    csv_bytes = display.to_csv(index=False).encode("utf-8")
-    st.download_button(
-        f"Download {title} CSV", data=csv_bytes, file_name=f"{key}.csv",
-        mime="text/csv", use_container_width=True, key=f"download_{key}",
+    st.dataframe(
+        display,
+        use_container_width=True,
+        hide_index=True,
+        height=min(720, 120 + 38 * len(display)),
+        column_config={
+            "LTP": st.column_config.NumberColumn(format="₹%.2f"),
+            "Open": st.column_config.NumberColumn(format="₹%.2f"),
+            "PDH": st.column_config.NumberColumn(format="₹%.2f"),
+            "PDL": st.column_config.NumberColumn(format="₹%.2f"),
+            "Reference Level": st.column_config.NumberColumn(format="₹%.2f"),
+            "Monthly Change %": st.column_config.NumberColumn(format="%.2f%%"),
+            "Day Change %": st.column_config.NumberColumn(format="%.2f%%"),
+            "Distance from Level %": st.column_config.NumberColumn(format="%.2f%%"),
+            "PDH Distance %": st.column_config.NumberColumn(format="%.2f%%"),
+            "PDL Distance %": st.column_config.NumberColumn(format="%.2f%%"),
+            "Wick % Range": st.column_config.NumberColumn(format="%.1f%%"),
+        },
+        key=key,
     )
-
+    st.download_button(
+        f"Download {title} CSV",
+        data=display.to_csv(index=False).encode("utf-8"),
+        file_name=f"{key}.csv",
+        mime="text/csv",
+        use_container_width=True,
+        key=f"download_{key}",
+    )
 
 # Refresh live scanners every minute during market hours. After 16:00 IST,
 # refresh every 5 minutes so the completed session can update monthly lists.
@@ -569,39 +557,45 @@ sections = {
     "losers": ("📉 Monthly Losers", "Monthly fall ranking", losers),
     "gainers": ("📈 Monthly Gainers", "Monthly rise ranking", gainers),
 }
+# Show all eight navigation cards together. Selecting one opens its data table.
 if st.session_state.get("active_section") not in sections:
-    st.session_state.active_section = "orb_upper"
+    st.session_state.active_section = None
 
 st.subheader("Scanner Dashboard")
-st.caption("The first six intraday level scanners use all liquidity-qualified Monthly Gainers and Monthly Losers (not just the displayed top rows). Monthly lists remain separately ranked below.")
-card_rows = [list(sections.items())[i:i + 2] for i in range(0, 8, 2)]
-for card_row in card_rows:
+st.caption("All scanners are shown here. Select a card to open its stock table.")
+card_items = list(sections.items())
+for row_start in range(0, len(card_items), 2):
     cols = st.columns(2)
-    for col, (key, (label, description, data)) in zip(cols, card_row):
+    for col, (key, (label, description, data)) in zip(cols, card_items[row_start:row_start + 2]):
         with col:
             with st.container(border=True):
                 st.markdown(f"### {label}")
                 st.caption(description)
                 st.metric("Stocks found", len(data))
-                if st.button("Open scanner →", key=f"open_{key}", use_container_width=True,
-                             type="primary" if st.session_state.active_section == key else "secondary"):
+                if st.button("View stock table →", key=f"open_{key}", use_container_width=True):
                     st.session_state.active_section = key
+                    st.rerun()
 
-active_key = st.session_state.active_section
-active_label, active_description, active_data = sections[active_key]
-st.divider()
-st.header(active_label)
-st.caption(active_description)
-
-if active_key in {"orb_upper","orb_lower","pdh_wick","pdl_wick"}:
-    if not market_open:
-        st.info("Wick-at-level signals are available during market hours. ORB signals start after the 09:15–09:30 opening range completes.")
-    st.caption(f"Latest completed 5-minute candle. Body ≥20% of range; wick ≥2× body and ≥40% of range. Candle extreme must be within {pdh_pdl_distance:.1f}% of its reference level.")
-    render_table(active_label,active_data,f"nifty500_{active_key}")
-elif active_key == "losers":
-    render_table("Monthly Losers · biggest loss first", active_data, "nifty500_monthly_losers")
-elif active_key == "gainers":
-    render_table("Monthly Gainers · biggest gain first", active_data, "nifty500_monthly_gainers")
+active_key = st.session_state.get("active_section")
+if active_key in sections:
+    active_label, active_description, active_data = sections[active_key]
+    st.divider()
+    if st.button("← Back to dashboard", key="back_to_dashboard"):
+        st.session_state.active_section = None
+        st.rerun()
+    st.header(active_label)
+    st.caption(active_description)
+    if active_key in {"orb_upper", "orb_lower", "pdh_wick", "pdl_wick"}:
+        if not market_open:
+            st.info("Wick-at-level signals are available during market hours. ORB signals start after the 09:15–09:30 opening range completes.")
+        st.caption(f"Latest completed 5-minute candle. Body ≥20% of range; wick ≥2× body and ≥40% of range. Candle extreme must be within {pdh_pdl_distance:.1f}% of its reference level.")
+    elif active_key in {"pdh", "pdl"}:
+        st.caption(f"LTP is within {pdh_pdl_distance:.1f}% of the previous completed session level.")
+    elif active_key == "losers":
+        st.caption("Liquidity-qualified monthly losers, ranked by monthly percentage change.")
+    elif active_key == "gainers":
+        st.caption("Liquidity-qualified monthly gainers, ranked by monthly percentage change.")
+    render_table(active_label, active_data, f"nifty500_{active_key}")
 
 st.caption(
     "Sources: Nifty Indices constituent CSV and Yahoo Finance | "
