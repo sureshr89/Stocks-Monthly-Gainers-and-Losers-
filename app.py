@@ -521,14 +521,16 @@ losers = loser_candidates.sort_values(
     ascending=[True, False],
 ).head(rows_per_table)
 
-# Wick scanners independently scan every liquidity-qualified Nifty 500 stock.
-upper_wick_stocks = scan_wick_rejections(qualified, intraday, "upper") if market_open else pd.DataFrame()
-lower_wick_stocks = scan_wick_rejections(qualified, intraday, "lower") if market_open else pd.DataFrame()
+# The first four scanners use only monthly gainers and losers that passed
+# the liquidity filters; flat monthly performers are excluded.
+mover_universe = pd.concat([gainer_candidates, loser_candidates]).drop_duplicates("Symbol").copy()
+upper_wick_stocks = scan_wick_rejections(mover_universe, intraday, "upper") if market_open else pd.DataFrame()
+lower_wick_stocks = scan_wick_rejections(mover_universe, intraday, "lower") if market_open else pd.DataFrame()
 
-pdh_stocks = qualified.copy()
+pdh_stocks = mover_universe.copy()
 pdh_stocks["PDH Distance %"] = (pdh_stocks["LTP"] - pdh_stocks["PDH"]).abs() / pdh_stocks["PDH"] * 100
 pdh_stocks = pdh_stocks[pdh_stocks["PDH Distance %"] <= pdh_pdl_distance].sort_values("PDH Distance %")
-pdl_stocks = qualified.copy()
+pdl_stocks = mover_universe.copy()
 pdl_stocks["PDL Distance %"] = (pdl_stocks["LTP"] - pdl_stocks["PDL"]).abs() / pdl_stocks["PDL"] * 100
 pdl_stocks = pdl_stocks[pdl_stocks["PDL Distance %"] <= pdh_pdl_distance].sort_values("PDL Distance %")
 
@@ -556,7 +558,7 @@ if "active_section" not in st.session_state:
     st.session_state.active_section = "upper"
 
 st.subheader("Scanner Dashboard")
-st.caption("Choose a scanner card to open its stock list. All scanners use the liquidity filters in the sidebar.")
+st.caption("The first four scanners use only liquidity-qualified Monthly Gainers and Monthly Losers. The final two cards show the monthly lists.")
 card_rows = [list(sections.items())[i:i + 3] for i in range(0, 6, 3)]
 for card_row in card_rows:
     cols = st.columns(3)
@@ -580,18 +582,18 @@ if active_key == "upper":
     if not market_open:
         st.info("5-minute wick signals are available during NSE market hours only.")
     st.caption("Latest completed 5-minute candle; doji-like candles excluded. Body ≥20% of range, wick ≥2× body and ≥40% of range.")
-    render_table("5-minute Upper Wick · All liquidity-qualified Nifty 500 stocks", active_data, "nifty500_5m_upper_wicks")
+    render_table("5-minute Upper Wick · Monthly Gainers & Losers", active_data, "nifty500_5m_upper_wicks")
 elif active_key == "lower":
     if not market_open:
         st.info("5-minute wick signals are available during NSE market hours only.")
     st.caption("Latest completed 5-minute candle; doji-like candles excluded. Body ≥20% of range, wick ≥2× body and ≥40% of range.")
-    render_table("5-minute Lower Wick · All liquidity-qualified Nifty 500 stocks", active_data, "nifty500_5m_lower_wicks")
+    render_table("5-minute Lower Wick · Monthly Gainers & Losers", active_data, "nifty500_5m_lower_wicks")
 elif active_key == "pdh":
     st.caption(f"LTP is within {pdh_pdl_distance:.1f}% of the previous completed session high (PDH).")
-    render_table("LTP Near Previous Day High", active_data, "nifty500_ltp_near_pdh")
+    render_table("LTP Near Previous Day High · Monthly Gainers & Losers", active_data, "nifty500_ltp_near_pdh")
 elif active_key == "pdl":
     st.caption(f"LTP is within {pdh_pdl_distance:.1f}% of the previous completed session low (PDL).")
-    render_table("LTP Near Previous Day Low", active_data, "nifty500_ltp_near_pdl")
+    render_table("LTP Near Previous Day Low · Monthly Gainers & Losers", active_data, "nifty500_ltp_near_pdl")
 elif active_key == "losers":
     render_table("Monthly Losers · biggest loss first", active_data, "nifty500_monthly_losers")
 elif active_key == "gainers":
