@@ -556,11 +556,14 @@ pdl_stocks = mover_universe.copy()
 pdl_stocks["PDL Distance %"] = (pdl_stocks["LTP"] - pdl_stocks["PDL"]).abs() / pdl_stocks["PDL"] * 100
 pdl_stocks = pdl_stocks[pdl_stocks["PDL Distance %"] <= pdh_pdl_distance].sort_values("PDL Distance %")
 
-a, b, c, d = st.columns(4)
-a.metric("Nifty 500 constituents", f"{len(constituents):,}")
-b.metric("Stocks with price data", f"{len(metrics):,}")
-c.metric("Stocks passing liquidity filters", f"{len(qualified):,}")
-d.metric("Latest available data date", str(metrics["Latest Data Date"].max()))
+with st.container(border=True):
+    st.markdown("**📊 Nifty 500 Universe Summary**")
+    summary_top = st.columns(2, gap="small")
+    summary_top[0].metric("Nifty 500 constituents", f"{len(constituents):,}")
+    summary_top[1].metric("Stocks with price data", f"{len(metrics):,}")
+    summary_bottom = st.columns(2, gap="small")
+    summary_bottom[0].metric("Stocks passing liquidity filters", f"{len(qualified):,}")
+    summary_bottom[1].metric("Latest available data date", str(metrics["Latest Data Date"].max()))
 
 if market_open:
     st.info("Live-session view: monthly gainers and losers are ranked by monthly percentage change using the previous completed trading session. LTP updates during market hours; liquidity rankings use completed daily data.")
