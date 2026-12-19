@@ -577,33 +577,74 @@ sections = {
     "losers": ("📉 Monthly Losers", "Monthly fall ranking", losers),
     "gainers": ("📈 Monthly Gainers", "Monthly rise ranking", gainers),
 }
-# Show all eight navigation cards together. Selecting one opens its data table.
-if st.session_state.get("active_section") not in sections:
+# Render the scanner dashboard as a real CSS grid instead of Streamlit columns.
+# Query-string navigation makes each whole card tappable on mobile and desktop.
+requested_section = st.query_params.get("section")
+if requested_section in sections:
+    st.session_state.active_section = requested_section
+else:
     st.session_state.active_section = None
 
-with st.container(key="scanner_dashboard"):
-    st.subheader("Scanner Dashboard")
-    st.caption("All scanners are shown here. Select a card to open its stock table.")
-    card_items = list(sections.items())
-    for row_start in range(0, len(card_items), 2):
-        cols = st.columns(2, gap="small")
-        for col, (key, (label, description, data)) in zip(cols, card_items[row_start:row_start + 2]):
-            with col:
-                with st.container(border=True):
-                    st.markdown(f"### {label}")
-                    st.caption(description)
-                    st.metric("Stocks found", len(data))
-                    if st.button("View table →", key=f"open_{key}", use_container_width=True):
-                        st.session_state.active_section = key
-                        st.rerun()
+st.markdown("""
+<style>
+.tm-scanner-grid {
+  display:grid;
+  grid-template-columns:repeat(2,minmax(0,1fr));
+  gap:12px;
+  width:100%;
+  max-width:100%;
+  box-sizing:border-box;
+}
+.tm-scanner-card {
+  display:flex;
+  flex-direction:column;
+  justify-content:space-between;
+  min-width:0;
+  min-height:210px;
+  padding:14px;
+  border:1px solid rgba(128,128,128,.42);
+  border-radius:14px;
+  background:rgba(128,128,128,.06);
+  color:inherit;
+  text-decoration:none !important;
+  overflow-wrap:anywhere;
+  box-sizing:border-box;
+}
+.tm-scanner-card:active { background:rgba(128,128,128,.16); }
+.tm-scanner-title { font-size:clamp(.9rem,2.8vw,1.1rem); font-weight:700; line-height:1.25; margin:0 0 10px; }
+.tm-scanner-description { font-size:clamp(.72rem,2.3vw,.88rem); opacity:.72; line-height:1.35; margin:0 0 14px; }
+.tm-scanner-count-label { font-size:.76rem; opacity:.75; margin-top:auto; }
+.tm-scanner-count { font-size:1.5rem; line-height:1.2; margin:4px 0 12px; }
+.tm-scanner-action { border:1px solid rgba(128,128,128,.45); border-radius:9px; padding:10px 6px; text-align:center; font-size:.82rem; }
+@media(max-width:420px) {
+  .tm-scanner-grid { gap:8px; }
+  .tm-scanner-card { min-height:190px; padding:10px; }
+  .tm-scanner-title { font-size:.84rem; }
+  .tm-scanner-description { font-size:.7rem; }
+  .tm-scanner-action { font-size:.72rem; padding:9px 3px; }
+}
+</style>
+""", unsafe_allow_html=True)
+
+st.subheader("Scanner Dashboard")
+st.caption("All eight scanners are shown here. Tap a card to open its stock table.")
+card_html = []
+for key, (label, description, data) in sections.items():
+    card_html.append(
+        f'<a class="tm-scanner-card" href="?section={key}">'
+        f'<div><div class="tm-scanner-title">{html.escape(label)}</div>'
+        f'<div class="tm-scanner-description">{html.escape(description)}</div></div>'
+        f'<div class="tm-scanner-count-label">Stocks found</div>'
+        f'<div class="tm-scanner-count">{len(data)}</div>'
+        f'<div class="tm-scanner-action">View stock table →</div></a>'
+    )
+st.markdown('<div class="tm-scanner-grid">' + ''.join(card_html) + '</div>', unsafe_allow_html=True)
 
 active_key = st.session_state.get("active_section")
 if active_key in sections:
     active_label, active_description, active_data = sections[active_key]
     st.divider()
-    if st.button("← Back to dashboard", key="back_to_dashboard"):
-        st.session_state.active_section = None
-        st.rerun()
+    st.markdown('<a href="?" style="display:inline-block;padding:9px 14px;border:1px solid rgba(128,128,128,.45);border-radius:9px;text-decoration:none;color:inherit;">← Back to dashboard</a>', unsafe_allow_html=True)
     st.header(active_label)
     st.caption(active_description)
     if active_key in {"orb_upper", "orb_lower", "pdh_wick", "pdl_wick"}:
