@@ -398,7 +398,17 @@ if market_open or post_close_refresh:
 
 st.markdown("""
 <style>
-.stock-card-grid { display:grid !important; grid-template-columns:repeat(2,minmax(0,1fr)) !important; gap:12px !important; width:100% !important; }
+.st-key-scanner_dashboard [data-testid="stHorizontalBlock"] { flex-direction:row !important; flex-wrap:nowrap !important; gap:8px !important; }
+.st-key-scanner_dashboard [data-testid="column"] { min-width:0 !important; width:50% !important; flex:1 1 50% !important; }
+.st-key-scanner_dashboard [data-testid="stVerticalBlock"] { min-width:0 !important; }
+.st-key-scanner_dashboard h3 { font-size:clamp(.9rem, 3.2vw, 1.2rem) !important; line-height:1.25 !important; }
+.st-key-scanner_dashboard [data-testid="stMetricValue"] { font-size:clamp(1.25rem, 4vw, 1.8rem) !important; }
+@media(max-width:600px) {
+  .st-key-scanner_dashboard [data-testid="stHorizontalBlock"] { flex-direction:row !important; flex-wrap:nowrap !important; gap:7px !important; }
+  .st-key-scanner_dashboard [data-testid="column"] { min-width:0 !important; width:50% !important; flex:1 1 50% !important; }
+  .st-key-scanner_dashboard [data-testid="stButton"] button { padding: .45rem .35rem !important; font-size:.78rem !important; }
+  .st-key-scanner_dashboard [data-testid="stMarkdownContainer"] p { font-size:.8rem; }
+}
 .stock-card { min-width:0; border:1px solid rgba(128,128,128,.4); border-radius:14px; padding:12px; background:rgba(128,128,128,.07); overflow-wrap:anywhere; }
 .stock-card h4 { margin:0 0 6px; font-size:1rem; line-height:1.25; }
 .stock-card .symbol { opacity:.72; font-size:.82rem; }
@@ -561,20 +571,21 @@ sections = {
 if st.session_state.get("active_section") not in sections:
     st.session_state.active_section = None
 
-st.subheader("Scanner Dashboard")
-st.caption("All scanners are shown here. Select a card to open its stock table.")
-card_items = list(sections.items())
-for row_start in range(0, len(card_items), 2):
-    cols = st.columns(2)
-    for col, (key, (label, description, data)) in zip(cols, card_items[row_start:row_start + 2]):
-        with col:
-            with st.container(border=True):
-                st.markdown(f"### {label}")
-                st.caption(description)
-                st.metric("Stocks found", len(data))
-                if st.button("View stock table →", key=f"open_{key}", use_container_width=True):
-                    st.session_state.active_section = key
-                    st.rerun()
+with st.container(key="scanner_dashboard"):
+    st.subheader("Scanner Dashboard")
+    st.caption("All scanners are shown here. Select a card to open its stock table.")
+    card_items = list(sections.items())
+    for row_start in range(0, len(card_items), 2):
+        cols = st.columns(2, gap="small")
+        for col, (key, (label, description, data)) in zip(cols, card_items[row_start:row_start + 2]):
+            with col:
+                with st.container(border=True):
+                    st.markdown(f"### {label}")
+                    st.caption(description)
+                    st.metric("Stocks found", len(data))
+                    if st.button("View table →", key=f"open_{key}", use_container_width=True):
+                        st.session_state.active_section = key
+                        st.rerun()
 
 active_key = st.session_state.get("active_section")
 if active_key in sections:
