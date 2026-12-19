@@ -432,6 +432,47 @@ st.markdown("""
     font-size:clamp(.65rem, 2.3vw, .78rem) !important; overflow-wrap:anywhere !important;
   }
 }
+
+/* Consistent polished typography and card styling across dashboards. */
+.st-key-index_dashboard [data-testid="stVerticalBlockBorderWrapper],
+.st-key-scanner_dashboard [data-testid="stVerticalBlockBorderWrapper],
+.st-key-universe_summary [data-testid="stVerticalBlockBorderWrapper] {
+  border-radius:16px !important;
+  border:1px solid rgba(128,128,128,.28) !important;
+  background:linear-gradient(145deg,rgba(128,128,128,.09),rgba(128,128,128,.025)) !important;
+  box-shadow:0 3px 12px rgba(0,0,0,.06) !important;
+}
+.st-key-index_dashboard [data-testid="stMetricLabel"],
+.st-key-scanner_dashboard [data-testid="stMetricLabel"],
+.st-key-universe_summary [data-testid="stMetricLabel"] {
+  font-size:clamp(.76rem,2.5vw,.9rem) !important;
+  font-weight:650 !important;
+  line-height:1.3 !important;
+}
+.st-key-index_dashboard [data-testid="stMetricValue"],
+.st-key-universe_summary [data-testid="stMetricValue"] {
+  font-size:clamp(1.25rem,4vw,1.8rem) !important;
+  font-weight:750 !important;
+}
+.st-key-scanner_dashboard h3 {
+  font-size:clamp(.95rem,3vw,1.2rem) !important;
+  font-weight:750 !important;
+  line-height:1.25 !important;
+  letter-spacing:-.02em !important;
+}
+.st-key-scanner_dashboard [data-testid="stButton"] button {
+  border-radius:10px !important;
+  font-weight:700 !important;
+  min-height:42px !important;
+}
+.st-key-index_dashboard [data-testid="stMarkdownContainer"] strong {
+  font-size:1.05rem !important;
+  letter-spacing:.01em !important;
+}
+.st-key-universe_summary [data-testid="stMarkdownContainer"] strong {
+  font-size:1.08rem !important;
+  letter-spacing:.01em !important;
+}
 </style>
 """, unsafe_allow_html=True)
 
@@ -556,14 +597,15 @@ pdl_stocks = mover_universe.copy()
 pdl_stocks["PDL Distance %"] = (pdl_stocks["LTP"] - pdl_stocks["PDL"]).abs() / pdl_stocks["PDL"] * 100
 pdl_stocks = pdl_stocks[pdl_stocks["PDL Distance %"] <= pdh_pdl_distance].sort_values("PDL Distance %")
 
-with st.container(border=True):
-    st.markdown("**📊 Nifty 500 Universe Summary**")
-    summary_top = st.columns(2, gap="small")
-    summary_top[0].metric("Nifty 500 constituents", f"{len(constituents):,}")
-    summary_top[1].metric("Stocks with price data", f"{len(metrics):,}")
-    summary_bottom = st.columns(2, gap="small")
-    summary_bottom[0].metric("Stocks passing liquidity filters", f"{len(qualified):,}")
-    summary_bottom[1].metric("Latest available data date", str(metrics["Latest Data Date"].max()))
+with st.container(key="universe_summary"):
+    with st.container(border=True):
+        st.markdown("**📊 Nifty 500 Universe Summary**")
+        summary_top = st.columns(2, gap="small")
+        summary_top[0].metric("🏢 Constituents", f"{len(constituents):,}")
+        summary_top[1].metric("📈 Stocks with price data", f"{len(metrics):,}")
+        summary_bottom = st.columns(2, gap="small")
+        summary_bottom[0].metric("💧 Passing liquidity filters", f"{len(qualified):,}")
+        summary_bottom[1].metric("🗓️ Latest data date", str(metrics["Latest Data Date"].max()))
 
 if market_open:
     st.info("Live-session view: monthly gainers and losers are ranked by monthly percentage change using the previous completed trading session. LTP updates during market hours; liquidity rankings use completed daily data.")
@@ -640,8 +682,8 @@ st.markdown("""
 """, unsafe_allow_html=True)
 
 with st.container(key="scanner_dashboard"):
-    st.subheader("Scanner Dashboard")
-    st.caption("All eight scanners are shown here. Tap a card to open its stock table.")
+    st.subheader("🧭 Scanner Dashboard")
+    st.caption("✨ All eight scanners at a glance · Tap any card to view its stock table.")
     card_items = list(sections.items())
     for row_start in range(0, len(card_items), 2):
         cols = st.columns(2, gap="small")
@@ -650,8 +692,8 @@ with st.container(key="scanner_dashboard"):
                 with st.container(border=True):
                     st.markdown(f"### {label}")
                     st.caption(description)
-                    st.metric("Stocks found", len(data))
-                    if st.button("View stock table →", key=f"open_{key}", use_container_width=True):
+                    st.metric("🔎 Stocks found", len(data))
+                    if st.button("📋 View stock table →", key=f"open_{key}", use_container_width=True):
                         st.session_state.active_section = key
                         st.rerun()
 
