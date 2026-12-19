@@ -212,7 +212,7 @@ def build_metrics(
         if getattr(frame.index, "tz", None) is not None:
             frame.index = frame.index.tz_localize(None)
         frame = frame.sort_index()
-        if not {"Open", "Close", "Volume"}.issubset(frame.columns):
+        if not {"Open", "High", "Low", "Close", "Volume"}.issubset(frame.columns):
             continue
         valid = frame.dropna(subset=["Open", "Close", "Volume"])
         if valid.empty:
@@ -272,6 +272,7 @@ def build_metrics(
         rows.append({
             "Company": company, "Symbol": symbol, "LTP": ltp, "Open": open_price,
             "Previous Month Close": previous_close,
+            "PDH": float(latest["High"]), "PDL": float(latest["Low"]),
             "Monthly Change ₹": monthly_change, "Monthly Change %": monthly_pct,
             "LTP vs Open ₹": ltp - open_price, "LTP vs Open %": day_pct,
             "Day Change %": day_pct, "Today's Volume": int(volume),
@@ -371,6 +372,8 @@ def render_table(title: str, frame: pd.DataFrame, key: str) -> None:
             "LTP": st.column_config.NumberColumn(format="₹%.2f"),
             "Open": st.column_config.NumberColumn(format="₹%.2f"),
             "Previous Month Close": st.column_config.NumberColumn(format="₹%.2f"),
+            "PDH": st.column_config.NumberColumn(format="₹%.2f"),
+            "PDL": st.column_config.NumberColumn(format="₹%.2f"),
             "Monthly Change ₹": st.column_config.NumberColumn(format="₹%.2f"),
             "Monthly Change %": st.column_config.NumberColumn(format="%.2f%%"),
             "Day Change %": st.column_config.NumberColumn(format="%.2f%%"),
@@ -410,7 +413,7 @@ if market_open or post_close_refresh:
     interval_ms = 60_000 if market_open else 5 * 60_000
     st_autorefresh(interval=interval_ms, limit=None, key="nse_market_minute_refresh")
 
-st.title("📈 Nifty 500 Monthly Gainers & Losers")
+st.title("📊 TradeMind India | Nifty 500 Scanner")
 
 st.caption("Intraday LTP refreshes every 1 minute during NSE regular trading hours. After the closing process (15:45 IST), monthly rankings refresh every 5 minutes through 16:30 IST for next-session preparation, subject to Yahoo Finance data availability.")
 
@@ -436,6 +439,7 @@ with st.sidebar:
         help="Latest available session volume divided by 20-session average volume; above 1 means higher-than-usual activity.",
     )
     rows_per_table = st.slider("Maximum rows per table", 10, 200, 50, 10)
+    pdh_pdl_distance = st.number_input("PDH / PDL proximity (%)", min_value=0.1, max_value=3.0, value=0.5, step=0.1)
     refresh = st.button("🔄 Refresh market data", use_container_width=True)
     st.divider()
     st.caption("Daily price cache: 5 minutes · Universe cache: 15 minutes")
@@ -517,9 +521,16 @@ losers = loser_candidates.sort_values(
     ascending=[True, False],
 ).head(rows_per_table)
 
-# Buy-side lower wicks are scanned only in monthly gainers; sell-side upper wicks only in monthly losers.
-lower_wick_gainers = scan_wick_rejections(gainer_candidates, intraday, "lower") if market_open else pd.DataFrame()
-upper_wick_losers = scan_wick_rejections(loser_candidates, intraday, "upper") if market_open else pd.DataFrame()
+# Wick scanners independently scan every liquidity-qualified Nifty 500 stock.
+upper_wick_stocks = scan_wick_rejections(qualified, intraday, "upper") if market_open else pd.DataFrame()
+lower_wick_stocks = scan_wick_rejections(qualified, intraday, "lower") if market_open else pd.DataFrame()
+
+pdh_stocks = qualified.copy()
+pdh_stocks["PDH Distance %"] = (pdh_stocks["LTP"] - pdh_stocks["PDH"]).abs() / pdh_stocks["PDH"] * 100
+pdh_stocks = pdh_stocks[pdh_stocks["PDH Distance %"] <= pdh_pdl_distance].sort_values("PDH Distance %")
+pdl_stocks = qualified.copy()
+pdl_stocks["PDL Distance %"] = (pdl_stocks["LTP"] - pdl_stocks["PDL"]).abs() / pdhl_pdl_distance if False else (pdl_stocks["LTP"] - pdl_stocks["PDL"]).abs() / pdl_stocks["PDL"] * 100
+pdl_stocks = pdl_stocks[pdl_stocks["PDL Distance %"] <= pdh_pdl_distance].sort_values("PDL Distance %")
 
 a, b, c, d = st.columns(4)
 a.metric("Nifty 500 constituents", f"{len(constituents):,}")
@@ -532,55 +543,59 @@ if market_open:
 else:
     st.info("Planning view: monthly gainers and losers are ranked by the latest completed trading session. LTP, monthly performance and liquidity metrics are shown without any breakout filter.")
 
-loser_tab, gainer_tab, wick_tab, all_tab, methodology_tab = st.tabs(
-    ["🔻 Monthly Losers", "🚀 Monthly Gainers", "🕯️ 5m Wick Reversals", "📋 All qualifying stocks", "ℹ️ Methodology"]
-)
-with loser_tab:
-    render_table("Monthly Losers · biggest loss first", losers, "nifty500_monthly_losers")
-with gainer_tab:
-    render_table("Monthly Gainers · biggest gain first", gainers, "nifty500_monthly_gainers")
-with wick_tab:
-    st.caption("Buy-side: long lower wicks among Monthly Gainers. Sell-side: long upper wicks among Monthly Losers. Only the latest completed 5-minute candle per stock is checked. Doji-like candles are excluded: the body must be at least 20% of the candle range, and the wick must be at least 2× the body and at least 40% of the range.")
+# Six-card navigation keeps each scanner independent and easy to reach on mobile.
+sections = {
+    "upper": ("🕯️ 5-min Upper Wick", "Potential selling pressure", upper_wick_stocks),
+    "lower": ("🕯️ 5-min Lower Wick", "Potential buying pressure", lower_wick_stocks),
+    "pdh": ("🔺 LTP Near PDH", "Near previous day high", pdh_stocks),
+    "pdl": ("🔻 LTP Near PDL", "Near previous day low", pdl_stocks),
+    "losers": ("📉 Monthly Losers", "Monthly fall ranking", losers),
+    "gainers": ("📈 Monthly Gainers", "Monthly rise ranking", gainers),
+}
+if "active_section" not in st.session_state:
+    st.session_state.active_section = "upper"
+
+st.subheader("Scanner Dashboard")
+st.caption("Choose a scanner card to open its stock list. All scanners use the liquidity filters in the sidebar.")
+card_rows = [list(sections.items())[i:i + 3] for i in range(0, 6, 3)]
+for card_row in card_rows:
+    cols = st.columns(3)
+    for col, (key, (label, description, data)) in zip(cols, card_row):
+        with col:
+            with st.container(border=True):
+                st.markdown(f"### {label}")
+                st.caption(description)
+                st.metric("Stocks found", len(data))
+                if st.button("Open scanner →", key=f"open_{key}", use_container_width=True,
+                             type="primary" if st.session_state.active_section == key else "secondary"):
+                    st.session_state.active_section = key
+
+active_key = st.session_state.active_section
+active_label, active_description, active_data = sections[active_key]
+st.divider()
+st.header(active_label)
+st.caption(active_description)
+
+if active_key == "upper":
     if not market_open:
-        st.info("The 5-minute scanner runs during NSE market hours. Open the app during market hours to see today's completed 5-minute rejection candles.")
-    buy_tab, sell_tab = st.tabs(["🟢 Buy-side · Lower Wicks / Gainers", "🔴 Sell-side · Upper Wicks / Losers"])
-    with buy_tab:
-        render_table("5-minute lower-wick signals · Monthly Gainers", lower_wick_gainers, "monthly_gainers_5m_lower_wicks")
-    with sell_tab:
-        render_table("5-minute upper-wick signals · Monthly Losers", upper_wick_losers, "monthly_losers_5m_upper_wicks")
-with all_tab:
-    all_rows = qualified.sort_values(
-        ["Today's Traded Value ₹", "20D Avg Traded Value ₹"], ascending=[False, False]
-    ).head(500)
-    render_table("Most active qualifying stocks · latest traded value first", all_rows, "nifty500_filtered_stocks")
-with methodology_tab:
-    st.markdown(
-        """
-        ### Monthly return (previous trading day only)
-        (Previous completed trading session Close − previous calendar month's final available Close)
-        ÷ previous calendar month's final available Close × 100. Today's partial session is excluded.
-
-        ### LTP distance from Open
-        LTP vs Open ₹ = latest available Close − latest available session Open.
-        LTP vs Open % = (latest available Close − Open) / Open × 100.
-        Positive means above Open; negative means below Open. Neither direction is filtered out.
-
-        ### Liquidity
-        - **20-day average traded value:** average of daily Close × Volume across the latest 20 available sessions.
-        - **20-day average volume:** average shares traded per session across those sessions.
-        - **Relative volume:** previous completed session volume divided by the 20-session average daily volume.
-        - **Activity rank:** ranked by previous completed session traded value. **Liquidity rank:** ranked by the 20-session average traded value.
-
-        ### Data limitations
-        - Yahoo Finance through yfinance is an unofficial data source; data can be delayed,
-          incomplete, rate-limited, or unavailable for some symbols.
-        - During regular NSE hours the app requests one-minute Yahoo Finance bars for LTP, today's Open, and the 5-minute wick-reversal scanner. The page reruns every 60 seconds. This is not an exchange-grade live feed; Yahoo can delay, omit, or rate-limit updates. Outside market hours, no current-session breakout signal is available.
-        - A stock is omitted when its prior-month closing baseline is not present in the downloaded history.
-        - Average traded value is a liquidity proxy, not exchange-reported turnover. Monthly returns, average liquidity, and latest-session activity metrics use completed daily sessions only; today's partial session is excluded.
-        - High turnover does not guarantee tight bid-ask spreads, order-book depth, execution quality, or suitability for an individual trader. Confirm live quotes, spreads, and depth with your broker.
-        - This is a screening aid, not a recommendation or investment advice.
-        """
-    )
+        st.info("5-minute wick signals are available during NSE market hours only.")
+    st.caption("Latest completed 5-minute candle; doji-like candles excluded. Body ≥20% of range, wick ≥2× body and ≥40% of range.")
+    render_table("5-minute Upper Wick · All liquidity-qualified Nifty 500 stocks", active_data, "nifty500_5m_upper_wicks")
+elif active_key == "lower":
+    if not market_open:
+        st.info("5-minute wick signals are available during NSE market hours only.")
+    st.caption("Latest completed 5-minute candle; doji-like candles excluded. Body ≥20% of range, wick ≥2× body and ≥40% of range.")
+    render_table("5-minute Lower Wick · All liquidity-qualified Nifty 500 stocks", active_data, "nifty500_5m_lower_wicks")
+elif active_key == "pdh":
+    st.caption(f"LTP is within {pdh_pdl_distance:.1f}% of the previous completed session high (PDH).")
+    render_table("LTP Near Previous Day High", active_data, "nifty500_ltp_near_pdh")
+elif active_key == "pdl":
+    st.caption(f"LTP is within {pdh_pdl_distance:.1f}% of the previous completed session low (PDL).")
+    render_table("LTP Near Previous Day Low", active_data, "nifty500_ltp_near_pdl")
+elif active_key == "losers":
+    render_table("Monthly Losers · biggest loss first", active_data, "nifty500_monthly_losers")
+elif active_key == "gainers":
+    render_table("Monthly Gainers · biggest gain first", active_data, "nifty500_monthly_gainers")
 
 st.caption(
     "Sources: Nifty Indices constituent CSV and Yahoo Finance | "
