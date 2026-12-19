@@ -431,7 +431,6 @@ html, body, [data-testid="stApp"], [data-testid="stAppViewContainer"], [data-tes
 }
 </style>
 """, unsafe_allow_html=True)
-""", unsafe_allow_html=True)
 
 st.title("📊 TradeMind India | Nifty 500 Scanner")
 
