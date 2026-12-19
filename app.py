@@ -289,21 +289,13 @@ def build_metrics(
 
 
 
-def scan_wick_rejections(
-    candidates: pd.DataFrame,
-    intraday_data: dict[str, pd.DataFrame],
-    wick_side: str,
-) -> pd.DataFrame:
-    """Find the latest completed 5-minute upper- or lower-wick rejection in monthly movers."""
-    now_ist = pd.Timestamp.now(tz="Asia/Kolkata")
-    now_naive = now_ist.tz_localize(None)
-    rows: list[dict] = []
-    if candidates.empty:
-        return pd.DataFrame()
-
+def scan_wick_rejections(candidates, intraday_data, wick_side, level_kind, proximity_pct):
+    """Latest completed 5m wick rejection at an opening-range or prior-day level."""
+    now = pd.Timestamp.now(tz="Asia/Kolkata")
+    now_naive = now.tz_localize(None)
+    rows = []
     for _, stock in candidates.iterrows():
-        ticker = stock["Yahoo Ticker"]
-        minute = intraday_data.get(ticker)
+        minute = intraday_data.get(stock["Yahoo Ticker"])
         if minute is None or minute.empty:
             continue
         frame = minute.copy()
@@ -311,54 +303,45 @@ def scan_wick_rejections(
         if getattr(frame.index, "tz", None) is not None:
             frame.index = frame.index.tz_convert("Asia/Kolkata").tz_localize(None)
         frame = frame.sort_index()
-        frame = frame.loc[frame.index.date == now_ist.date()]
-        frame = frame.dropna(subset=["Open", "High", "Low", "Close"])
+        frame = frame.loc[frame.index.date == now.date()].dropna(subset=["Open","High","Low","Close"])
         if frame.empty:
             continue
-
-        candles = frame.resample(
-            "5min", origin="start_day", offset="9h15min", label="left", closed="left"
-        ).agg({"Open": "first", "High": "max", "Low": "min", "Close": "last", "Volume": "sum"})
-        # Only use fully completed 5-minute candles; never classify a forming candle.
-        candles = candles.loc[(candles.index + pd.Timedelta(minutes=5)) <= now_naive]
-        candles = candles.dropna(subset=["Open", "High", "Low", "Close"])
+        if level_kind == "ORB":
+            opening = frame.between_time("09:15", "09:29")
+            if opening.empty or now.time() < pd.Timestamp("09:30").time():
+                continue
+            level = float(opening["High"].max() if wick_side == "upper" else opening["Low"].min())
+        else:
+            level = float(stock.get(level_kind, float("nan")))
+        if pd.isna(level) or level <= 0:
+            continue
+        candles = frame.resample("5min", origin="start_day", offset="9h15min", label="left", closed="left").agg(
+            {"Open":"first","High":"max","Low":"min","Close":"last","Volume":"sum"})
+        candles = candles.loc[(candles.index + pd.Timedelta(minutes=5)) <= now_naive].dropna(subset=["Open","High","Low","Close"])
         if candles.empty:
             continue
-
         candle = candles.iloc[-1]
-        candle_time = candles.index[-1]
         candle_range = float(candle["High"] - candle["Low"])
         if candle_range <= 0:
             continue
         body = abs(float(candle["Close"] - candle["Open"]))
-        upper_wick = float(candle["High"] - max(candle["Open"], candle["Close"]))
-        lower_wick = float(min(candle["Open"], candle["Close"]) - candle["Low"])
-        body_pct = body / candle_range * 100.0
-        wick = upper_wick if wick_side == "upper" else lower_wick
-        wick_pct = wick / candle_range * 100.0
-        # Reject doji-like candles: the real body must be at least 20% of total range.
-        if body_pct >= 20.0 and wick >= 2.0 * body and wick_pct >= 40.0:
-            rows.append({
-                "Company": stock["Company"],
-                "Symbol": stock["Symbol"],
-                "Monthly Change %": stock["Monthly Change %"],
-                "Candle Time": candle_time.strftime("%H:%M"),
-                "5m Open": float(candle["Open"]),
-                "5m High": float(candle["High"]),
-                "5m Low": float(candle["Low"]),
-                "5m Close": float(candle["Close"]),
-                "Wick Type": "Upper" if wick_side == "upper" else "Lower",
-                "Wick ₹": wick,
-                "Wick % Range": wick_pct,
-                "5m Volume": int(candle.get("Volume", 0)),
-                "LTP": float(stock["LTP"]),
-                "Yahoo Ticker": ticker,
-            })
-    result = pd.DataFrame(rows)
+        wick = float(candle["High"] - max(candle["Open"],candle["Close"])) if wick_side == "upper" else float(min(candle["Open"],candle["Close"]) - candle["Low"])
+        wick_pct = wick / candle_range * 100
+        if body / candle_range * 100 < 20 or wick < 2 * body or wick_pct < 40:
+            continue
+        extreme = float(candle["High"] if wick_side == "upper" else candle["Low"])
+        distance = abs(extreme - level) / level * 100
+        if distance > proximity_pct:
+            continue
+        rows.append({"Company":stock["Company"],"Symbol":stock["Symbol"],"Monthly Change %":stock["Monthly Change %"],
+            "Reference Level":level,"Distance from Level %":distance,"Candle Time":candles.index[-1].strftime("%H:%M"),
+            "5m Open":float(candle["Open"]),"5m High":float(candle["High"]),"5m Low":float(candle["Low"]),
+            "5m Close":float(candle["Close"]),"Wick Type":"Upper" if wick_side=="upper" else "Lower",
+            "Wick ₹":wick,"Wick % Range":wick_pct,"5m Volume":int(candle.get("Volume",0)),
+            "LTP":float(stock["LTP"]),"Yahoo Ticker":stock["Yahoo Ticker"]})
+    result=pd.DataFrame(rows)
     if not result.empty:
-        result = result.sort_values(
-            ["Wick % Range", "Wick ₹"], ascending=[False, False]
-        )
+        result=result.sort_values(["Distance from Level %","Wick % Range"],ascending=[True,False])
     return result
 
 def render_table(title: str, frame: pd.DataFrame, key: str) -> None:
@@ -533,8 +516,10 @@ losers = loser_candidates.sort_values(
 # The first four scanners use only monthly gainers and losers that passed
 # the liquidity filters; flat monthly performers are excluded.
 mover_universe = pd.concat([gainer_candidates, loser_candidates]).drop_duplicates("Symbol").copy()
-upper_wick_stocks = scan_wick_rejections(mover_universe, intraday, "upper") if market_open else pd.DataFrame()
-lower_wick_stocks = scan_wick_rejections(mover_universe, intraday, "lower") if market_open else pd.DataFrame()
+orb_upper_wicks = scan_wick_rejections(mover_universe,intraday,"upper","ORB",pdh_pdl_distance) if market_open else pd.DataFrame()
+orb_lower_wicks = scan_wick_rejections(mover_universe,intraday,"lower","ORB",pdh_pdl_distance) if market_open else pd.DataFrame()
+pdh_upper_wicks = scan_wick_rejections(mover_universe,intraday,"upper","PDH",pdh_pdl_distance) if market_open else pd.DataFrame()
+pdl_lower_wicks = scan_wick_rejections(mover_universe,intraday,"lower","PDL",pdh_pdl_distance) if market_open else pd.DataFrame()
 
 pdh_stocks = mover_universe.copy()
 pdh_stocks["PDH Distance %"] = (pdh_stocks["LTP"] - pdh_stocks["PDH"]).abs() / pdh_stocks["PDH"] * 100
@@ -556,10 +541,12 @@ else:
 
 # Six-card navigation keeps each scanner independent and easy to reach on mobile.
 sections = {
-    "upper": ("🕯️ 5-min Upper Wick", "Potential selling pressure", upper_wick_stocks),
-    "lower": ("🕯️ 5-min Lower Wick", "Potential buying pressure", lower_wick_stocks),
-    "pdh": ("🔺 LTP Near PDH", "Near previous day high", pdh_stocks),
-    "pdl": ("🔻 LTP Near PDL", "Near previous day low", pdl_stocks),
+    "orb_upper": ("🕯️ Upper Wick + 15m ORB", "Upper-wick rejection near opening-range high", orb_upper_wicks),
+    "orb_lower": ("🕯️ Lower Wick + 15m ORB", "Lower-wick rejection near opening-range low", orb_lower_wicks),
+    "pdh_wick": ("🔺 5m Upper Wick at PDH", "Upper-wick rejection near previous day high", pdh_upper_wicks),
+    "pdl_wick": ("🔻 5m Lower Wick at PDL", "Lower-wick rejection near previous day low", pdl_lower_wicks),
+    "pdh": ("📍 LTP Near PDH", "Near previous day high", pdh_stocks),
+    "pdl": ("📍 LTP Near PDL", "Near previous day low", pdl_stocks),
     "losers": ("📉 Monthly Losers", "Monthly fall ranking", losers),
     "gainers": ("📈 Monthly Gainers", "Monthly rise ranking", gainers),
 }
@@ -568,7 +555,7 @@ if "active_section" not in st.session_state:
 
 st.subheader("Scanner Dashboard")
 st.caption("The first four scanners use only liquidity-qualified Monthly Gainers and Monthly Losers. The final two cards show the monthly lists.")
-card_rows = [list(sections.items())[i:i + 2] for i in range(0, 6, 2)]
+card_rows = [list(sections.items())[i:i + 2] for i in range(0, 8, 2)]
 for card_row in card_rows:
     cols = st.columns(2)
     for col, (key, (label, description, data)) in zip(cols, card_row):
@@ -587,7 +574,12 @@ st.divider()
 st.header(active_label)
 st.caption(active_description)
 
-if active_key == "upper":
+if active_key in {"orb_upper","orb_lower","pdh_wick","pdl_wick"}:
+    if not market_open:
+        st.info("Wick-at-level signals are available during market hours. ORB signals start after the 09:15–09:30 opening range completes.")
+    st.caption(f"Latest completed 5-minute candle. Body ≥20% of range; wick ≥2× body and ≥40% of range. Candle extreme must be within {pdh_pdl_distance:.1f}% of its reference level.")
+    render_table(active_label,active_data,f"nifty500_{active_key}")
+elif active_key == "upper":
     if not market_open:
         st.info("5-minute wick signals are available during NSE market hours only.")
     st.caption("Latest completed 5-minute candle; doji-like candles excluded. Body ≥20% of range, wick ≥2× body and ≥40% of range.")
