@@ -535,9 +535,11 @@ st.markdown("""
 }
 .st-key-index_dashboard [data-testid="stVerticalBlockBorderWrapper"] [data-testid="stMetricValue"],
 .st-key-scanner_dashboard [data-testid="stVerticalBlockBorderWrapper"] [data-testid="stMetricValue"],
-.st-key-universe_summary [data-testid="stVerticalBlockBorderWrapper"] [data-testid="stMetricValue"] {
+.st-key-universe_summary [data-testid="stVerticalBlockBorderWrapper"] [data-testid="stMetricValue"],
+.st-key-universe_summary [data-testid="stVerticalBlockBorderWrapper"] [data-testid="stMetricValue"] p,
+.st-key-universe_summary [data-testid="stVerticalBlockBorderWrapper"] [data-testid="stMetricValue"] div {
   font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Arial, sans-serif !important;
-  font-size: 24px !important;
+  font-size: 18px !important;
   font-weight: 700 !important;
   line-height: 1.2 !important;
 }
