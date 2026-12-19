@@ -398,31 +398,19 @@ if market_open or post_close_refresh:
 
 st.markdown("""
 <style>
-.st-key-scanner_dashboard [data-testid="stHorizontalBlock"] { flex-direction:row !important; flex-wrap:nowrap !important; gap:8px !important; }
-.st-key-scanner_dashboard [data-testid="column"] { min-width:0 !important; width:50% !important; flex:1 1 50% !important; }
-.st-key-scanner_dashboard [data-testid="stVerticalBlock"] { min-width:0 !important; }
-.st-key-scanner_dashboard h3 { font-size:clamp(.9rem, 3.2vw, 1.2rem) !important; line-height:1.25 !important; }
-.st-key-scanner_dashboard [data-testid="stMetricValue"] { font-size:clamp(1.25rem, 4vw, 1.8rem) !important; }
+.st-key-scanner_dashboard { width:100% !important; max-width:100% !important; min-width:0 !important; overflow-x:hidden !important; box-sizing:border-box !important; }
+.st-key-scanner_dashboard [data-testid="stHorizontalBlock"] { display:flex !important; flex-direction:row !important; flex-wrap:nowrap !important; gap:8px !important; width:100% !important; max-width:100% !important; min-width:0 !important; box-sizing:border-box !important; }
+.st-key-scanner_dashboard [data-testid="column"] { flex:0 0 calc(50% - 4px) !important; width:calc(50% - 4px) !important; max-width:calc(50% - 4px) !important; min-width:0 !important; box-sizing:border-box !important; }
+.st-key-scanner_dashboard [data-testid="stVerticalBlock"], .st-key-scanner_dashboard [data-testid="stElementContainer"], .st-key-scanner_dashboard [data-testid="stMarkdownContainer"] { min-width:0 !important; max-width:100% !important; box-sizing:border-box !important; }
+.st-key-scanner_dashboard h3 { font-size:clamp(.85rem, 3vw, 1.15rem) !important; line-height:1.25 !important; overflow-wrap:anywhere !important; }
+.st-key-scanner_dashboard [data-testid="stMetricValue"] { font-size:clamp(1.15rem, 4vw, 1.65rem) !important; }
+.st-key-scanner_dashboard [data-testid="stButton"] { width:100% !important; min-width:0 !important; }
+.st-key-scanner_dashboard [data-testid="stButton"] button { width:100% !important; min-width:0 !important; white-space:normal !important; overflow-wrap:anywhere !important; padding:.45rem .25rem !important; font-size:clamp(.68rem, 2.5vw, .82rem) !important; }
+.st-key-scanner_dashboard [data-testid="stMarkdownContainer"] p { font-size:clamp(.68rem, 2.5vw, .82rem) !important; overflow-wrap:anywhere !important; }
 @media(max-width:600px) {
-  .st-key-scanner_dashboard [data-testid="stHorizontalBlock"] { flex-direction:row !important; flex-wrap:nowrap !important; gap:7px !important; }
-  .st-key-scanner_dashboard [data-testid="column"] { min-width:0 !important; width:50% !important; flex:1 1 50% !important; }
-  .st-key-scanner_dashboard [data-testid="stButton"] button { padding: .45rem .35rem !important; font-size:.78rem !important; }
-  .st-key-scanner_dashboard [data-testid="stMarkdownContainer"] p { font-size:.8rem; }
-}
-.stock-card { min-width:0; border:1px solid rgba(128,128,128,.4); border-radius:14px; padding:12px; background:rgba(128,128,128,.07); overflow-wrap:anywhere; }
-.stock-card h4 { margin:0 0 6px; font-size:1rem; line-height:1.25; }
-.stock-card .symbol { opacity:.72; font-size:.82rem; }
-.stock-card .price { font-size:1.15rem; font-weight:700; margin:7px 0 3px; }
-.stock-card .change { font-size:.84rem; font-weight:600; }
-.stock-card .details { margin-top:8px; font-size:.78rem; line-height:1.5; }
-@media(max-width:600px) {
-  .stock-card-grid { grid-template-columns:repeat(2,minmax(0,1fr)) !important; gap:7px !important; }
-  .stock-card { padding:9px; }
-  .stock-card h4 { font-size:.86rem; }
-  .stock-card .price { font-size:1rem; }
-  .stock-card .change { font-size:.76rem; }
-}
-</style>
+  .st-key-scanner_dashboard [data-testid="stHorizontalBlock"] { flex-wrap:nowrap !important; gap:7px !important; }
+  .st-key-scanner_dashboard [data-testid="column"] { flex:0 0 calc(50% - 3.5px) !important; width:calc(50% - 3.5px) !important; max-width:calc(50% - 3.5px) !important; }
+}</style>
 """, unsafe_allow_html=True)
 
 st.title("📊 TradeMind India | Nifty 500 Scanner")
