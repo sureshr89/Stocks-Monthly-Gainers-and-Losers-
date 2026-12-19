@@ -344,6 +344,58 @@ def scan_wick_rejections(candidates, intraday_data, wick_side, level_kind, proxi
         result=result.sort_values(["Distance from Level %","Wick % Range"],ascending=[True,False])
     return result
 
+
+def scan_engulfing(candidates, intraday_data, pattern):
+    """Find a bullish or bearish real-body engulfing pattern in the latest two completed 5m candles."""
+    now = pd.Timestamp.now(tz="Asia/Kolkata")
+    now_naive = now.tz_localize(None)
+    rows = []
+    for _, stock in candidates.iterrows():
+        minute = intraday_data.get(stock["Yahoo Ticker"])
+        if minute is None or minute.empty:
+            continue
+        frame = minute.copy()
+        frame.index = pd.to_datetime(frame.index)
+        if getattr(frame.index, "tz", None) is not None:
+            frame.index = frame.index.tz_convert("Asia/Kolkata").tz_localize(None)
+        frame = frame.sort_index()
+        frame = frame.loc[frame.index.date == now.date()].dropna(subset=["Open", "High", "Low", "Close"])
+        if frame.empty:
+            continue
+        candles = frame.resample(
+            "5min", origin="start_day", offset="9h15min", label="left", closed="left"
+        ).agg({"Open": "first", "High": "max", "Low": "min", "Close": "last", "Volume": "sum"})
+        candles = candles.loc[
+            (candles.index + pd.Timedelta(minutes=5)) <= now_naive
+        ].dropna(subset=["Open", "High", "Low", "Close"])
+        if len(candles) < 2:
+            continue
+        previous = candles.iloc[-2]
+        current = candles.iloc[-1]
+        prev_open, prev_close = float(previous["Open"]), float(previous["Close"])
+        curr_open, curr_close = float(current["Open"]), float(current["Close"])
+        if pattern == "bullish":
+            matched = prev_close < prev_open and curr_close > curr_open and curr_open <= prev_close and curr_close >= prev_open
+        else:
+            matched = prev_close > prev_open and curr_close < curr_open and curr_open >= prev_close and curr_close <= prev_open
+        if not matched:
+            continue
+        rows.append({
+            "Company": stock["Company"], "Symbol": stock["Symbol"],
+            "Monthly Change %": stock["Monthly Change %"],
+            "Previous 5m Open": prev_open, "Previous 5m Close": prev_close,
+            "Engulfing 5m Open": curr_open, "Engulfing 5m Close": curr_close,
+            "Engulfing 5m High": float(current["High"]), "Engulfing 5m Low": float(current["Low"]),
+            "Candle Time": candles.index[-1].strftime("%H:%M"),
+            "LTP": float(stock["LTP"]), "5m Volume": int(current.get("Volume", 0)),
+            "Yahoo Ticker": stock["Yahoo Ticker"],
+        })
+    result = pd.DataFrame(rows)
+    if not result.empty:
+        result = result.sort_values(["Monthly Change %", "Symbol"], ascending=[False, True] if pattern == "bullish" else [True, True])
+    return result
+
+
 def render_table(title: str, frame: pd.DataFrame, key: str) -> None:
     st.subheader(title)
     if frame.empty:
@@ -672,6 +724,8 @@ orb_upper_wicks = scan_wick_rejections(mover_universe,intraday,"upper","ORB",pdh
 orb_lower_wicks = scan_wick_rejections(mover_universe,intraday,"lower","ORB",pdh_pdl_distance) if market_open else pd.DataFrame()
 pdh_upper_wicks = scan_wick_rejections(mover_universe,intraday,"upper","PDH",pdh_pdl_distance) if market_open else pd.DataFrame()
 pdl_lower_wicks = scan_wick_rejections(mover_universe,intraday,"lower","PDL",pdh_pdl_distance) if market_open else pd.DataFrame()
+bullish_engulfing = scan_engulfing(gainer_candidates, intraday, "bullish") if market_open else pd.DataFrame()
+bearish_engulfing = scan_engulfing(loser_candidates, intraday, "bearish") if market_open else pd.DataFrame()
 
 pdh_stocks = mover_universe.copy()
 pdh_stocks["PDH Distance %"] = (pdh_stocks["LTP"] - pdh_stocks["PDH"]).abs() / pdh_stocks["PDH"] * 100
@@ -705,6 +759,8 @@ sections = {
     "pdl": ("📍 LTP Near PDL", "Near previous day low", pdl_stocks),
     "losers": ("📉 Monthly Losers", "Monthly fall ranking", losers),
     "gainers": ("📈 Monthly Gainers", "Monthly rise ranking", gainers),
+    "bullish_engulfing": ("🟢 Bullish Engulfing – Gainers", "Bullish 5m engulfing pattern in monthly gainers", bullish_engulfing),
+    "bearish_engulfing": ("🔴 Bearish Engulfing – Losers", "Bearish 5m engulfing pattern in monthly losers", bearish_engulfing),
 }
 # Keep card selection in Streamlit session state so tables open inline, not as a new page.
 if st.session_state.get("active_section") not in sections:
@@ -803,6 +859,10 @@ if active_key in sections:
         st.caption("Liquidity-qualified monthly losers, ranked by monthly percentage change.")
     elif active_key == "gainers":
         st.caption("Liquidity-qualified monthly gainers, ranked by monthly percentage change.")
+    elif active_key in {"bullish_engulfing", "bearish_engulfing"}:
+        st.caption("Latest completed 5-minute candle must engulf the previous completed 5-minute candle's real body. Bullish signals are scanned only in monthly gainers; bearish signals only in monthly losers.")
+        if not market_open:
+            st.info("Engulfing signals are available during NSE market hours only.")
     render_table(active_label, active_data, f"nifty500_{active_key}")
 
 st.caption(
