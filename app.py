@@ -258,6 +258,89 @@ def build_index_analysis(daily_data, intraday_data):
             "Data Time (IST)": latest_time.strftime("%d-%b-%Y %H:%M:%S"), "Age (min)": round(age, 1)})
     return pd.DataFrame(rows)
 
+def build_index_trade_signals(index_history, index_intraday, proximity_pct=0.20):
+    """Create spot-index BUY/SELL plans from 15m EMA trend and 5m breakout confirmation."""
+    now = pd.Timestamp.now(tz="Asia/Kolkata")
+    now_naive = now.tz_localize(None)
+    rows = []
+    for label in ("NIFTY 50", "SENSEX", "BANK NIFTY"):
+        minute = index_intraday.get(label)
+        daily = index_history.get(label)
+        if minute is None or minute.empty or daily is None or daily.empty:
+            continue
+        frame = minute.copy()
+        frame.index = pd.to_datetime(frame.index)
+        if getattr(frame.index, "tz", None) is not None:
+            frame.index = frame.index.tz_convert("Asia/Kolkata").tz_localize(None)
+        frame = frame.sort_index()
+        frame = frame.loc[frame.index.date == now.date()].dropna(subset=["Open", "High", "Low", "Close"])
+        if frame.empty:
+            continue
+        latest_time = pd.Timestamp(frame.index[-1])
+        age = max(0.0, (now_naive - latest_time).total_seconds() / 60.0)
+        ltp = float(frame.iloc[-1]["Close"])
+        candles = frame.resample("5min", origin="start_day", offset="9h15min", label="left", closed="left").agg(
+            {"Open": "first", "High": "max", "Low": "min", "Close": "last"})
+        bars5 = candles.loc[(candles.index + pd.Timedelta(minutes=5)) <= now_naive].dropna(subset=["Open", "High", "Low", "Close"])
+        bars15 = frame.resample("15min", origin="start_day", offset="9h15min", label="left", closed="left").agg(
+            {"Open": "first", "High": "max", "Low": "min", "Close": "last"})
+        bars15 = bars15.loc[(bars15.index + pd.Timedelta(minutes=15)) <= now_naive].dropna(subset=["Open", "High", "Low", "Close"])
+        if len(bars5) < 2 or len(bars15) < 13:
+            continue
+        fast = bars15["Close"].ewm(span=5, adjust=False).mean().iloc[-1]
+        slow = bars15["Close"].ewm(span=13, adjust=False).mean().iloc[-1]
+        last15 = float(bars15.iloc[-1]["Close"])
+        previous, last = bars5.iloc[-2], bars5.iloc[-1]
+        direction = None
+        if fast > slow and last15 > fast and float(last["Close"]) > float(last["Open"]) and float(last["Close"]) > float(previous["High"]):
+            direction = "BUY"
+            entry = float(last["High"]) * 1.0005
+            stop = float(last["Low"]) * 0.9995
+        elif fast < slow and last15 < fast and float(last["Close"]) < float(last["Open"]) and float(last["Close"]) < float(previous["Low"]):
+            direction = "SELL"
+            entry = float(last["Low"]) * 0.9995
+            stop = float(last["High"]) * 1.0005
+        else:
+            continue
+        risk = abs(entry - stop)
+        if risk <= 0:
+            continue
+        target = entry + 2 * risk if direction == "BUY" else entry - 2 * risk
+        if direction == "BUY":
+            if ltp <= stop:
+                status = "⛔ INVALID · STOP BREACHED"
+            elif ltp >= target:
+                status = "⚠️ MISSED · TARGET PASSED"
+            elif ltp > entry * (1 + proximity_pct / 100):
+                status = "⚠️ MISSED · PRICE RAN"
+            elif age > 3:
+                status = "⚠️ DATA STALE · NO TRADE"
+            elif ltp >= entry:
+                status = "🟢 BUY NOW"
+            else:
+                status = "⏳ WAIT"
+        else:
+            if ltp >= stop:
+                status = "⛔ INVALID · STOP BREACHED"
+            elif ltp <= target:
+                status = "⚠️ MISSED · TARGET PASSED"
+            elif ltp < entry * (1 - proximity_pct / 100):
+                status = "⚠️ MISSED · PRICE RAN"
+            elif age > 3:
+                status = "⚠️ DATA STALE · NO TRADE"
+            elif ltp <= entry:
+                status = "🔴 SELL NOW"
+            else:
+                status = "⏳ WAIT"
+        rows.append({"Index": label, "Signal": status, "LTP": round(ltp, 2),
+            "Entry": round(entry, 2), "Stop-Loss": round(stop, 2), "Target (2R)": round(target, 2),
+            "Risk Points": round(risk, 2), "Reward Points": round(2 * risk, 2), "RR": "1:2.00",
+            "15m Trend": "Bullish" if direction == "BUY" else "Bearish",
+            "5m Confirmation (IST)": (bars5.index[-1] + pd.Timedelta(minutes=5)).strftime("%d-%b %H:%M:%S"),
+            "Latest Price Time (IST)": latest_time.strftime("%d-%b-%Y %H:%M:%S"),
+            "Price Age (min)": round(age, 1)})
+    return pd.DataFrame(rows)
+
 def build_metrics(
     universe: pd.DataFrame,
     price_data: dict[str, pd.DataFrame],
@@ -704,14 +787,23 @@ else:
     st.dataframe(index_analysis, use_container_width=True, hide_index=True)
 st.caption("Index support/resistance uses previous completed daily OHLC pivot levels (S1/S2/R1/R2). Yahoo Finance is an unofficial free source and may be delayed or incomplete.")
 
-st.header("NIFTY options decision support")
-st.info("No broker login is required. A dependable live public NIFTY option-chain feed is not verified in this app. Until chain data is available, the app will not invent CE/PE strikes, option premiums, IV, Greeks, OI, entry, stop-loss or targets.")
-st.dataframe(pd.DataFrame([
-    {"Analysis": "Spot direction", "Status": "NIFTY 50 trend and pivot levels above"},
-    {"Analysis": "Volatility context", "Status": "INDIA VIX index above"},
-    {"Analysis": "Option chain / OI / IV / Greeks", "Status": "Unavailable from verified free feed"},
-    {"Analysis": "Specific CE/PE contract entry and exit", "Status": "Blocked until reliable option-chain data is available"},
-]), use_container_width=True, hide_index=True)
+st.header("📍 Index BUY / SELL signals")
+if market_open:
+    index_signals = build_index_trade_signals(index_history, index_intraday)
+else:
+    index_signals = pd.DataFrame()
+    st.info("Index entry signals are evaluated during NSE market hours only.")
+if index_signals.empty:
+    st.info("No confirmed index breakout setup right now. WAIT — no trade.")
+else:
+    active_buys = index_signals[index_signals["Signal"] == "🟢 BUY NOW"]
+    active_sells = index_signals[index_signals["Signal"] == "🔴 SELL NOW"]
+    for _, alert in active_buys.iterrows():
+        st.success(f"🟢 BUY NOW · {alert['Index']} · Entry {alert['Entry']:.2f} · SL {alert['Stop-Loss']:.2f} · Target {alert['Target (2R)']:.2f}")
+    for _, alert in active_sells.iterrows():
+        st.error(f"🔴 SELL NOW · {alert['Index']} · Entry {alert['Entry']:.2f} · SL {alert['Stop-Loss']:.2f} · Target {alert['Target (2R)']:.2f}")
+    st.dataframe(index_signals, use_container_width=True, hide_index=True)
+st.caption("Signals are for the index spot level, not CE/PE option contracts. Entry is a trigger, target is 2R and stop-loss is based on the confirming 5-minute candle. Signals require a completed 15-minute trend and 5-minute breakout. Yahoo data may be delayed; stale prices are blocked. No trade is better than a weak setup.")
 
 liquid = metrics[
     (metrics["20D Avg Traded Value ₹"] >= min_avg_value_crore * 10_000_000)
