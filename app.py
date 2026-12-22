@@ -292,12 +292,24 @@ def build_index_trade_signals(index_history, index_intraday, proximity_pct=0.20)
         last15 = float(bars15.iloc[-1]["Close"])
         previous, last = bars5.iloc[-2], bars5.iloc[-1]
         direction = None
-        if fast > slow and last15 > fast and float(last["Close"]) > float(last["Open"]) and float(last["Close"]) > float(previous["High"]):
+        if len(bars5) < 8:
+            continue
+        prior_range = bars5.iloc[-8:-2]
+        breakout_bar, retest_bar = bars5.iloc[-2], bars5.iloc[-1]
+        tolerance = max(last15 * 0.001, last15 * 0.0005)
+        buy_level, sell_level = float(prior_range["High"].max()), float(prior_range["Low"].min())
+        buy_retest = (float(breakout_bar["Close"]) > buy_level and float(retest_bar["Low"]) <= buy_level + tolerance
+                      and float(retest_bar["Close"]) > buy_level and float(retest_bar["Close"]) > float(retest_bar["Open"]))
+        sell_retest = (float(breakout_bar["Close"]) < sell_level and float(retest_bar["High"]) >= sell_level - tolerance
+                       and float(retest_bar["Close"]) < sell_level and float(retest_bar["Close"]) < float(retest_bar["Open"]))
+        if fast > slow and last15 > fast and buy_retest:
             direction = "BUY"
+            last = retest_bar
             entry = float(last["High"]) * 1.0005
             stop = float(last["Low"]) * 0.9995
-        elif fast < slow and last15 < fast and float(last["Close"]) < float(last["Open"]) and float(last["Close"]) < float(previous["Low"]):
+        elif fast < slow and last15 < fast and sell_retest:
             direction = "SELL"
+            last = retest_bar
             entry = float(last["Low"]) * 0.9995
             stop = float(last["High"]) * 1.0005
         else:
@@ -600,11 +612,21 @@ def build_trade_signals(candidates, daily_data, intraday_data, direction, proxim
         resistance = float(recent["High"].max())
         buffer_pct = 0.0005
 
+        # Require a genuine breakout followed by a successful retest.
+        # The second-last completed 5m candle is the breakout; the last is the retest.
+        if len(bars5) < 8:
+            continue
+        prior_range = bars5.iloc[-8:-2]
+        breakout_bar, retest_bar = bars5.iloc[-2], bars5.iloc[-1]
+        retest_buffer = max(float(last15["Close"]) * 0.001, float(last15["Close"]) * 0.0005)
         if direction == "BUY":
             trend_ok = float(ema_fast.iloc[-1]) > float(ema_slow.iloc[-1]) and float(last15["Close"]) > float(ema_fast.iloc[-1])
-            candle_ok = float(last5["Close"]) > float(last5["Open"]) and float(last5["Close"]) > float(prev5["High"])
-            if not trend_ok or not candle_ok:
+            level = float(prior_range["High"].max())
+            breakout_ok = float(breakout_bar["Close"]) > level and float(breakout_bar["Close"]) > float(breakout_bar["Open"])
+            retest_ok = float(retest_bar["Low"]) <= level + retest_buffer and float(retest_bar["Close"]) > level and float(retest_bar["Close"]) > float(retest_bar["Open"])
+            if not trend_ok or not breakout_ok or not retest_ok:
                 continue
+            last5 = retest_bar
             entry = float(last5["High"]) * (1 + buffer_pct)
             stop = float(last5["Low"]) * (1 - buffer_pct)
             risk_per_share = entry - stop
@@ -629,9 +651,12 @@ def build_trade_signals(candidates, daily_data, intraday_data, direction, proxim
                 side = "⏳ WAIT"
         else:
             trend_ok = float(ema_fast.iloc[-1]) < float(ema_slow.iloc[-1]) and float(last15["Close"]) < float(ema_fast.iloc[-1])
-            candle_ok = float(last5["Close"]) < float(last5["Open"]) and float(last5["Close"]) < float(prev5["Low"])
-            if not trend_ok or not candle_ok:
+            level = float(prior_range["Low"].min())
+            breakout_ok = float(breakout_bar["Close"]) < level and float(breakout_bar["Close"]) < float(breakout_bar["Open"])
+            retest_ok = float(retest_bar["High"]) >= level - retest_buffer and float(retest_bar["Close"]) < level and float(retest_bar["Close"]) < float(retest_bar["Open"])
+            if not trend_ok or not breakout_ok or not retest_ok:
                 continue
+            last5 = retest_bar
             entry = float(last5["Low"]) * (1 - buffer_pct)
             stop = float(last5["High"]) * (1 + buffer_pct)
             risk_per_share = stop - entry
@@ -860,6 +885,62 @@ else:
 
 st.caption("Times are shown in IST. Signals are blocked when Yahoo's latest 1-minute bar is over 3 minutes old. Plans are marked MISSED if price runs beyond the entry alert band, and INVALID if the stop is breached. 5m Confirmation Time is the close time of the confirming candle.")
 st.caption("Entry is a planned trigger, not an order. Quantity is floored so calculated entry-to-stop risk does not exceed ₹2,000 before brokerage, taxes, slippage or gaps. Targets are rejected unless at least 1:2 RR is available.")
+# Session trade logbook: records triggered entries and observes target/stop touches.
+# Streamlit Community Cloud local/session state is not durable across restarts.
+if "trademind_trade_log" not in st.session_state:
+    st.session_state.trademind_trade_log = []
+
+log_candidates = []
+if not near_buys.empty:
+    for _, r in near_buys.iterrows():
+        log_candidates.append({"Market":"STOCK","Instrument":str(r["Symbol"]),"Side":"BUY","Entry":float(r["Entry"]),"Stop":float(r["Stop-Loss"]),"Target":float(r["Target"]),"LTP":float(r["LTP"])})
+if not near_sells.empty:
+    for _, r in near_sells.iterrows():
+        log_candidates.append({"Market":"STOCK","Instrument":str(r["Symbol"]),"Side":"SELL","Entry":float(r["Entry"]),"Stop":float(r["Stop-Loss"]),"Target":float(r["Target"]),"LTP":float(r["LTP"])})
+if not index_signals.empty:
+    for _, r in index_signals.iterrows():
+        if r["Signal"] in ("🟢 BUY NOW","🔴 SELL NOW"):
+            log_candidates.append({"Market":"INDEX","Instrument":str(r["Index"]),"Side":"BUY" if "BUY" in r["Signal"] else "SELL","Entry":float(r["Entry"]),"Stop":float(r["Stop-Loss"]),"Target":float(r["Target (2R)"]),"LTP":float(r["LTP"])})
+
+log_day = pd.Timestamp.now(tz="Asia/Kolkata").strftime("%Y-%m-%d")
+for item in log_candidates:
+    key = (log_day, item["Market"], item["Instrument"], item["Side"], round(item["Entry"], 2))
+    if not any(x["Key"] == key for x in st.session_state.trademind_trade_log):
+        st.session_state.trademind_trade_log.append({"Key":key,"Date":log_day,"Market":item["Market"],"Instrument":item["Instrument"],"Side":item["Side"],"Entry":item["Entry"],"Stop-Loss":item["Stop"],"Target":item["Target"],"Last Price":item["LTP"],"Outcome":"OPEN","Logged At (IST)":pd.Timestamp.now(tz="Asia/Kolkata").strftime("%H:%M:%S")})
+
+for item in st.session_state.trademind_trade_log:
+    current = next((x for x in log_candidates if x["Market"] == item["Market"] and x["Instrument"] == item["Instrument"] and x["Side"] == item["Side"]), None)
+    if current:
+        item["Last Price"] = current["LTP"]
+        price = current["LTP"]
+        if item["Side"] == "BUY":
+            stop_hit, target_hit = price <= item["Stop-Loss"], price >= item["Target"]
+        else:
+            stop_hit, target_hit = price >= item["Stop-Loss"], price <= item["Target"]
+        if stop_hit and target_hit:
+            item["Outcome"] = "AMBIGUOUS"
+        elif stop_hit:
+            item["Outcome"] = "LOSS"
+        elif target_hit:
+            item["Outcome"] = "WIN"
+
+st.subheader("📒 Trade logbook · session record")
+if st.session_state.trademind_trade_log:
+    log_df = pd.DataFrame([{k:v for k,v in row.items() if k != "Key"} for row in st.session_state.trademind_trade_log])
+    closed = log_df[log_df["Outcome"].isin(["WIN","LOSS"])]
+    wins = int((closed["Outcome"] == "WIN").sum())
+    losses = int((closed["Outcome"] == "LOSS").sum())
+    a,b,d,e = st.columns(4)
+    a.metric("Triggered entries",len(log_df))
+    b.metric("Wins",wins)
+    d.metric("Losses",losses)
+    e.metric("Win rate",f"{wins/(wins+losses)*100:.1f}%" if wins+losses else "—")
+    st.dataframe(log_df.drop(columns=["Logged At (IST)"],errors="ignore"),use_container_width=True,hide_index=True)
+    st.download_button("Download logbook CSV",log_df.to_csv(index=False).encode("utf-8"),"trademind_session_logbook.csv","text/csv")
+else:
+    st.info("No triggered entries recorded in this app session yet. WAIT setups are not counted as trades.")
+st.caption("Logbook limitation: this version records only while the app session is active. Download the CSV before closing/restarting; it is not yet a permanent cloud database. Outcomes are based on observed Yahoo prices and may miss intrabar order of touches.")
+
 st.info("MCX Gold, Silver, Crude Oil and Natural Gas futures are not currently verified as India-MCX contract symbols on Yahoo Finance. Yahoo global futures (GC=F, SI=F, CL=F, NG=F) are different contracts and are NOT substituted for MCX. MCX trade signals remain disabled until Yahoo returns a verified MCX-specific contract with valid intraday OHLCV and expiry.")
 st.caption("Stock shortlist: maximum 10 BUY and 10 SELL setups, ranked by distance to entry. Index signals are spot-index levels, not tradable futures or option contracts.")
 st.caption("Source: Nifty Indices constituent list and Yahoo Finance · " + pd.Timestamp.now(tz="Asia/Kolkata").strftime("Updated: %d %b %Y, %I:%M:%S %p IST"))
