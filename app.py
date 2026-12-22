@@ -427,6 +427,7 @@ def build_metrics(
         monthly_change = float(latest["Close"]) - previous_close
         monthly_pct = monthly_change / previous_close * 100.0
         day_pct = (ltp - open_price) / open_price * 100.0
+        session_change_pct = (ltp / float(latest["Close"]) - 1) * 100.0 if float(latest["Close"]) > 0 else 0.0
         last_20 = completed.tail(20)
         avg_value = float((last_20["Close"].astype(float) * last_20["Volume"].astype(float)).mean())
         avg_volume = float(last_20["Volume"].astype(float).mean())
@@ -438,7 +439,8 @@ def build_metrics(
             "PDH": float(latest["High"]), "PDL": float(latest["Low"]),
             "Monthly Change ₹": monthly_change, "Monthly Change %": monthly_pct,
             "LTP vs Open ₹": ltp - open_price, "LTP vs Open %": day_pct,
-            "Day Change %": day_pct, "Today's Volume": int(volume),
+            "Day Change %": day_pct, "Session Change vs Previous Close %": session_change_pct,
+            "Today's Volume": int(volume),
             "20D Avg Volume": int(avg_volume), "Today's Traded Value ₹": current_value,
             "20D Avg Traded Value ₹": avg_value, "Relative Volume": relative_volume,
             "Latest Data Date": latest_date.isoformat(), "Yahoo Ticker": ticker,
@@ -847,8 +849,17 @@ liquid = metrics[
     & (metrics["20D Avg Volume"] >= min_avg_volume)
     & (metrics["Relative Volume"].fillna(0) >= min_relative_volume)
 ].copy()
-gainer_candidates = liquid[liquid["Monthly Change %"] > 0]
-loser_candidates = liquid[liquid["Monthly Change %"] < 0]
+# BUY only monthly gainers and SELL only monthly losers. Also reject a fresh
+# directional entry once the stock has already moved more than 2% today
+# from the previous completed close, to avoid chasing an extended move.
+gainer_candidates = liquid[
+    (liquid["Monthly Change %"] > 0)
+    & (liquid["Session Change vs Previous Close %"] <= 2.0)
+]
+loser_candidates = liquid[
+    (liquid["Monthly Change %"] < 0)
+    & (liquid["Session Change vs Previous Close %"] >= -2.0)
+]
 
 if market_open:
     buy_signals = build_trade_signals(gainer_candidates, prices, intraday, "BUY", proximity_pct)
@@ -974,5 +985,5 @@ else:
 st.caption("Logbook limitation: open trades continue to be monitored from the intraday feed even after their signal disappears, while this app session remains active. Download the CSV before closing/restarting; records are not stored in a permanent cloud database. Outcomes use the latest observed Yahoo price, so intrabar stop/target ordering can still be missed.")
 
 st.info("Commodity scanner removed. TradeMind currently displays stock and index signals only.")
-st.caption("Stock shortlist: maximum 10 BUY and 10 SELL setups, ranked by distance to entry. Index signals are spot-index levels, not tradable futures or option contracts.")
+st.caption("Stock shortlist: BUY signals come only from monthly gainers; SELL signals come only from monthly losers. Fresh BUY entries are blocked after a move above +2% from the previous close, and fresh SELL entries after a move below -2%. Maximum 10 per side, ranked by distance to entry. Index signals are spot-index levels, not tradable futures or option contracts.")
 st.caption("Source: Nifty Indices constituent list and Yahoo Finance · " + pd.Timestamp.now(tz="Asia/Kolkata").strftime("Updated: %d %b %Y, %I:%M:%S %p IST"))
