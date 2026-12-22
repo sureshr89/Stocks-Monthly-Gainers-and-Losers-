@@ -342,6 +342,14 @@ def build_index_trade_signals(index_history, index_intraday, proximity_pct=0.20)
         fast = bars15["Close"].ewm(span=5, adjust=False).mean().iloc[-1]
         slow = bars15["Close"].ewm(span=13, adjust=False).mean().iloc[-1]
         last15 = float(bars15.iloc[-1]["Close"])
+        # Reject index setups that are stretched away from their intraday VWAP or EMA5.
+        typical = (frame["High"] + frame["Low"] + frame["Close"]) / 3
+        volume = frame["Volume"].fillna(0) if "Volume" in frame.columns else pd.Series(0.0, index=frame.index)
+        vwap = float((typical * volume).sum() / volume.sum()) if float(volume.sum()) > 0 else float(typical.mean())
+        vwap_gap_pct = abs(ltp - vwap) / vwap * 100 if vwap > 0 else 999.0
+        ema5_gap_pct = abs(ltp - float(fast)) / ltp * 100 if ltp > 0 else 999.0
+        if vwap_gap_pct > 0.35 or ema5_gap_pct > 0.35:
+            continue
         previous, last = bars5.iloc[-2], bars5.iloc[-1]
         direction = None
         if len(bars5) < 8:
@@ -399,7 +407,8 @@ def build_index_trade_signals(index_history, index_intraday, proximity_pct=0.20)
         rows.append({"Index": label, "Signal": status, "LTP": round(ltp, 2),
             "Entry": round(entry, 2), "Stop-Loss": round(stop, 2), "Target (2R)": round(target, 2),
             "Risk Points": round(risk, 2), "Reward Points": round(2 * risk, 2), "RR": "1:2.00",
-            "15m Trend": "Bullish" if direction == "BUY" else "Bearish",
+            "15m Trend": "Bullish" if direction == "BUY" else "Bearish", "VWAP": round(vwap, 2),
+            "VWAP Distance %": round(vwap_gap_pct, 2), "EMA5 Distance %": round(ema5_gap_pct, 2),
             "5m Confirmation (IST)": (bars5.index[-1] + pd.Timedelta(minutes=5)).strftime("%d-%b %H:%M:%S"),
             "Latest Price Time (IST)": latest_time.strftime("%d-%b-%Y %H:%M:%S"),
             "Price Age (min)": round(age, 1)})
@@ -485,7 +494,14 @@ def build_metrics(
         last_20 = completed.tail(20)
         avg_value = float((last_20["Close"].astype(float) * last_20["Volume"].astype(float)).mean())
         avg_volume = float(last_20["Volume"].astype(float).mean())
-        relative_volume = volume / avg_volume if avg_volume > 0 else float("nan")
+        # Compare current-session volume with the time-proportional expectation,
+        # rather than a full day's average (which understates early-session activity).
+        if avg_volume > 0 and market_open:
+            elapsed_minutes = max(1.0, min(375.0, (now_ist.hour * 60 + now_ist.minute) - (9 * 60 + 15)))
+            expected_volume = avg_volume * elapsed_minutes / 375.0
+            relative_volume = volume / expected_volume if expected_volume > 0 else float("nan")
+        else:
+            relative_volume = volume / avg_volume if avg_volume > 0 else float("nan")
 
         rows.append({
             "Company": company, "Symbol": symbol, "LTP": ltp, "Open": open_price,
@@ -712,8 +728,14 @@ def build_trade_signals(candidates, daily_data, intraday_data, direction, proxim
             vwap = float(typical.mean())
         vwap_distance_pct = abs(ltp - vwap) / vwap * 100 if vwap > 0 else 0.0
         # Keep the filter adaptive: a little wider for naturally volatile stocks.
-        max_vwap_gap_pct = max(0.75, min(1.50, 0.75 * atr_pct))
+        max_vwap_gap_pct = max(0.35, min(0.75, 0.40 * atr_pct))
         if vwap_distance_pct > max_vwap_gap_pct:
+            continue
+        # Trend EMA confirms direction; EMA5 proximity separately prevents late entries.
+        ema5_value = float(ema_fast.iloc[-1])
+        ema5_distance_pct = abs(ltp - ema5_value) / ltp * 100 if ltp > 0 else 999.0
+        max_ema5_gap_pct = max(0.25, min(0.60, 0.30 * atr_pct))
+        if ema5_distance_pct > max_ema5_gap_pct:
             continue
         # Broad-market filter blocks only a clearly opposite Nifty trend.
         if (direction == "BUY" and market_bias == "BEARISH") or (direction == "SELL" and market_bias == "BULLISH"):
@@ -812,7 +834,7 @@ def build_trade_signals(candidates, daily_data, intraday_data, direction, proxim
             "Potential Reward ₹": round(quantity * abs(target - entry), 2),
             "RR": f"1:{rr:.2f}", "Daily Support": round(support, 2),
             "Daily Resistance": round(resistance, 2), "VWAP": round(vwap, 2),
-            "VWAP Distance %": round(vwap_distance_pct, 2), "ATR(14) %": round(atr_pct, 2),
+            "VWAP Distance %": round(vwap_distance_pct, 2), "EMA5 Distance %": round(ema5_distance_pct, 2), "ATR(14) %": round(atr_pct, 2),
             "Breakout Volume / Median": round(breakout_volume / median_prior_volume, 2) if median_prior_volume > 0 else None,
             "Nifty Trend": market_bias,
             "15m Trend": "Bullish" if direction == "BUY" else "Bearish",
@@ -1012,7 +1034,7 @@ if sell_signals.empty:
 else:
     st.dataframe(sell_signals.drop(columns=["Yahoo Ticker"]), use_container_width=True, hide_index=True)
 
-st.caption("Times are shown in IST. Signals are blocked when Yahoo's latest 1-minute bar is over 3 minutes old. Plans are marked MISSED if price runs beyond the entry alert band, and INVALID if the stop is breached. Stock signals also check breakout volume, Nifty 50 trend, session VWAP and daily ATR. Stops include a small ATR buffer beyond the retest structure.")
+st.caption("Times are shown in IST. Signals are blocked when Yahoo's latest 1-minute bar is over 3 minutes old. Plans are marked MISSED if price runs beyond the entry alert band, and INVALID if the stop is breached. Stock signals also require proximity to session VWAP and EMA5, breakout volume, Nifty 50 trend and daily ATR. Entries far from VWAP or EMA5 are rejected. Stops include a small ATR buffer beyond the retest structure.")
 st.caption("Entry is a planned trigger, not an order. Quantity is floored so calculated entry-to-stop risk does not exceed ₹2,000 before brokerage, taxes, slippage or gaps. Targets are rejected unless at least 1:2 RR is available.")
 # Session trade logbook: records triggered entries and observes target/stop touches.
 # Streamlit Community Cloud local/session state is not durable across restarts.
