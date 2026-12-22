@@ -5,6 +5,7 @@ from io import StringIO
 import os
 import time
 import html
+import json
 
 import pandas as pd
 import requests
@@ -19,6 +20,59 @@ NIFTY500_URL = os.getenv(
 )
 CACHE_TTL = 900
 BATCH_SIZE = 50
+
+
+def supabase_config():
+    """Read optional Supabase credentials from Streamlit secrets or environment."""
+    url = os.getenv("SUPABASE_URL", "")
+    key = os.getenv("SUPABASE_SERVICE_ROLE_KEY", "")
+    try:
+        url = url or str(st.secrets["SUPABASE_URL"])
+        key = key or str(st.secrets["SUPABASE_SERVICE_ROLE_KEY"])
+    except Exception:
+        pass
+    return url.rstrip("/"), key
+
+
+def load_persistent_trade_log():
+    url, key = supabase_config()
+    if not url or not key:
+        return None
+    try:
+        response = requests.get(
+            f"{url}/rest/v1/trademind_trade_log?select=payload&order=updated_at.asc",
+            headers={"apikey": key, "Authorization": f"Bearer {key}"},
+            timeout=12,
+        )
+        response.raise_for_status()
+        return [row["payload"] for row in response.json() if isinstance(row.get("payload"), dict)]
+    except Exception:
+        return None
+
+
+def save_persistent_trade_log(records):
+    url, key = supabase_config()
+    if not url or not key or not records:
+        return False
+    try:
+        rows = []
+        for item in records:
+            payload = {k: v for k, v in item.items() if k != "Key"}
+            key_value = "|".join(map(str, item.get("Key", ())))
+            rows.append({"trade_key": key_value, "payload": payload})
+        response = requests.post(
+            f"{url}/rest/v1/trademind_trade_log?on_conflict=trade_key",
+            headers={
+                "apikey": key, "Authorization": f"Bearer {key}",
+                "Content-Type": "application/json",
+                "Prefer": "resolution=merge-duplicates,return=minimal",
+            },
+            json=rows, timeout=12,
+        )
+        response.raise_for_status()
+        return True
+    except Exception:
+        return False
 
 
 @st.cache_data(ttl=CACHE_TTL, show_spinner=False)
@@ -963,7 +1017,12 @@ st.caption("Entry is a planned trigger, not an order. Quantity is floored so cal
 # Session trade logbook: records triggered entries and observes target/stop touches.
 # Streamlit Community Cloud local/session state is not durable across restarts.
 if "trademind_trade_log" not in st.session_state:
-    st.session_state.trademind_trade_log = []
+    restored_log = load_persistent_trade_log()
+    st.session_state.trademind_trade_log = restored_log if restored_log is not None else []
+    for restored in st.session_state.trademind_trade_log:
+        restored["Key"] = (restored.get("Date", ""), restored.get("Market", ""),
+                           restored.get("Instrument", ""), restored.get("Side", ""),
+                           round(float(restored.get("Entry", 0)), 2))
 
 log_candidates = []
 if not near_buys.empty:
@@ -1029,7 +1088,15 @@ for item in st.session_state.trademind_trade_log:
     elif target_hit:
         item["Outcome"] = "WIN"
 
-st.subheader("📒 Trade logbook · session record")
+# Persist after adding new entries and applying the latest observed outcomes.
+db_configured = bool(supabase_config()[0] and supabase_config()[1])
+db_saved = save_persistent_trade_log(st.session_state.trademind_trade_log) if db_configured else False
+
+st.subheader("📒 Trade logbook · cloud-backed record" if db_configured else "📒 Trade logbook · session record")
+if not db_configured:
+    st.warning("Permanent logbook is not connected yet. Create the Supabase table using supabase_trade_log.sql, then add SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY to Streamlit app Secrets. Until then, records last only for this app session.")
+elif not db_saved and st.session_state.trademind_trade_log:
+    st.warning("Cloud logbook save failed. Your current session records are still visible; check Supabase connection and secrets.")
 if st.session_state.trademind_trade_log:
     log_df = pd.DataFrame([{k:v for k,v in row.items() if k != "Key"} for row in st.session_state.trademind_trade_log])
     closed = log_df[log_df["Outcome"].isin(["WIN","LOSS"])]
@@ -1044,7 +1111,7 @@ if st.session_state.trademind_trade_log:
     st.download_button("Download logbook CSV",log_df.to_csv(index=False).encode("utf-8"),"trademind_session_logbook.csv","text/csv")
 else:
     st.info("No triggered entries recorded in this app session yet. WAIT setups are not counted as trades.")
-st.caption("Logbook limitation: open trades continue to be monitored from the intraday feed even after their signal disappears, while this app session remains active. Download the CSV before closing/restarting; records are not stored in a permanent cloud database. Outcomes use the latest observed Yahoo price, so intrabar stop/target ordering can still be missed.")
+st.caption("Logbook records are saved to Supabase when configured; without its credentials, records remain session-only. Outcomes use the latest observed Yahoo price, so intrabar stop/target ordering can still be missed. Export CSV regularly as a backup.")
 
 st.info("Commodity scanner removed. TradeMind currently displays stock and index signals only.")
 st.caption("Stock shortlist: BUY signals come only from monthly gainers; SELL signals come only from monthly losers. Fresh BUY entries are blocked after a move above +2% from the previous close, and fresh SELL entries after a move below -2%. Maximum 10 per side, ranked by distance to entry. Index signals are spot-index levels, not tradable futures or option contracts.")
