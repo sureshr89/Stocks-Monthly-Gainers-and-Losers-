@@ -496,7 +496,9 @@ def build_trade_signals(candidates, daily_data, intraday_data, direction, proxim
             "RR": f"1:{rr:.2f}", "Daily Support": round(support, 2),
             "Daily Resistance": round(resistance, 2),
             "15m Trend": "Bullish" if direction == "BUY" else "Bearish",
-            "5m Confirmation": bars5.index[-1].strftime("%H:%M"),
+            "5m Confirmation Time (IST)": (bars5.index[-1] + pd.Timedelta(minutes=5)).strftime("%d-%b %H:%M:%S"),
+            "Signal Checked At (IST)": now.strftime("%d-%b-%Y %H:%M:%S"),
+            "Latest Price Time (IST)": pd.Timestamp(minute.index[-1]).strftime("%d-%b-%Y %H:%M:%S"),
             "Entry Distance %": round(abs(ltp - entry) / entry * 100, 3),
             "Yahoo Ticker": ticker,
         })
@@ -643,5 +645,6 @@ if sell_signals.empty:
 else:
     st.dataframe(sell_signals.drop(columns=["Yahoo Ticker"]), use_container_width=True, hide_index=True)
 
+st.caption("Times are shown in IST. Signal Checked At is when this scan evaluated the setup; Latest Price Time is the timestamp of Yahoo's most recent 1-minute bar; 5m Confirmation Time is the close time of the confirming candle.")
 st.caption("Entry is a planned trigger, not an order. Quantity is floored so calculated entry-to-stop risk does not exceed ₹2,000 before brokerage, taxes, slippage or gaps. Targets are rejected unless at least 1:2 RR is available.")
 st.caption("Source: Nifty Indices constituent list and Yahoo Finance · " + pd.Timestamp.now(tz="Asia/Kolkata").strftime("Updated: %d %b %Y, %I:%M:%S %p IST"))
