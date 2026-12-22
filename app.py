@@ -101,6 +101,96 @@ INDEX_TICKERS = {
     "BANK NIFTY": "^NSEBANK",
     "INDIA VIX": "^INDIAVIX",
 }
+# International exchange-traded commodity futures available on Yahoo Finance.
+# These are COMEX/NYMEX contracts, NOT MCX contracts.
+GLOBAL_FUTURES = {
+    "COMEX Gold": {"ticker":"GC=F","unit":100.0,"unit_name":"troy oz","currency":"USD"},
+    "COMEX Silver": {"ticker":"SI=F","unit":5000.0,"unit_name":"troy oz","currency":"USD"},
+    "NYMEX WTI Crude": {"ticker":"CL=F","unit":1000.0,"unit_name":"barrels","currency":"USD"},
+    "NYMEX Natural Gas": {"ticker":"NG=F","unit":10000.0,"unit_name":"MMBtu","currency":"USD"},
+}
+
+@st.cache_data(ttl=45, show_spinner=False)
+def download_global_futures_intraday():
+    result = {}
+    for label, spec in GLOBAL_FUTURES.items():
+        try:
+            frame = yf.download(spec["ticker"], period="1d", interval="1m", auto_adjust=False, progress=False, threads=False)
+            if frame is not None and not frame.empty:
+                if isinstance(frame.columns, pd.MultiIndex):
+                    frame.columns = frame.columns.get_level_values(0)
+                result[label] = frame.dropna(how="all")
+        except Exception:
+            continue
+    return result
+
+@st.cache_data(ttl=300, show_spinner=False)
+def download_global_futures_daily():
+    result = {}
+    for label, spec in GLOBAL_FUTURES.items():
+        try:
+            frame = yf.download(spec["ticker"], period="3mo", interval="1d", auto_adjust=False, progress=False, threads=False)
+            if frame is not None and not frame.empty:
+                if isinstance(frame.columns, pd.MultiIndex):
+                    frame.columns = frame.columns.get_level_values(0)
+                result[label] = frame.dropna(how="all")
+        except Exception:
+            continue
+    return result
+
+def build_global_futures_signals(daily_data, minute_data, usd_inr=85.0, risk_budget_inr=2000):
+    """15m EMA trend + 5m breakout/retest signals for global futures; USD contract risk converted to INR."""
+    now = pd.Timestamp.now(tz="Asia/Kolkata")
+    now_naive = now.tz_localize(None)
+    rows = []
+    for label, spec in GLOBAL_FUTURES.items():
+        daily, minute = daily_data.get(label), minute_data.get(label)
+        if daily is None or daily.empty or minute is None or minute.empty:
+            continue
+        frame = minute.copy()
+        frame.index = pd.to_datetime(frame.index)
+        if getattr(frame.index, "tz", None) is not None:
+            frame.index = frame.index.tz_convert("Asia/Kolkata").tz_localize(None)
+        frame = frame.sort_index().dropna(subset=["Open","High","Low","Close"])
+        if frame.empty:
+            continue
+        latest_time = pd.Timestamp(frame.index[-1])
+        age = max(0.0, (now_naive-latest_time).total_seconds()/60)
+        ltp = float(frame.iloc[-1]["Close"])
+        bars5 = frame.resample("5min",origin="start_day",offset="9h30min",label="left",closed="left").agg({"Open":"first","High":"max","Low":"min","Close":"last"})
+        bars5 = bars5.loc[(bars5.index+pd.Timedelta(minutes=5))<=now_naive].dropna(subset=["Open","High","Low","Close"])
+        bars15 = frame.resample("15min",origin="start_day",offset="9h30min",label="left",closed="left").agg({"Open":"first","High":"max","Low":"min","Close":"last"})
+        bars15 = bars15.loc[(bars15.index+pd.Timedelta(minutes=15))<=now_naive].dropna(subset=["Open","High","Low","Close"])
+        if len(bars5)<8 or len(bars15)<13:
+            continue
+        fast=bars15["Close"].ewm(span=5,adjust=False).mean().iloc[-1]
+        slow=bars15["Close"].ewm(span=13,adjust=False).mean().iloc[-1]
+        last15=float(bars15.iloc[-1]["Close"])
+        prior=bars5.iloc[-8:-2]; breakout,retest=bars5.iloc[-2],bars5.iloc[-1]
+        level_up=float(prior["High"].max()); level_dn=float(prior["Low"].min())
+        tol=max(abs(last15)*0.001,0.0001)
+        buy=(fast>slow and last15>fast and float(breakout["Close"])>level_up and float(retest["Low"])<=level_up+tol and float(retest["Close"])>level_up and float(retest["Close"])>float(retest["Open"]))
+        sell=(fast<slow and last15<fast and float(breakout["Close"])<level_dn and float(retest["High"])>=level_dn-tol and float(retest["Close"])<level_dn and float(retest["Close"])<float(retest["Open"]))
+        if not buy and not sell:
+            continue
+        side="BUY" if buy else "SELL"
+        entry=float(retest["High"])*1.0005 if buy else float(retest["Low"])*0.9995
+        stop=float(retest["Low"])*0.9995 if buy else float(retest["High"])*1.0005
+        per_unit=abs(entry-stop)
+        if per_unit<=0: continue
+        target=entry+2*per_unit if buy else entry-2*per_unit
+        if buy:
+            status="🟢 BUY NOW" if ltp>=entry and ltp<=entry*1.002 and age<=3 else ("⏳ WAIT" if ltp<entry and age<=3 else "⚠️ NO TRADE · STALE/MISSED")
+            if ltp<=stop or ltp>=target: status="⚠️ INVALID/MISSED"
+        else:
+            status="🔴 SELL NOW" if ltp<=entry and ltp>=entry*0.998 and age<=3 else ("⏳ WAIT" if ltp>entry and age<=3 else "⚠️ NO TRADE · STALE/MISSED")
+            if ltp>=stop or ltp<=target: status="⚠️ INVALID/MISSED"
+        contract_risk_usd=per_unit*float(spec["unit"])
+        contract_risk_inr=contract_risk_usd*usd_inr
+        contracts=int(risk_budget_inr//contract_risk_inr) if contract_risk_inr>0 else 0
+        rows.append({"Instrument":label,"Exchange": "COMEX" if "COMEX" in label else "NYMEX","Yahoo Symbol":spec["ticker"],"Signal":status,"Side":side,"LTP (USD)":round(ltp,4),"Entry (USD)":round(entry,4),"Stop-Loss (USD)":round(stop,4),"Target 2R (USD)":round(target,4),"Contract Unit":f'{spec["unit"]:g} {spec["unit_name"]}',"Risk / Contract (₹)":round(contract_risk_inr,2),"Contracts within ₹2,000 risk":contracts,"Latest Price Time (IST)":latest_time.strftime("%d-%b-%Y %H:%M:%S"),"Price Age (min)":round(age,1)})
+    return pd.DataFrame(rows)
+
 
 
 @st.cache_data(ttl=300, show_spinner=False)
@@ -796,6 +886,9 @@ try:
         index_history = download_index_history()
         index_intraday = download_index_intraday() if market_open else {}
         index_analysis = build_index_analysis(index_history, index_intraday)
+        global_futures_daily = download_global_futures_daily()
+        global_futures_intraday = download_global_futures_intraday()
+        global_futures_signals = build_global_futures_signals(global_futures_daily, global_futures_intraday)
 except Exception as error:
     st.error(f"Unable to load market data: {error}")
     st.info("Check connectivity and try Refresh. NSE or Yahoo Finance may temporarily rate-limit requests.")
@@ -829,6 +922,14 @@ else:
         st.error(f"🔴 SELL NOW · {alert['Index']} · Entry {alert['Entry']:.2f} · SL {alert['Stop-Loss']:.2f} · Target {alert['Target (2R)']:.2f}")
     st.dataframe(index_signals, use_container_width=True, hide_index=True)
 st.caption("Signals are for the index spot level, not CE/PE option contracts. Entry is a trigger, target is 2R and stop-loss is based on the confirming 5-minute candle. Signals require a completed 15-minute trend and 5-minute breakout. Yahoo data may be delayed; stale prices are blocked. No trade is better than a weak setup.")
+
+st.header("🌍 International commodity futures signals · Yahoo Finance")
+st.caption("COMEX Gold (GC=F), COMEX Silver (SI=F), NYMEX WTI Crude (CL=F), NYMEX Natural Gas (NG=F). These are US-listed global futures, NOT MCX contracts. Prices and entries are in USD; contract risk is converted to INR using an approximate USD/INR rate.")
+if global_futures_signals.empty:
+    st.info("No confirmed international commodity breakout-retest setup, or Yahoo intraday data is unavailable. WAIT — no trade.")
+else:
+    st.dataframe(global_futures_signals,use_container_width=True,hide_index=True)
+st.caption("Contract multipliers shown are standard exchange contract sizes. Confirm the exact active contract, expiry, broker margin and specifications before trading. Yahoo continuous futures symbols may roll and are not an executable contract identifier.")
 
 liquid = metrics[
     (metrics["20D Avg Traded Value ₹"] >= min_avg_value_crore * 10_000_000)
@@ -941,6 +1042,6 @@ else:
     st.info("No triggered entries recorded in this app session yet. WAIT setups are not counted as trades.")
 st.caption("Logbook limitation: this version records only while the app session is active. Download the CSV before closing/restarting; it is not yet a permanent cloud database. Outcomes are based on observed Yahoo prices and may miss intrabar order of touches.")
 
-st.info("MCX Gold, Silver, Crude Oil and Natural Gas futures are not currently verified as India-MCX contract symbols on Yahoo Finance. Yahoo global futures (GC=F, SI=F, CL=F, NG=F) are different contracts and are NOT substituted for MCX. MCX trade signals remain disabled until Yahoo returns a verified MCX-specific contract with valid intraday OHLCV and expiry.")
+st.info("MCX-specific contracts are not used. The commodity scanner above uses international COMEX/NYMEX futures from Yahoo Finance only; do not treat these as MCX prices or contract recommendations.")
 st.caption("Stock shortlist: maximum 10 BUY and 10 SELL setups, ranked by distance to entry. Index signals are spot-index levels, not tradable futures or option contracts.")
 st.caption("Source: Nifty Indices constituent list and Yahoo Finance · " + pd.Timestamp.now(tz="Asia/Kolkata").strftime("Updated: %d %b %Y, %I:%M:%S %p IST"))
