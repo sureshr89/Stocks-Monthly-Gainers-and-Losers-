@@ -988,6 +988,14 @@ st.caption("Entry is a planned trigger, not an order. Quantity is floored so cal
 if "trademind_trade_log" not in st.session_state:
     st.session_state.trademind_trade_log = []
 
+# Keep only records from the current IST calendar day, even if the app session
+# remains open across midnight.
+today_log_date = pd.Timestamp.now(tz="Asia/Kolkata").strftime("%Y-%m-%d")
+st.session_state.trademind_trade_log = [
+    item for item in st.session_state.trademind_trade_log
+    if item.get("Date") == today_log_date
+]
+
 log_candidates = []
 if not near_buys.empty:
     for _, r in near_buys.iterrows():
@@ -1052,8 +1060,8 @@ for item in st.session_state.trademind_trade_log:
     elif target_hit:
         item["Outcome"] = "WIN"
 
-st.subheader("📒 Trade logbook · session record")
-st.caption("Records remain available only during this app session. Download the CSV before closing or restarting the app. Outcomes use the latest observed Yahoo price, so intrabar stop/target ordering can still be missed.")
+st.subheader("📒 Trade logbook · today only")
+st.caption("Only today’s trades are kept in this logbook. Records are session-only; download the CSV before closing or restarting the app.")
 if st.session_state.trademind_trade_log:
     log_df = pd.DataFrame([{k:v for k,v in row.items() if k != "Key"} for row in st.session_state.trademind_trade_log])
     closed = log_df[log_df["Outcome"].isin(["WIN","LOSS"])]
@@ -1065,10 +1073,10 @@ if st.session_state.trademind_trade_log:
     d.metric("Losses",losses)
     e.metric("Win rate",f"{wins/(wins+losses)*100:.1f}%" if wins+losses else "—")
     st.dataframe(log_df.drop(columns=["Logged At (IST)"],errors="ignore"),use_container_width=True,hide_index=True)
-    st.download_button("Download logbook CSV",log_df.to_csv(index=False).encode("utf-8"),"trademind_session_logbook.csv","text/csv")
+    st.download_button("Download logbook CSV",log_df.to_csv(index=False).encode("utf-8"),"trademind_today_logbook.csv","text/csv")
 else:
     st.info("No triggered entries recorded in this app session yet. WAIT setups are not counted as trades.")
-st.caption("Session-only logbook: download the CSV before closing or restarting the app. Outcomes use the latest observed Yahoo price, so intrabar stop/target ordering can still be missed.")
+st.caption("Today-only session logbook. Download the CSV before closing or restarting the app. Outcomes use the latest observed Yahoo price, so intrabar stop/target ordering can still be missed.")
 
 st.info("Commodity scanner removed. TradeMind currently displays stock and index signals only.")
 st.caption("Stock shortlist: BUY signals come only from monthly gainers; SELL signals come only from monthly losers. Fresh BUY entries are blocked after a move above +2% from the previous close, and fresh SELL entries after a move below -2%. Maximum 10 per side, ranked by distance to entry. Index signals are spot-index levels, not tradable futures or option contracts.")
