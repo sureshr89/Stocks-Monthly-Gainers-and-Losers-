@@ -40,467 +40,262 @@ def load_universe() -> pd.DataFrame:
     return universe.reset_index(drop=True)
 
 
-@st.cache_data(ttl=300, show_spinner=False)
-def download_prices(tickers: tuple[str, ...]) -> dict[str, pd.DataFrame]:
-    """Download daily OHLCV in batches and return one frame per Yahoo ticker."""
-    all_prices: dict[str, pd.DataFrame] = {}
-    for offset in range(0, len(tickers), BATCH_SIZE):
-        batch = list(tickers[offset : offset + BATCH_SIZE])
-        downloaded = yf.download(
-            tickers=batch, period="3mo", interval="1d", group_by="ticker",
-            auto_adjust=False, actions=False, progress=False, threads=True, timeout=30,
-        )
-        if downloaded is None or downloaded.empty:
+
+import numpy as np
+
+@st.cache_data(ttl=600, show_spinner=False)
+def download_daily(tickers: tuple[str, ...]) -> dict[str, pd.DataFrame]:
+    out = {}
+    for start in range(0, len(tickers), 50):
+        batch = list(tickers[start:start + 50])
+        data = yf.download(batch, period="3mo", interval="1d", group_by="ticker",
+                           auto_adjust=False, progress=False, threads=True, timeout=25)
+        if data is None or data.empty:
             continue
-        if isinstance(downloaded.columns, pd.MultiIndex):
-            top_level = set(downloaded.columns.get_level_values(0))
+        if isinstance(data.columns, pd.MultiIndex):
             for ticker in batch:
-                if ticker in top_level:
-                    frame = downloaded[ticker].copy().dropna(how="all")
-                    if not frame.empty:
-                        all_prices[ticker] = frame
+                if ticker in data.columns.get_level_values(0):
+                    out[ticker] = data[ticker].dropna(how="all")
         elif len(batch) == 1:
-            frame = downloaded.copy().dropna(how="all")
-            if not frame.empty:
-                all_prices[batch[0]] = frame
-        time.sleep(0.2)
-    return all_prices
+            out[batch[0]] = data.dropna(how="all")
+    return out
 
 
-@st.cache_data(ttl=50, show_spinner=False)
-def download_intraday(tickers: tuple[str, ...]) -> dict[str, pd.DataFrame]:
-    """Fetch one-minute bars; Yahoo only exposes a short recent intraday history."""
-    live_prices: dict[str, pd.DataFrame] = {}
-    for offset in range(0, len(tickers), BATCH_SIZE):
-        batch = list(tickers[offset : offset + BATCH_SIZE])
-        downloaded = yf.download(
-            tickers=batch, period="1d", interval="1m", group_by="ticker",
-            auto_adjust=False, actions=False, progress=False, threads=True, timeout=30,
-            prepost=False,
-        )
-        if downloaded is None or downloaded.empty:
+@st.cache_data(ttl=300, show_spinner=False)
+def download_hourly(tickers: tuple[str, ...]) -> dict[str, pd.DataFrame]:
+    out = {}
+    for start in range(0, len(tickers), 40):
+        batch = list(tickers[start:start + 40])
+        data = yf.download(batch, period="60d", interval="60m", group_by="ticker",
+                           auto_adjust=False, progress=False, threads=True, timeout=30)
+        if data is None or data.empty:
             continue
-        if isinstance(downloaded.columns, pd.MultiIndex):
-            top_level = set(downloaded.columns.get_level_values(0))
+        if isinstance(data.columns, pd.MultiIndex):
             for ticker in batch:
-                if ticker in top_level:
-                    frame = downloaded[ticker].copy().dropna(how="all")
-                    if not frame.empty:
-                        live_prices[ticker] = frame
+                if ticker in data.columns.get_level_values(0):
+                    out[ticker] = data[ticker].dropna(how="all")
         elif len(batch) == 1:
-            frame = downloaded.copy().dropna(how="all")
-            if not frame.empty:
-                live_prices[batch[0]] = frame
+            out[batch[0]] = data.dropna(how="all")
         time.sleep(0.2)
-    return live_prices
+    return out
 
 
-INDEX_TICKERS = {
-    "NIFTY 50": "^NSEI",
-    "SENSEX": "^BSESN",
-    "BANK NIFTY": "^NSEBANK",
-    "INDIA VIX": "^INDIAVIX",
-}
-@st.cache_data(ttl=300, show_spinner=False)
-def download_index_daily() -> dict[str, pd.DataFrame]:
-    """Daily index bars provide the previous completed session close."""
-    tickers = list(INDEX_TICKERS.values())
-    downloaded = yf.download(
-        tickers=tickers, period="5d", interval="1d", group_by="ticker",
-        auto_adjust=False, actions=False, progress=False, threads=True, timeout=25,
-    )
-    result: dict[str, pd.DataFrame] = {}
-    if downloaded is None or downloaded.empty or not isinstance(downloaded.columns, pd.MultiIndex):
-        return result
-    top_level = set(downloaded.columns.get_level_values(0))
-    for label, ticker in INDEX_TICKERS.items():
-        if ticker in top_level:
-            frame = downloaded[ticker].copy().dropna(how="all")
-            if not frame.empty:
-                result[label] = frame
-    return result
-
-
-@st.cache_data(ttl=50, show_spinner=False)
-def download_index_intraday() -> dict[str, pd.DataFrame]:
-    """Fetch one-minute index bars for Nifty 50 and Nifty 100."""
-    tickers = list(INDEX_TICKERS.values())
-    downloaded = yf.download(
-        tickers=tickers, period="1d", interval="1m", group_by="ticker",
-        auto_adjust=False, actions=False, progress=False, threads=True, timeout=25,
-        prepost=False,
-    )
-    result: dict[str, pd.DataFrame] = {}
-    if downloaded is None or downloaded.empty or not isinstance(downloaded.columns, pd.MultiIndex):
-        return result
-    top_level = set(downloaded.columns.get_level_values(0))
-    for label, ticker in INDEX_TICKERS.items():
-        if ticker in top_level:
-            frame = downloaded[ticker].copy().dropna(how="all")
-            if not frame.empty:
-                result[label] = frame
-    return result
-
-
-def build_index_snapshot(
-    daily_data: dict[str, pd.DataFrame],
-    intraday_data: dict[str, pd.DataFrame],
-    live: bool,
-) -> dict[str, dict[str, float | str]]:
-    """Combine latest index minute bar with the previous completed daily close."""
-    today = pd.Timestamp.now(tz="Asia/Kolkata").date()
-    snapshot: dict[str, dict[str, float | str]] = {}
-    for label in INDEX_TICKERS:
-        daily = daily_data.get(label)
-        if daily is None or daily.empty:
+@st.cache_data(ttl=25, show_spinner=False)
+def download_minute(tickers: tuple[str, ...]) -> dict[str, pd.DataFrame]:
+    out = {}
+    for start in range(0, len(tickers), 40):
+        batch = list(tickers[start:start + 40])
+        data = yf.download(batch, period="1d", interval="1m", group_by="ticker",
+                           auto_adjust=False, progress=False, threads=True, timeout=30,
+                           prepost=False)
+        if data is None or data.empty:
             continue
-        daily = daily.copy()
-        daily.index = pd.to_datetime(daily.index)
-        if getattr(daily.index, "tz", None) is not None:
-            daily.index = daily.index.tz_convert("Asia/Kolkata").tz_localize(None)
-        daily = daily.sort_index().dropna(subset=["Close"])
-        if daily.empty:
-            continue
-        # After the NSE cash-market closing process, today's daily bar may be
-        # used as the completed session for next-day preparation. Before 16:00
-        # IST, always exclude today's potentially incomplete daily candle.
-        now_ist = pd.Timestamp.now(tz="Asia/Kolkata")
-        allow_today = now_ist.weekday() < 5 and now_ist.time() >= pd.Timestamp("16:00").time()
-        completed = daily.loc[(daily.index.date <= today) if allow_today else (daily.index.date < today)]
-        if completed.empty:
-            continue
-        previous_close = float(completed.iloc[-1]["Close"])
-        ltp = float(completed.iloc[-1]["Close"])
-        open_price = float(completed.iloc[-1]["Open"]) if pd.notna(completed.iloc[-1]["Open"]) else ltp
-        latest_time = str(pd.Timestamp(completed.index[-1]))
-        if live:
-            minute = intraday_data.get(label)
-            if minute is not None and not minute.empty:
-                minute = minute.copy()
-                minute.index = pd.to_datetime(minute.index)
-                if getattr(minute.index, "tz", None) is not None:
-                    minute.index = minute.index.tz_convert("Asia/Kolkata").tz_localize(None)
-                minute = minute.sort_index()
-                session = minute.loc[minute.index.date == today].dropna(subset=["Close"])
-                if not session.empty:
-                    ltp = float(session.iloc[-1]["Close"])
-                    first_open = session.iloc[0].get("Open")
-                    if pd.notna(first_open) and float(first_open) > 0:
-                        open_price = float(first_open)
-                    latest_time = str(pd.Timestamp(session.index[-1]))
-        change = ltp - previous_close
-        change_pct = change / previous_close * 100 if previous_close else 0.0
-        snapshot[label] = {
-            "LTP": ltp, "Open": open_price, "Previous Close": previous_close,
-            "Change": change, "Change %": change_pct, "Latest Bar": latest_time,
-        }
-    return snapshot
+        if isinstance(data.columns, pd.MultiIndex):
+            for ticker in batch:
+                if ticker in data.columns.get_level_values(0):
+                    out[ticker] = data[ticker].dropna(how="all")
+        elif len(batch) == 1:
+            out[batch[0]] = data.dropna(how="all")
+        time.sleep(0.2)
+    return out
 
 
-@st.cache_data(ttl=300, show_spinner=False)
-def download_index_history() -> dict[str, pd.DataFrame]:
-    """Daily history for index support/resistance calculations."""
-    result = {}
-    for label, ticker in INDEX_TICKERS.items():
-        try:
-            frame = yf.download(ticker, period="3mo", interval="1d", auto_adjust=False, progress=False, threads=False)
-            if frame is not None and not frame.empty:
-                if isinstance(frame.columns, pd.MultiIndex):
-                    frame.columns = frame.columns.get_level_values(0)
-                result[label] = frame.dropna(how="all")
-        except Exception:
-            continue
-    return result
+def clean_frame(frame):
+    frame = frame.copy()
+    frame.index = pd.to_datetime(frame.index)
+    if getattr(frame.index, "tz", None) is not None:
+        frame.index = frame.index.tz_convert("Asia/Kolkata").tz_localize(None)
+    return frame.sort_index().dropna(subset=["Open", "High", "Low", "Close"])
 
 
-def build_index_analysis(daily_data, intraday_data):
-    """Index snapshot and previous-session pivot support/resistance levels."""
-    rows = []
-    now = pd.Timestamp.now(tz="Asia/Kolkata")
-    today = now.date()
-    for label in INDEX_TICKERS:
-        daily = daily_data.get(label)
-        if daily is None or daily.empty:
+def get_swing_levels(hourly):
+    """Return prior 1H and 4H pivot levels at least seven calendar days old."""
+    if hourly is None or len(hourly) < 30:
+        return []
+    h = clean_frame(hourly)
+    cutoff = pd.Timestamp.now(tz="Asia/Kolkata").tz_localize(None) - pd.Timedelta(days=7)
+    levels = []
+    for timeframe, bars in [("1H", h), ("4H", h.resample("4h").agg(
+        {"Open": "first", "High": "max", "Low": "min", "Close": "last", "Volume": "sum"}
+    ).dropna(subset=["High", "Low"]))]:
+        if len(bars) < 7:
             continue
-        frame = daily.copy()
-        frame.index = pd.to_datetime(frame.index)
-        if getattr(frame.index, "tz", None) is not None:
-            frame.index = frame.index.tz_convert("Asia/Kolkata").tz_localize(None)
-        frame = frame.sort_index().dropna(subset=["High", "Low", "Close"])
-        completed = frame.loc[frame.index.date < today]
-        if completed.empty:
-            completed = frame
-        prev = completed.iloc[-1]
-        close, high, low = float(prev["Close"]), float(prev["High"]), float(prev["Low"])
-        pivot = (high + low + close) / 3
-        r1, s1 = 2 * pivot - low, 2 * pivot - high
-        r2, s2 = pivot + (high - low), pivot - (high - low)
-        ltp = close
-        latest_time = pd.Timestamp(completed.index[-1])
-        minute = intraday_data.get(label)
-        if minute is not None and not minute.empty:
-            minute = minute.copy()
-            minute.index = pd.to_datetime(minute.index)
-            if getattr(minute.index, "tz", None) is not None:
-                minute.index = minute.index.tz_convert("Asia/Kolkata").tz_localize(None)
-            session = minute.loc[minute.index.date == today].dropna(subset=["Close"])
-            if not session.empty:
-                ltp = float(session.iloc[-1]["Close"])
-                latest_time = pd.Timestamp(session.index[-1])
-        age = max(0, (now.tz_localize(None) - latest_time).total_seconds() / 60)
-        bias = "Volatility gauge" if label == "INDIA VIX" else ("Bullish vs pivot" if ltp > pivot else ("Bearish vs pivot" if ltp < pivot else "At pivot"))
-        rows.append({"Index": label, "LTP": round(ltp, 2), "Previous Close": round(close, 2),
-            "Change %": round((ltp / close - 1) * 100, 2) if close else 0, "Pivot": round(pivot, 2),
-            "Support 1": round(s1, 2), "Support 2": round(s2, 2), "Resistance 1": round(r1, 2),
-            "Resistance 2": round(r2, 2), "Bias": bias,
-            "Data Time (IST)": latest_time.strftime("%d-%b-%Y %H:%M:%S"), "Age (min)": round(age, 1)})
-    return pd.DataFrame(rows)
+        highs, lows = bars["High"].astype(float), bars["Low"].astype(float)
+        for i in range(2, len(bars) - 2):
+            stamp = pd.Timestamp(bars.index[i])
+            if stamp > cutoff:
+                continue
+            hi, lo = float(highs.iloc[i]), float(lows.iloc[i])
+            if hi >= max(highs.iloc[i-2:i+3]) and hi > max(highs.iloc[i-2:i]) and hi > max(highs.iloc[i+1:i+3]):
+                levels.append({"side": "HIGH", "level": hi, "time": stamp, "tf": timeframe})
+            if lo <= min(lows.iloc[i-2:i+3]) and lo < min(lows.iloc[i-2:i]) and lo < min(lows.iloc[i+1:i+3]):
+                levels.append({"side": "LOW", "level": lo, "time": stamp, "tf": timeframe})
+    # Merge near-identical levels, keeping the strongest / most recent timeframe label.
+    unique = []
+    for item in sorted(levels, key=lambda x: x["time"], reverse=True):
+        if not any(x["side"] == item["side"] and abs(x["level"] / item["level"] - 1) < 0.0015 for x in unique):
+            unique.append(item)
+    return unique
 
-def build_metrics(
-    universe: pd.DataFrame,
-    price_data: dict[str, pd.DataFrame],
-    intraday_data: dict[str, pd.DataFrame],
-) -> pd.DataFrame:
-    """Build monthly performance and liquidity metrics for every usable constituent."""
-    today_ist = pd.Timestamp.now(tz="Asia/Kolkata").date()
-    first_day_this_month = pd.Timestamp(date(today_ist.year, today_ist.month, 1))
-    rows: list[dict] = []
 
-    for symbol, company, ticker in universe.itertuples(index=False, name=None):
-        frame = price_data.get(ticker)
-        if frame is None or frame.empty:
-            continue
-        frame = frame.copy()
-        frame.index = pd.to_datetime(frame.index)
-        if getattr(frame.index, "tz", None) is not None:
-            frame.index = frame.index.tz_localize(None)
-        frame = frame.sort_index()
-        if not {"Open", "High", "Low", "Close", "Volume"}.issubset(frame.columns):
-            continue
-        valid = frame.dropna(subset=["Open", "Close", "Volume"])
-        if valid.empty:
-            continue
-
-        # Freeze all monthly-performance and liquidity calculations at the last
-        # completed trading session. Today's partial daily candle must not enter
-        # the planned gainers/losers list or its liquidity filters.
-        # Use today's daily candle only after the NSE closing process has
-        # completed. Before 16:00 IST, keep the previous completed session.
-        now_ist = pd.Timestamp.now(tz="Asia/Kolkata")
-        allow_today = now_ist.weekday() < 5 and now_ist.time() >= pd.Timestamp("16:00").time()
-        completed = valid.loc[
-            (valid.index.date <= today_ist) if allow_today else (valid.index.date < today_ist)
-        ]
-        if completed.empty:
-            continue
-        latest = completed.iloc[-1]
-        latest_date = pd.Timestamp(completed.index[-1]).date()
-        previous_month = completed.loc[completed.index < first_day_this_month]
-        if previous_month.empty:
-            continue
-        previous_close = float(previous_month.iloc[-1]["Close"])
-        open_price = float(latest["Open"])
-        if previous_close <= 0 or open_price <= 0:
-            continue
-
-        # Monthly return and liquidity metrics use completed daily data only.
-        # Intraday bars update LTP and today's Open only.
-        ltp = float(latest["Close"])
-        # Outside market hours, retain the latest completed session's volume.
-        # During market hours, replace it with the sum of today's available 1m volume.
-        volume = float(latest["Volume"])
-        live_frame = intraday_data.get(ticker)
-        if live_frame is not None and not live_frame.empty:
-            live_frame = live_frame.copy()
-            live_frame.index = pd.to_datetime(live_frame.index)
-            if getattr(live_frame.index, "tz", None) is not None:
-                live_frame.index = live_frame.index.tz_convert("Asia/Kolkata").tz_localize(None)
-            live_frame = live_frame.sort_index()
-            session_bars = live_frame.loc[live_frame.index.date == today_ist]
-            usable_minutes = session_bars.dropna(subset=["Close"])
-            if not usable_minutes.empty:
-                ltp = float(usable_minutes.iloc[-1]["Close"])
-                first_minute = usable_minutes.iloc[0]
-                if pd.notna(first_minute.get("Open")) and float(first_minute["Open"]) > 0:
-                    open_price = float(first_minute["Open"])
-                if "Volume" in usable_minutes.columns:
-                    volume = float(usable_minutes["Volume"].fillna(0).sum())
-
-        current_value = ltp * volume
-
-        # Monthly ranking is deliberately fixed to the previous completed close.
-        monthly_change = float(latest["Close"]) - previous_close
-        monthly_pct = monthly_change / previous_close * 100.0
-        day_pct = (ltp - open_price) / open_price * 100.0
-        session_change_pct = (ltp / float(latest["Close"]) - 1) * 100.0 if float(latest["Close"]) > 0 else 0.0
-        last_20 = completed.tail(20)
-        avg_value = float((last_20["Close"].astype(float) * last_20["Volume"].astype(float)).mean())
-        avg_volume = float(last_20["Volume"].astype(float).mean())
-        # Compare current-session volume with the time-proportional expectation,
-        # rather than a full day's average (which understates early-session activity).
-        if avg_volume > 0 and market_open:
-            elapsed_minutes = max(1.0, min(375.0, (now_ist.hour * 60 + now_ist.minute) - (9 * 60 + 15)))
-            expected_volume = avg_volume * elapsed_minutes / 375.0
-            relative_volume = volume / expected_volume if expected_volume > 0 else float("nan")
+def analyse_symbol(ticker, hourly, minute, ltp):
+    levels = get_swing_levels(hourly)
+    if not levels:
+        return None, None
+    if minute is None or minute.empty:
+        return None, None
+    m = clean_frame(minute)
+    # Build 3-minute candles from Yahoo 1-minute bars.
+    bars = m.resample("3min", origin="start_day", offset="15h30min").agg(
+        {"Open": "first", "High": "max", "Low": "min", "Close": "last", "Volume": "sum"}
+    ).dropna(subset=["Open", "High", "Low", "Close"])
+    if len(bars) < 2:
+        return None, None
+    # Ignore the currently-forming 3-minute candle.
+    now = pd.Timestamp.now(tz="Asia/Kolkata").tz_localize(None)
+    if (now.minute % 3) != 0 or now.second > 5:
+        bars = bars.iloc[:-1]
+    if len(bars) < 2:
+        return None, None
+    prev, cur = bars.iloc[-2], bars.iloc[-1]
+    found = {"BUY": None, "SELL": None}
+    for level in levels:
+        price = float(level["level"])
+        if level["side"] == "LOW":
+            swept = float(cur["Low"]) < price
+            reclaimed = float(cur["Close"]) > price
+            structure = float(cur["Close"]) > float(prev["High"])
+            if swept:
+                state = "CONFIRMED" if reclaimed and structure else ("WAIT" if reclaimed else "SWEEP DETECTED")
+                candidate = {**level, "state": state, "ltp": ltp, "sweep_extreme": float(cur["Low"]),
+                             "entry": float(cur["Close"]), "sl": float(cur["Low"]) * 0.999}
+                if found["BUY"] is None or level["time"] > found["BUY"]["time"]:
+                    found["BUY"] = candidate
         else:
-            relative_volume = volume / avg_volume if avg_volume > 0 else float("nan")
-
-        rows.append({
-            "Company": company, "Symbol": symbol, "LTP": ltp, "Open": open_price,
-            "Previous Month Close": previous_close,
-            "PDH": float(latest["High"]), "PDL": float(latest["Low"]),
-            "Monthly Change ₹": monthly_change, "Monthly Change %": monthly_pct,
-            "LTP vs Open ₹": ltp - open_price, "LTP vs Open %": day_pct,
-            "Day Change %": day_pct, "Session Change vs Previous Close %": session_change_pct,
-            "Today's Volume": int(volume),
-            "20D Avg Volume": int(avg_volume), "Today's Traded Value ₹": current_value,
-            "20D Avg Traded Value ₹": avg_value, "Relative Volume": relative_volume,
-            "Latest Data Date": latest_date.isoformat(), "Yahoo Ticker": ticker,
-        })
-    metrics = pd.DataFrame(rows)
-    if not metrics.empty:
-        metrics["Liquidity Rank"] = metrics["20D Avg Traded Value ₹"].rank(method="min", ascending=False).astype(int)
-        metrics["Today's Activity Rank"] = metrics["Today's Traded Value ₹"].rank(method="min", ascending=False).astype(int)
-    return metrics
+            swept = float(cur["High"]) > price
+            reclaimed = float(cur["Close"]) < price
+            structure = float(cur["Close"]) < float(prev["Low"])
+            if swept:
+                state = "CONFIRMED" if reclaimed and structure else ("WAIT" if reclaimed else "SWEEP DETECTED")
+                candidate = {**level, "state": state, "ltp": ltp, "sweep_extreme": float(cur["High"]),
+                             "entry": float(cur["Close"]), "sl": float(cur["High"]) * 1.001}
+                if found["SELL"] is None or level["time"] > found["SELL"]["time"]:
+                    found["SELL"] = candidate
+    return found["BUY"], found["SELL"]
 
 
+def trade_row(item, symbol, company):
+    entry, sl = item["entry"], item["sl"]
+    risk = abs(entry - sl)
+    if risk <= 0 or entry <= 0:
+        return None
+    target = entry + 2 * risk if item["side"] == "BUY" else entry - 2 * risk
+    qty = int(2000 // entry)
+    return {"Stock": symbol, "Company": company, "Level TF": item["tf"],
+            "Old swing level": round(item["level"], 2), "Level date": item["time"].strftime("%d-%b-%Y"),
+            "Tests": "Sweep", "LTP": round(item["ltp"], 2), "Alert": item["state"],
+            "Entry (3m close)": round(entry, 2), "Stop-loss": round(sl, 2),
+            "Target (1:2)": round(target, 2), "Qty (₹2,000 value)": qty,
+            "Position value ₹": round(qty * entry, 2), "Yahoo ticker": item.get("ticker", "")}
 
-def render_table(title: str, frame: pd.DataFrame, key: str) -> None:
-    st.subheader(title)
-    if frame.empty:
-        st.info("No stocks match these filters right now.")
-        return
-    display = frame.drop(columns=["Yahoo Ticker"], errors="ignore").copy()
-    st.dataframe(
-        display,
-        use_container_width=True,
-        hide_index=True,
-        height=min(720, 120 + 38 * len(display)),
-        column_config={
-            "LTP": st.column_config.NumberColumn(format="₹%.2f"),
-            "Open": st.column_config.NumberColumn(format="₹%.2f"),
-            "PDH": st.column_config.NumberColumn(format="₹%.2f"),
-            "PDL": st.column_config.NumberColumn(format="₹%.2f"),
-            "Reference Level": st.column_config.NumberColumn(format="₹%.2f"),
-            "Monthly Change %": st.column_config.NumberColumn(format="%.2f%%"),
-            "Day Change %": st.column_config.NumberColumn(format="%.2f%%"),
-            "Distance from Level %": st.column_config.NumberColumn(format="%.2f%%"),
-            "PDH Distance %": st.column_config.NumberColumn(format="%.2f%%"),
-            "PDL Distance %": st.column_config.NumberColumn(format="%.2f%%"),
-            "Wick % Range": st.column_config.NumberColumn(format="%.1f%%"),
-        },
-        key=key,
-    )
-    st.download_button(
-        f"Download {title} CSV",
-        data=display.to_csv(index=False).encode("utf-8"),
-        file_name=f"{key}.csv",
-        mime="text/csv",
-        use_container_width=True,
-        key=f"download_{key}",
-    )
 
-# Refresh the dashboard during NSE hours and while international futures are active.
+# Refresh frequently during NSE cash-market hours.
 now_ist = pd.Timestamp.now(tz="Asia/Kolkata")
-is_weekday = now_ist.weekday() < 5
-market_open = is_weekday and (
-    (now_ist.hour, now_ist.minute) >= (9, 15)
-    and (now_ist.hour, now_ist.minute) <= (15, 30)
-)
-post_close_refresh = is_weekday and (
-    (now_ist.hour, now_ist.minute) >= (16, 0)
-    and (now_ist.hour, now_ist.minute) <= (16, 30)
-)
-if is_weekday:
+market_open = now_ist.weekday() < 5 and (now_ist.hour, now_ist.minute) >= (9, 15) and (now_ist.hour, now_ist.minute) <= (15, 30)
+if now_ist.weekday() < 5:
     from streamlit_autorefresh import st_autorefresh
-    interval_ms = 60_000 if market_open else 120_000
-    st_autorefresh(interval=interval_ms, limit=None, key="trademind_market_refresh")
+    st_autorefresh(interval=30_000 if market_open else 180_000, limit=None, key="trademind_sweep_refresh")
 
-st.title("📊 TradeMind India | Market Data")
-st.caption("Nifty 500 monthly gainers and losers, plus major Indian indices. Data only — no trading strategies or BUY/SELL recommendations. Yahoo Finance data may be delayed or incomplete; verify prices with your broker.")
-
+st.title("📊 TradeMind India | Liquidity Sweep Alerts")
+st.caption("Nifty 500 · High-liquidity stocks · Older 1H/4H swing levels · 3-minute reversal confirmation")
 with st.sidebar:
-    st.header("⚙️ Data & liquidity filters")
-    min_avg_value_crore = st.number_input("Minimum 20-day average traded value (₹ crore)", min_value=0.0, max_value=100000.0, value=5.0, step=1.0)
-    min_latest_value_crore = st.number_input("Minimum latest-session traded value (₹ crore)", min_value=0.0, max_value=100000.0, value=1.0, step=0.5)
-    min_avg_volume = st.number_input("Minimum 20-day average volume (shares)", min_value=0, max_value=1_000_000_000, value=0, step=10000)
-    min_relative_volume = st.number_input("Minimum relative volume (x)", min_value=0.0, max_value=100.0, value=0.75, step=0.25)
-    refresh = st.button("🔄 Refresh market data", use_container_width=True)
-    st.caption("Yahoo Finance is an unofficial free data source and may be delayed or incomplete.")
-
+    st.header("Liquidity selection")
+    top_n = st.slider("Scan highest-liquidity stocks", 25, 200, 100, 25)
+    min_avg_value_crore = st.number_input("Minimum 20-day average traded value (₹ crore)", 0.0, 10000.0, 10.0, 1.0)
+    refresh = st.button("🔄 Refresh now", use_container_width=True)
+    st.caption("Stocks are ranked by 20-day average traded value. Only the highest-liquidity selection is scanned.")
 if refresh:
     load_universe.clear()
-    download_prices.clear()
-    download_intraday.clear()
-    download_index_history.clear()
-    download_index_intraday.clear()
+    download_daily.clear()
+    download_hourly.clear()
+    download_minute.clear()
     st.rerun()
 
 try:
-    with st.spinner("Loading Nifty 500 daily and intraday prices…"):
-        constituents = load_universe()
-        if constituents.empty:
-            st.error("The Nifty 500 constituent list returned no symbols.")
-            st.stop()
-        tickers = tuple(constituents["Yahoo Ticker"].tolist())
-        prices = download_prices(tickers)
-        intraday = download_intraday(tickers) if market_open else {}
-        metrics = build_metrics(constituents, prices, intraday)
-        index_history = download_index_history()
-        index_intraday = download_index_intraday() if market_open else {}
-        index_analysis = build_index_analysis(index_history, index_intraday)
+    with st.spinner("Loading Nifty 500 and ranking by liquidity…"):
+        universe = load_universe()
+        daily = download_daily(tuple(universe["Yahoo Ticker"]))
+        liquidity_rows = []
+        for symbol, company, ticker in universe.itertuples(index=False, name=None):
+            frame = daily.get(ticker)
+            if frame is None or frame.empty or "Volume" not in frame:
+                continue
+            d = clean_frame(frame)
+            recent = d.tail(20)
+            avg_value = float((recent["Close"].astype(float) * recent["Volume"].astype(float)).mean())
+            if avg_value >= min_avg_value_crore * 10_000_000:
+                liquidity_rows.append({"Symbol": symbol, "Company": company, "Ticker": ticker,
+                                       "20D Avg Traded Value ₹": avg_value})
+        liquid = pd.DataFrame(liquidity_rows).sort_values("20D Avg Traded Value ₹", ascending=False).head(top_n) if liquidity_rows else pd.DataFrame()
+    if liquid.empty:
+        st.warning("No Nifty 500 stocks passed the liquidity filter. Lower the minimum traded-value threshold.")
+        st.stop()
+    tickers = tuple(liquid["Ticker"].tolist())
+    with st.spinner(f"Scanning {len(tickers)} highest-liquidity stocks for older swing levels and 3-minute sweeps…"):
+        hourly_data = download_hourly(tickers)
+        minute_data = download_minute(tickers) if market_open else {}
+    buy_rows, sell_rows = [], []
+    for item in liquid.itertuples(index=False):
+        buy, sell = analyse_symbol(item.Ticker, hourly_data.get(item.Ticker), minute_data.get(item.Ticker),
+                                   float(daily[item.Ticker]["Close"].dropna().iloc[-1]))
+        for side, signal in [("BUY", buy), ("SELL", sell)]:
+            if signal:
+                signal["side"] = side
+                signal["ticker"] = item.Ticker
+                row = trade_row(signal, item.Symbol, item.Company)
+                if row:
+                    (buy_rows if side == "BUY" else sell_rows).append(row)
 except Exception as error:
-    st.error(f"Unable to load market data: {error}")
-    st.info("Check connectivity and try Refresh. NSE or Yahoo Finance may temporarily rate-limit requests.")
+    st.error(f"Unable to scan market data: {error}")
+    st.info("Yahoo Finance is an unofficial free feed and may delay, omit or rate-limit intraday bars. Verify all prices with your broker.")
     st.stop()
 
-if metrics.empty:
-    st.warning("No usable price history was returned. Try again later.")
-    st.stop()
-
-st.header("🇮🇳 Major indices")
-if index_analysis.empty:
-    st.warning("Index data is currently unavailable from the free Yahoo Finance feed.")
-else:
-    st.dataframe(index_analysis, use_container_width=True, hide_index=True)
-st.caption("Index table shows latest available index prices and previous completed-session pivot levels (S1/S2/R1/R2). These are market data only, not entry signals.")
-
-liquid = metrics[
-    (metrics["20D Avg Traded Value ₹"] >= min_avg_value_crore * 10_000_000)
-    & (metrics["Today's Traded Value ₹"] >= min_latest_value_crore * 10_000_000)
-    & (metrics["20D Avg Volume"] >= min_avg_volume)
-    & (metrics["Relative Volume"].fillna(0) >= min_relative_volume)
-].copy()
-
-gainers = liquid[liquid["Monthly Change %"] > 0].sort_values(
-    ["Monthly Change %", "20D Avg Traded Value ₹"], ascending=[False, False]
-).reset_index(drop=True)
-losers = liquid[liquid["Monthly Change %"] < 0].sort_values(
-    ["Monthly Change %", "20D Avg Traded Value ₹"], ascending=[True, False]
-).reset_index(drop=True)
-
-display_columns = [
-    "Company", "Symbol", "LTP", "Monthly Change ₹", "Monthly Change %",
-    "Day Change %", "Today's Volume", "20D Avg Volume",
-    "Relative Volume", "Today's Traded Value ₹", "20D Avg Traded Value ₹",
-    "Latest Data Date",
-]
-st.header("📈 Monthly gainers")
-st.caption(f"{len(gainers)} stocks passing the selected liquidity filters, ranked by monthly percentage gain.")
-if gainers.empty:
-    st.info("No monthly gainers match the current data and liquidity filters.")
-else:
-    st.dataframe(gainers[[x for x in display_columns if x in gainers.columns]], use_container_width=True, hide_index=True)
-    st.download_button("Download monthly gainers CSV", gainers.to_csv(index=False).encode("utf-8"), "trademind_monthly_gainers.csv", "text/csv")
+buy_df, sell_df = pd.DataFrame(buy_rows), pd.DataFrame(sell_rows)
+st.markdown("""
+<style>
+@keyframes sweep-green { 0%,100% {background:#063b20;color:#d9ffe8;} 50% {background:#00b85a;color:white;} }
+@keyframes sweep-red { 0%,100% {background:#4a1015;color:#ffe0e0;} 50% {background:#e32636;color:white;} }
+.sweep-buy {animation:sweep-green 1s infinite; padding:7px 10px; border-radius:7px; font-weight:800; display:inline-block;}
+.sweep-sell {animation:sweep-red 1s infinite; padding:7px 10px; border-radius:7px; font-weight:800; display:inline-block;}
+</style>
+""", unsafe_allow_html=True)
+a, b = st.columns(2)
+with a:
+    st.subheader("🟢 BUY SIDE — Old swing-low sweep")
+    st.caption("Price sweeps below an older swing low. Wait for 3-minute reclaim and break above previous candle high.")
+    if buy_df.empty:
+        st.info("No BUY-side sweep detected in the latest completed 3-minute candle.")
+    else:
+        st.markdown('<span class="sweep-buy">🟢 BUY SWEEP ALERT</span>', unsafe_allow_html=True)
+        st.dataframe(buy_df.drop(columns=["Yahoo ticker"], errors="ignore"), use_container_width=True, hide_index=True)
+with b:
+    st.subheader("🔴 SELL SIDE — Old swing-high sweep")
+    st.caption("Price sweeps above an older swing high. Wait for 3-minute reclaim and break below previous candle low.")
+    if sell_df.empty:
+        st.info("No SELL-side sweep detected in the latest completed 3-minute candle.")
+    else:
+        st.markdown('<span class="sweep-sell">🔴 SELL SWEEP ALERT</span>', unsafe_allow_html=True)
+        st.dataframe(sell_df.drop(columns=["Yahoo ticker"], errors="ignore"), use_container_width=True, hide_index=True)
 
 st.divider()
-st.header("📉 Monthly losers")
-st.caption(f"{len(losers)} stocks passing the selected liquidity filters, ranked by largest monthly percentage loss.")
-if losers.empty:
-    st.info("No monthly losers match the current data and liquidity filters.")
-else:
-    st.dataframe(losers[[x for x in display_columns if x in losers.columns]], use_container_width=True, hide_index=True)
-    st.download_button("Download monthly losers CSV", losers.to_csv(index=False).encode("utf-8"), "trademind_monthly_losers.csv", "text/csv")
-
-st.caption("Market data only. No trading strategy, entry, stop-loss, target, quantity, BUY/SELL signal or trade logbook is active. Source: Nifty Indices constituent list and Yahoo Finance · " + pd.Timestamp.now(tz="Asia/Kolkata").strftime("Updated: %d %b %Y, %I:%M:%S %p IST"))
-st.caption("Source: Nifty Indices constituent list and Yahoo Finance · " + pd.Timestamp.now(tz="Asia/Kolkata").strftime("Updated: %d %b %Y, %I:%M:%S %p IST"))
+st.subheader("Scanner rules")
+st.markdown("""
+- Nifty 500 universe, ranked by **20-day average traded value**; default scan is the top 100 liquid stocks.
+- Older swing highs/lows are detected on **1-hour and 4-hour** bars and must be at least **7 calendar days old**.
+- A sweep alert is generated when the latest completed 3-minute candle trades beyond an older level.
+- **WAIT** means price reclaimed the level but has not broken the previous 3-minute candle structure.
+- **CONFIRMED** requires a close back inside the level and a break of the previous 3-minute candle high/low.
+- Position value is capped near **₹2,000**; target is **2R** and stop is beyond the sweep extreme.
+""")
+st.warning("Data limitation: Yahoo Finance is an unofficial feed. Its 1-minute bars may be delayed, incomplete or unavailable for some symbols. The app refreshes every 30 seconds during NSE hours but this is not guaranteed exchange-real-time data. Confirm prices with your broker.")
+st.caption("For education and screening only. Signals are not guaranteed reversals. No orders are placed.")
