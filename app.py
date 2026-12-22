@@ -9,7 +9,7 @@ import requests
 import streamlit as st
 import yfinance as yf
 
-st.set_page_config(page_title="TradeMind India | Daily Candle Level Matches", page_icon="📈", layout="wide")
+st.set_page_config(page_title="TradeMind India | Daily Level Signals", page_icon="📈", layout="wide")
 NIFTY500_URL = os.getenv("NIFTY500_CSV_URL", "https://www.niftyindices.com/IndexConstituent/ind_nifty500list.csv")
 
 
@@ -51,6 +51,26 @@ def download_daily(tickers):
     return result
 
 
+@st.cache_data(ttl=60, show_spinner=False)
+def download_live_minutes(tickers):
+    result = {}
+    for start in range(0, len(tickers), 40):
+        batch = list(tickers[start:start + 40])
+        data = yf.download(batch, period="1d", interval="1m", group_by="ticker",
+                           auto_adjust=False, progress=False, threads=True, timeout=25,
+                           prepost=False)
+        if data is None or data.empty:
+            continue
+        if isinstance(data.columns, pd.MultiIndex):
+            for ticker in batch:
+                if ticker in data.columns.get_level_values(0):
+                    result[ticker] = data[ticker].dropna(how="all")
+        elif len(batch) == 1:
+            result[batch[0]] = data.dropna(how="all")
+        time.sleep(0.1)
+    return result
+
+
 def clean_daily(frame):
     frame = frame.copy()
     frame.index = pd.to_datetime(frame.index)
@@ -59,13 +79,25 @@ def clean_daily(frame):
     return frame.sort_index().dropna(subset=["High", "Low", "Close"])
 
 
+def live_quote(frame):
+    if frame is None or frame.empty:
+        return None, None, None
+    data = frame.copy()
+    data.index = pd.to_datetime(data.index)
+    if getattr(data.index, "tz", None) is not None:
+        data.index = data.index.tz_convert("Asia/Kolkata").tz_localize(None)
+    data = data.sort_index().dropna(subset=["High", "Low", "Close"])
+    if data.empty:
+        return None, None, None
+    return float(data["Close"].iloc[-1]), float(data["High"].max()), float(data["Low"].min())
+
+
 def find_daily_matches(frame, tolerance_pct, min_age_days, max_touches):
     if frame is None or frame.empty:
         return [], []
     data = clean_daily(frame)
     if len(data) < 12:
         return [], []
-    # Yahoo's last daily row may be today's unfinished session. Use yesterday's completed session.
     today = pd.Timestamp.now(tz="Asia/Kolkata").date()
     if data.index[-1].date() >= today:
         data = data.iloc[:-1]
@@ -73,24 +105,22 @@ def find_daily_matches(frame, tolerance_pct, min_age_days, max_touches):
         return [], []
     yesterday = data.iloc[-1]
     ydate = pd.Timestamp(data.index[-1])
-    older = data.iloc[:-1]
     tolerance = tolerance_pct / 100.0
-    buy, sell = [], []
+    found = {"BUY": [], "SELL": []}
 
-    for side, yesterday_price, column in (
+    for side, yprice, column in (
         ("BUY", float(yesterday["Low"]), "Low"),
         ("SELL", float(yesterday["High"]), "High"),
     ):
         candidates = []
-        for i in range(len(older)):
-            old_date = pd.Timestamp(older.index[i])
+        for i in range(len(data) - 1):
+            old_date = pd.Timestamp(data.index[i])
             age = (ydate.date() - old_date.date()).days
             if age < min_age_days:
                 continue
-            level = float(older.iloc[i][column])
-            if level <= 0 or abs(yesterday_price - level) / level > tolerance:
+            level = float(data.iloc[i][column])
+            if level <= 0 or abs(yprice - level) / level > tolerance:
                 continue
-            # Count later daily candles whose same-side extreme revisited this level.
             later = data.iloc[i + 1:]
             touches = int(((later[column].astype(float) - level).abs() / level <= tolerance).sum())
             if touches <= max_touches:
@@ -98,37 +128,81 @@ def find_daily_matches(frame, tolerance_pct, min_age_days, max_touches):
                     "Level date": old_date.strftime("%d-%b-%Y"),
                     "Level age (days)": age,
                     "Old daily " + column.lower(): round(level, 2),
-                    "Yesterday " + column.lower(): round(yesterday_price, 2),
+                    "Yesterday " + column.lower(): round(yprice, 2),
                     "Touches since level": touches,
-                    "LTP (latest close)": round(float(data["Close"].iloc[-1]), 2),
-                    "Match distance %": round(abs(yesterday_price - level) / level * 100, 3),
+                    "Match distance %": round(abs(yprice - level) / level * 100, 3),
+                    "Level": level,
+                    "Yesterday extreme": yprice,
                 })
         candidates.sort(key=lambda x: (x["Touches since level"], x["Match distance %"], -x["Level age (days)"]))
         if candidates:
-            (buy if side == "BUY" else sell).append(candidates[0])
-    return buy, sell
+            found[side].append(candidates[0])
+    return found["BUY"], found["SELL"]
 
 
-st.title("📊 TradeMind India | Daily Candle Support & Resistance Matches")
-st.caption("Nifty 500 · Yesterday's daily low matched to older daily lows (BUY) · Yesterday's daily high matched to older daily highs (SELL)")
+def make_live_signal(side, setup, level, ltp, day_high, day_low, stock, company, level_date):
+    # Require an intraday test/reclaim for reversal, or a clean move through the level for breakout.
+    if side == "BUY":
+        reversal = day_low is not None and day_low <= level * 1.002 and ltp > level * 1.001
+        breakout = ltp > level * 1.002
+        if setup == "REVERSAL" and not reversal:
+            return None
+        if setup == "BREAKOUT" and not breakout:
+            return None
+        entry = ltp
+        sl = level * 0.997
+        if entry <= sl:
+            return None
+        target = entry + 2 * (entry - sl)
+    else:
+        reversal = day_high is not None and day_high >= level * 0.998 and ltp < level * 0.999
+        breakout = ltp < level * 0.998
+        if setup == "REVERSAL" and not reversal:
+            return None
+        if setup == "BREAKOUT" and not breakout:
+            return None
+        entry = ltp
+        sl = level * 1.003
+        if entry >= sl:
+            return None
+        target = entry - 2 * (sl - entry)
+    return {
+        "Stock": stock, "Company": company, "Setup": setup,
+        "Level": round(level, 2), "Level date": level_date,
+        "LTP": round(ltp, 2), "Entry reference": round(entry, 2),
+        "Stop-loss": round(sl, 2), "Target / exit (1:2)": round(target, 2),
+        "Status": "LIVE " + setup,
+    }
+
+
+# Auto-refresh during NSE hours. Quote feed itself may be delayed.
+now_ist = pd.Timestamp.now(tz="Asia/Kolkata")
+market_open = now_ist.weekday() < 5 and (now_ist.hour, now_ist.minute) >= (9, 15) and (now_ist.hour, now_ist.minute) <= (15, 30)
+if now_ist.weekday() < 5:
+    from streamlit_autorefresh import st_autorefresh
+    st_autorefresh(interval=60_000 if market_open else 300_000, limit=None, key="daily_level_live_refresh")
+
+st.title("📊 TradeMind India | Daily Support & Resistance")
+st.caption("Two daily-level data lists + two live signal lists · Nifty 500 · Daily candle high/low matches")
 
 with st.sidebar:
-    st.header("Match settings")
+    st.header("Scanner settings")
     top_n = st.slider("Highest-liquidity stocks to scan", 25, 200, 100, 25)
     min_value = st.number_input("Minimum 20-day average traded value (₹ crore)", 0.0, 10000.0, 10.0, 1.0)
     tolerance = st.select_slider("Daily high/low matching tolerance", options=[0.1, 0.2, 0.3, 0.5], value=0.2, format_func=lambda x: f"{x:.1f}%")
     min_age = st.selectbox("Minimum age of old candle level", [7, 10, 14, 21], index=0, format_func=lambda x: f"{x} calendar days")
     max_touches = st.selectbox("Maximum touches since old level formed", [0, 1, 2], index=2)
-    refresh = st.button("Refresh list", use_container_width=True)
-    st.caption("Touch count includes yesterday's matching candle. Levels with more touches are excluded.")
+    refresh = st.button("Refresh all data", use_container_width=True)
+    st.caption("A touch is counted when a later daily candle's matching-side high/low is within the tolerance of the old level.")
 
 if refresh:
     load_universe.clear()
     download_daily.clear()
+    download_live_minutes.clear()
     st.rerun()
 
 try:
-    with st.spinner("Loading Nifty 500 and ranking by traded value…"):
+    with st.spinner("Loading Nifty 500 and ranking stocks by liquidity…"):
         universe = load_universe()
         daily_data = download_daily(tuple(universe["Ticker"]))
         ranked = []
@@ -139,59 +213,110 @@ try:
             d = clean_daily(frame).tail(20)
             avg_value = float((d["Close"].astype(float) * d["Volume"].astype(float)).mean())
             if avg_value >= min_value * 1e7:
-                ranked.append({"Stock": stock, "Company": company, "Ticker": ticker, "Avg traded value ₹Cr": avg_value / 1e7})
+                ranked.append({"Stock": stock, "Company": company, "Ticker": ticker, "Avg value ₹Cr": avg_value / 1e7})
         liquid = pd.DataFrame(ranked)
         if liquid.empty:
             st.warning("No stocks passed the liquidity filter. Lower the minimum traded-value setting.")
             st.stop()
-        liquid = liquid.sort_values("Avg traded value ₹Cr", ascending=False).head(top_n)
-    buy_rows, sell_rows = [], []
-    with st.spinner(f"Matching yesterday's daily candles against older levels in {len(liquid)} liquid stocks…"):
-        for row in liquid.itertuples(index=False):
-            buy, sell = find_daily_matches(daily_data.get(row.Ticker), tolerance, min_age, max_touches)
-            for side_rows, found in ((buy_rows, buy), (sell_rows, sell)):
-                for match in found:
-                    side_rows.append({"Stock": row.Stock, "Company": row.Company, **match,
-                                      "20D avg traded value ₹Cr": round(row[3], 1)})
+        liquid = liquid.sort_values("Avg value ₹Cr", ascending=False).head(top_n)
+
+    data_buy, data_sell, meta = [], [], {}
+    for row in liquid.itertuples(index=False):
+        buy_matches, sell_matches = find_daily_matches(daily_data.get(row.Ticker), tolerance, min_age, max_touches)
+        for match in buy_matches:
+            data_buy.append({"Stock": row.Stock, "Company": row.Company, **{k: v for k, v in match.items() if k not in ("Level", "Yesterday extreme")}, "20D avg value ₹Cr": round(row[3], 1)})
+            meta[(row.Ticker, "BUY")] = match
+        for match in sell_matches:
+            data_sell.append({"Stock": row.Stock, "Company": row.Company, **{k: v for k, v in match.items() if k not in ("Level", "Yesterday extreme")}, "20D avg value ₹Cr": round(row[3], 1)})
+            meta[(row.Ticker, "SELL")] = match
+
+    matched_tickers = tuple(sorted({ticker for ticker, side in meta}))
+    with st.spinner("Refreshing latest intraday prices for matched stocks…"):
+        live_data = download_live_minutes(matched_tickers) if market_open and matched_tickers else {}
+
+    live_buy, live_sell = [], []
+    for row in liquid.itertuples(index=False):
+        for side in ("BUY", "SELL"):
+            match = meta.get((row.Ticker, side))
+            if not match:
+                continue
+            quote, day_high, day_low = live_quote(live_data.get(row.Ticker))
+            if quote is None:
+                # Outside market hours or no intraday feed: use latest completed daily close, but don't create live alerts.
+                continue
+            for setup in ("REVERSAL", "BREAKOUT"):
+                signal = make_live_signal(side, setup, match["Level"], quote, day_high, day_low,
+                                          row.Stock, row.Company, match["Level date"])
+                if signal:
+                    (live_buy if side == "BUY" else live_sell).append(signal)
 except Exception as error:
-    st.error(f"Unable to build the daily candle match list: {error}")
-    st.info("Yahoo Finance is an unofficial data feed. Verify daily OHLC and LTP with your broker.")
+    st.error(f"Unable to build the lists: {error}")
+    st.info("Yahoo Finance is an unofficial data feed and intraday quotes can be delayed or incomplete. Verify prices with your broker.")
     st.stop()
 
-buy_df, sell_df = pd.DataFrame(buy_rows), pd.DataFrame(sell_rows)
-if not buy_df.empty:
-    buy_df = buy_df.sort_values(["Touches since level", "Match distance %", "Stock"])
-if not sell_df.empty:
-    sell_df = sell_df.sort_values(["Touches since level", "Match distance %", "Stock"])
+def sort_table(rows):
+    frame = pd.DataFrame(rows)
+    if not frame.empty:
+        frame = frame.sort_values(["Touches since level", "Match distance %", "Stock"]) if "Touches since level" in frame else frame.sort_values(["Setup", "Stock"])
+    return frame
 
-a, b, c = st.columns(3)
-a.metric("Liquid stocks scanned", len(liquid))
-b.metric("BUY daily-low matches", len(buy_df))
-c.metric("SELL daily-high matches", len(sell_df))
+data_buy_df, data_sell_df = sort_table(data_buy), sort_table(data_sell)
+live_buy_df, live_sell_df = sort_table(live_buy), sort_table(live_sell)
+
+st.markdown("""
+<style>
+@keyframes live-flash { 0%,100% {background:#6b1515;color:#fff;} 50% {background:#ff3030;color:#fff;} }
+.live-flash {animation:live-flash 0.9s infinite; padding:7px 12px; border-radius:7px; font-weight:800; display:inline-block; margin:4px 0 10px 0;}
+</style>
+""", unsafe_allow_html=True)
+
+m1, m2, m3, m4 = st.columns(4)
+m1.metric("Liquid stocks scanned", len(liquid))
+m2.metric("BUY level matches", len(data_buy_df))
+m3.metric("SELL level matches", len(data_sell_df))
+m4.metric("Live signals", len(live_buy_df) + len(live_sell_df))
+
+st.header("SET 1 — DAILY LEVEL DATA")
 left, right = st.columns(2)
 with left:
-    st.subheader("🟢 BUY — Yesterday's low matches old daily low")
-    if buy_df.empty:
-        st.info("No qualifying daily-low matches found.")
-    else:
-        st.dataframe(buy_df, use_container_width=True, hide_index=True)
+    st.subheader("🟢 BUY DATA — Older daily lows")
+    st.caption("Yesterday's daily low matched to an older daily candle low.")
+    st.dataframe(data_buy_df.drop(columns=["Level"], errors="ignore"), use_container_width=True, hide_index=True)
 with right:
-    st.subheader("🔴 SELL — Yesterday's high matches old daily high")
-    if sell_df.empty:
-        st.info("No qualifying daily-high matches found.")
-    else:
-        st.dataframe(sell_df, use_container_width=True, hide_index=True)
+    st.subheader("🔴 SELL DATA — Older daily highs")
+    st.caption("Yesterday's daily high matched to an older daily candle high.")
+    st.dataframe(data_sell_df.drop(columns=["Level"], errors="ignore"), use_container_width=True, hide_index=True)
+
+st.divider()
+st.header("SET 2 — LIVE SIGNALS")
+st.caption("Live signal tables only populate during market hours when intraday quotes are available. A blinking alert means the current price meets the defined rule; it is not an order.")
+left, right = st.columns(2)
+with left:
+    st.subheader("🟢 BUY LIVE — Support reversal / breakout")
+    if not live_buy_df.empty:
+        st.markdown('<span class="live-flash">🟢 LIVE BUY SIGNAL</span>', unsafe_allow_html=True)
+    st.dataframe(live_buy_df, use_container_width=True, hide_index=True)
+with right:
+    st.subheader("🔴 SELL LIVE — Resistance reversal / breakout")
+    if not live_sell_df.empty:
+        st.markdown('<span class="live-flash">🔴 LIVE SELL SIGNAL</span>', unsafe_allow_html=True)
+    st.dataframe(live_sell_df, use_container_width=True, hide_index=True)
 
 st.divider()
 st.markdown(f"""
-**Matching rules**
+**Daily level matching rules**
 - Nifty 500, ranked by 20-day average traded value; default top 100 and minimum ₹10 crore.
-- BUY compares yesterday's **daily low** only with older daily **lows**.
-- SELL compares yesterday's **daily high** only with older daily **highs**.
-- Older candle must be at least **{min_age} calendar days** old.
-- Matching tolerance: **{tolerance:.1f}%**.
-- Maximum revisits after the old candle formed: **{max_touches}** (includes yesterday's candle).
-- No swing/pivot detection and no intraday candle calculations.
+- BUY data: yesterday's **daily low** matches an older daily **low**.
+- SELL data: yesterday's **daily high** matches an older daily **high**.
+- Old level age: at least **{min_age} calendar days**. Matching tolerance: **{tolerance:.1f}%**.
+- Maximum later daily touches: **{max_touches}**.
+ 
+**Live signal rules and trade references**
+- BUY reversal: intraday session low tests the old support area and LTP reclaims above it.
+- BUY breakout: LTP moves above old support by 0.2%.
+- SELL reversal: intraday session high tests the old resistance area and LTP falls below it.
+- SELL breakout: LTP moves below old resistance by 0.2%.
+- Entry reference is current LTP. Stop is 0.3% beyond the level; target/exit reference is 2R.
 """)
-st.warning("The lists are historical price-level matches, not trade recommendations. Yahoo Finance daily data can be delayed or incomplete; confirm prices with your broker.")
-st.caption("No orders are placed. A matched level may break rather than hold.")
+st.warning("Important data limitation: Yahoo Finance intraday prices are unofficial, may be delayed/incomplete and are not guaranteed real-time. The live signal uses the latest available 1-minute quote, not exchange-certified ticks. Verify with your broker. A level match or signal does not guarantee a reversal or breakout.")
+st.caption("Screening and educational use only. No broker orders are placed.")
