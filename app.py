@@ -401,8 +401,9 @@ def build_metrics(
         # Monthly return and liquidity metrics use completed daily data only.
         # Intraday bars update LTP and today's Open only.
         ltp = float(latest["Close"])
+        # Outside market hours, retain the latest completed session's volume.
+        # During market hours, replace it with the sum of today's available 1m volume.
         volume = float(latest["Volume"])
-        current_value = ltp * volume
         live_frame = intraday_data.get(ticker)
         if live_frame is not None and not live_frame.empty:
             live_frame = live_frame.copy()
@@ -417,6 +418,10 @@ def build_metrics(
                 first_minute = usable_minutes.iloc[0]
                 if pd.notna(first_minute.get("Open")) and float(first_minute["Open"]) > 0:
                     open_price = float(first_minute["Open"])
+                if "Volume" in usable_minutes.columns:
+                    volume = float(usable_minutes["Volume"].fillna(0).sum())
+
+        current_value = ltp * volume
 
         # Monthly ranking is deliberately fixed to the previous completed close.
         monthly_change = float(latest["Close"]) - previous_close
