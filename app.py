@@ -905,21 +905,51 @@ for item in log_candidates:
     if not any(x["Key"] == key for x in st.session_state.trademind_trade_log):
         st.session_state.trademind_trade_log.append({"Key":key,"Date":log_day,"Market":item["Market"],"Instrument":item["Instrument"],"Side":item["Side"],"Entry":item["Entry"],"Stop-Loss":item["Stop"],"Target":item["Target"],"Last Price":item["LTP"],"Outcome":"OPEN","Logged At (IST)":pd.Timestamp.now(tz="Asia/Kolkata").strftime("%H:%M:%S")})
 
+# Monitor every open trade from the underlying intraday feed, not only while
+# its original BUY NOW / SELL NOW signal remains on the shortlist.
+# This prevents a triggered trade from becoming untracked when its signal disappears.
+monitor_prices = {}
+for ticker, frame in intraday.items():
+    if frame is None or frame.empty:
+        continue
+    observed = frame.copy()
+    observed.index = pd.to_datetime(observed.index)
+    if getattr(observed.index, "tz", None) is not None:
+        observed.index = observed.index.tz_convert("Asia/Kolkata").tz_localize(None)
+    observed = observed.sort_index()
+    session = observed.loc[observed.index.date == pd.Timestamp.now(tz="Asia/Kolkata").date()].dropna(subset=["Close"])
+    if not session.empty:
+        monitor_prices[("STOCK", ticker.removesuffix(".NS"))] = float(session.iloc[-1]["Close"])
+
+for label, frame in index_intraday.items():
+    if frame is None or frame.empty:
+        continue
+    observed = frame.copy()
+    observed.index = pd.to_datetime(observed.index)
+    if getattr(observed.index, "tz", None) is not None:
+        observed.index = observed.index.tz_convert("Asia/Kolkata").tz_localize(None)
+    observed = observed.sort_index()
+    session = observed.loc[observed.index.date == pd.Timestamp.now(tz="Asia/Kolkata").date()].dropna(subset=["Close"])
+    if not session.empty:
+        monitor_prices[("INDEX", label)] = float(session.iloc[-1]["Close"])
+
 for item in st.session_state.trademind_trade_log:
-    current = next((x for x in log_candidates if x["Market"] == item["Market"] and x["Instrument"] == item["Instrument"] and x["Side"] == item["Side"]), None)
-    if current:
-        item["Last Price"] = current["LTP"]
-        price = current["LTP"]
-        if item["Side"] == "BUY":
-            stop_hit, target_hit = price <= item["Stop-Loss"], price >= item["Target"]
-        else:
-            stop_hit, target_hit = price >= item["Stop-Loss"], price <= item["Target"]
-        if stop_hit and target_hit:
-            item["Outcome"] = "AMBIGUOUS"
-        elif stop_hit:
-            item["Outcome"] = "LOSS"
-        elif target_hit:
-            item["Outcome"] = "WIN"
+    if item["Outcome"] != "OPEN":
+        continue
+    price = monitor_prices.get((item["Market"], item["Instrument"]))
+    if price is None:
+        continue
+    item["Last Price"] = price
+    if item["Side"] == "BUY":
+        stop_hit, target_hit = price <= item["Stop-Loss"], price >= item["Target"]
+    else:
+        stop_hit, target_hit = price >= item["Stop-Loss"], price <= item["Target"]
+    if stop_hit and target_hit:
+        item["Outcome"] = "AMBIGUOUS"
+    elif stop_hit:
+        item["Outcome"] = "LOSS"
+    elif target_hit:
+        item["Outcome"] = "WIN"
 
 st.subheader("📒 Trade logbook · session record")
 if st.session_state.trademind_trade_log:
@@ -936,7 +966,7 @@ if st.session_state.trademind_trade_log:
     st.download_button("Download logbook CSV",log_df.to_csv(index=False).encode("utf-8"),"trademind_session_logbook.csv","text/csv")
 else:
     st.info("No triggered entries recorded in this app session yet. WAIT setups are not counted as trades.")
-st.caption("Logbook limitation: this version records only while the app session is active. Download the CSV before closing/restarting; it is not yet a permanent cloud database. Outcomes are based on observed Yahoo prices and may miss intrabar order of touches.")
+st.caption("Logbook limitation: open trades continue to be monitored from the intraday feed even after their signal disappears, while this app session remains active. Download the CSV before closing/restarting; records are not stored in a permanent cloud database. Outcomes use the latest observed Yahoo price, so intrabar stop/target ordering can still be missed.")
 
 st.info("Commodity scanner removed. TradeMind currently displays stock and index signals only.")
 st.caption("Stock shortlist: maximum 10 BUY and 10 SELL setups, ranked by distance to entry. Index signals are spot-index levels, not tradable futures or option contracts.")
