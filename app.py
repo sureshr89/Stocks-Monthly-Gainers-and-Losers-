@@ -802,9 +802,6 @@ try:
         index_history = download_index_history()
         index_intraday = download_index_intraday() if market_open else {}
         index_analysis = build_index_analysis(index_history, index_intraday)
-        global_futures_daily = download_global_futures_daily()
-        global_futures_intraday = download_global_futures_intraday()
-        global_futures_signals = build_global_futures_signals(global_futures_daily, global_futures_intraday)
 except Exception as error:
     st.error(f"Unable to load market data: {error}")
     st.info("Check connectivity and try Refresh. NSE or Yahoo Finance may temporarily rate-limit requests.")
@@ -941,6 +938,6 @@ else:
     st.info("No triggered entries recorded in this app session yet. WAIT setups are not counted as trades.")
 st.caption("Logbook limitation: this version records only while the app session is active. Download the CSV before closing/restarting; it is not yet a permanent cloud database. Outcomes are based on observed Yahoo prices and may miss intrabar order of touches.")
 
-st.info("MCX-specific contracts are not used. The commodity scanner above uses international COMEX/NYMEX futures from Yahoo Finance only; do not treat these as MCX prices or contract recommendations.")
+st.info("Commodity scanner removed. TradeMind currently displays stock and index signals only.")
 st.caption("Stock shortlist: maximum 10 BUY and 10 SELL setups, ranked by distance to entry. Index signals are spot-index levels, not tradable futures or option contracts.")
 st.caption("Source: Nifty Indices constituent list and Yahoo Finance · " + pd.Timestamp.now(tz="Asia/Kolkata").strftime("Updated: %d %b %Y, %I:%M:%S %p IST"))
