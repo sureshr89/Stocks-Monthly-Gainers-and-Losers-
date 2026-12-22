@@ -822,6 +822,13 @@ else:
     sell_signals = pd.DataFrame()
     st.info("Market is closed. Live entry signals will be evaluated during NSE market hours.")
 
+# Keep a balanced shortlist: strongest 10 BUY and 10 SELL setups.
+# Sort by proximity to trigger; never manufacture setups to fill the list.
+if not buy_signals.empty:
+    buy_signals = buy_signals.sort_values(["Entry Distance %", "Planned Risk ₹"], ascending=[True, True]).head(10).reset_index(drop=True)
+if not sell_signals.empty:
+    sell_signals = sell_signals.sort_values(["Entry Distance %", "Planned Risk ₹"], ascending=[True, True]).head(10).reset_index(drop=True)
+
 near_buys = buy_signals[buy_signals["Signal"] == "🟢 BUY NOW"] if not buy_signals.empty else pd.DataFrame()
 near_sells = sell_signals[sell_signals["Signal"] == "🔴 SELL NOW"] if not sell_signals.empty else pd.DataFrame()
 if not near_buys.empty or not near_sells.empty:
@@ -853,4 +860,6 @@ else:
 
 st.caption("Times are shown in IST. Signals are blocked when Yahoo's latest 1-minute bar is over 3 minutes old. Plans are marked MISSED if price runs beyond the entry alert band, and INVALID if the stop is breached. 5m Confirmation Time is the close time of the confirming candle.")
 st.caption("Entry is a planned trigger, not an order. Quantity is floored so calculated entry-to-stop risk does not exceed ₹2,000 before brokerage, taxes, slippage or gaps. Targets are rejected unless at least 1:2 RR is available.")
+st.info("MCX Gold, Silver, Crude Oil and Natural Gas futures are not currently verified as India-MCX contract symbols on Yahoo Finance. Yahoo global futures (GC=F, SI=F, CL=F, NG=F) are different contracts and are NOT substituted for MCX. MCX trade signals remain disabled until Yahoo returns a verified MCX-specific contract with valid intraday OHLCV and expiry.")
+st.caption("Stock shortlist: maximum 10 BUY and 10 SELL setups, ranked by distance to entry. Index signals are spot-index levels, not tradable futures or option contracts.")
 st.caption("Source: Nifty Indices constituent list and Yahoo Finance · " + pd.Timestamp.now(tz="Asia/Kolkata").strftime("Updated: %d %b %Y, %I:%M:%S %p IST"))
