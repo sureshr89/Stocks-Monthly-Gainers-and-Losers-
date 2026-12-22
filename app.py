@@ -140,31 +140,29 @@ def find_daily_matches(frame, tolerance_pct, min_age_days, max_touches):
     return found["BUY"], found["SELL"]
 
 
-def make_live_signal(side, setup, level, ltp, day_high, day_low, stock, company, level_date):
-    # Require an intraday test/reclaim for reversal, or a clean move through the level for breakout.
-    if side == "BUY":
-        reversal = day_low is not None and day_low <= level * 1.002 and ltp > level * 1.001
-        breakout = ltp > level * 1.002
-        if setup == "REVERSAL" and not reversal:
-            return None
-        if setup == "BREAKOUT" and not breakout:
+def make_live_signal(trade_side, setup, level, ltp, day_high, day_low, stock, company, level_date):
+    # Reversal trades react away from support/resistance; breakouts cross the opposite boundary.
+    if trade_side == "BUY":
+        if setup == "REVERSAL":
+            valid = day_low is not None and day_low <= level * 1.002 and ltp > level * 1.001
+            sl = level * 0.997
+        else:  # BUY breakout is above a matched resistance (daily high).
+            valid = ltp > level * 1.002
+            sl = level * 0.997
+        if not valid or ltp <= sl:
             return None
         entry = ltp
-        sl = level * 0.997
-        if entry <= sl:
-            return None
         target = entry + 2 * (entry - sl)
     else:
-        reversal = day_high is not None and day_high >= level * 0.998 and ltp < level * 0.999
-        breakout = ltp < level * 0.998
-        if setup == "REVERSAL" and not reversal:
-            return None
-        if setup == "BREAKOUT" and not breakout:
+        if setup == "REVERSAL":
+            valid = day_high is not None and day_high >= level * 0.998 and ltp < level * 0.999
+            sl = level * 1.003
+        else:  # SELL breakout is below a matched support (daily low).
+            valid = ltp < level * 0.998
+            sl = level * 1.003
+        if not valid or ltp >= sl:
             return None
         entry = ltp
-        sl = level * 1.003
-        if entry >= sl:
-            return None
         target = entry - 2 * (sl - entry)
     return {
         "Stock": stock, "Company": company, "Setup": setup,
@@ -173,7 +171,6 @@ def make_live_signal(side, setup, level, ltp, day_high, day_low, stock, company,
         "Stop-loss": round(sl, 2), "Target / exit (1:2)": round(target, 2),
         "Status": "LIVE " + setup,
     }
-
 
 # Auto-refresh during NSE hours. Quote feed itself may be delayed.
 now_ist = pd.Timestamp.now(tz="Asia/Kolkata")
@@ -236,19 +233,31 @@ try:
 
     live_buy, live_sell = [], []
     for row in liquid.itertuples(index=False):
-        for side in ("BUY", "SELL"):
-            match = meta.get((row.Ticker, side))
-            if not match:
-                continue
-            quote, day_high, day_low = live_quote(live_data.get(row.Ticker))
-            if quote is None:
-                # Outside market hours or no intraday feed: use latest completed daily close, but don't create live alerts.
-                continue
-            for setup in ("REVERSAL", "BREAKOUT"):
-                signal = make_live_signal(side, setup, match["Level"], quote, day_high, day_low,
-                                          row.Stock, row.Company, match["Level date"])
-                if signal:
-                    (live_buy if side == "BUY" else live_sell).append(signal)
+        quote, day_high, day_low = live_quote(live_data.get(row.Ticker))
+        if quote is None:
+            continue
+        support_match = meta.get((row.Ticker, "BUY"))
+        resistance_match = meta.get((row.Ticker, "SELL"))
+        # BUY reversal at support; BUY breakout through resistance.
+        if support_match:
+            signal = make_live_signal("BUY", "REVERSAL", support_match["Level"], quote, day_high, day_low,
+                                      row.Stock, row.Company, support_match["Level date"])
+            if signal:
+                live_buy.append(signal)
+            signal = make_live_signal("SELL", "BREAKOUT", support_match["Level"], quote, day_high, day_low,
+                                      row.Stock, row.Company, support_match["Level date"])
+            if signal:
+                live_sell.append(signal)
+        # SELL reversal at resistance; SELL breakout through support.
+        if resistance_match:
+            signal = make_live_signal("SELL", "REVERSAL", resistance_match["Level"], quote, day_high, day_low,
+                                      row.Stock, row.Company, resistance_match["Level date"])
+            if signal:
+                live_sell.append(signal)
+            signal = make_live_signal("BUY", "BREAKOUT", resistance_match["Level"], quote, day_high, day_low,
+                                      row.Stock, row.Company, resistance_match["Level date"])
+            if signal:
+                live_buy.append(signal)
 except Exception as error:
     st.error(f"Unable to build the lists: {error}")
     st.info("Yahoo Finance is an unofficial data feed and intraday quotes can be delayed or incomplete. Verify prices with your broker.")
@@ -292,14 +301,18 @@ st.header("SET 2 — LIVE SIGNALS")
 st.caption("Live signal tables only populate during market hours when intraday quotes are available. A blinking alert means the current price meets the defined rule; it is not an order.")
 left, right = st.columns(2)
 with left:
-    st.subheader("🟢 BUY LIVE — Support reversal / breakout")
+    st.subheader("🟢 BUY LIVE — Support reversal / resistance breakout")
     if not live_buy_df.empty:
         st.markdown('<span class="live-flash">🟢 LIVE BUY SIGNAL</span>', unsafe_allow_html=True)
+        for item in live_buy:
+            st.markdown(f'<span class="live-flash">{item["Stock"]} · LTP ₹{item["LTP"]:.2f} · {item["Setup"]}</span>', unsafe_allow_html=True)
     st.dataframe(live_buy_df, use_container_width=True, hide_index=True)
 with right:
-    st.subheader("🔴 SELL LIVE — Resistance reversal / breakout")
+    st.subheader("🔴 SELL LIVE — Resistance reversal / support breakdown")
     if not live_sell_df.empty:
         st.markdown('<span class="live-flash">🔴 LIVE SELL SIGNAL</span>', unsafe_allow_html=True)
+        for item in live_sell:
+            st.markdown(f'<span class="live-flash">{item["Stock"]} · LTP ₹{item["LTP"]:.2f} · {item["Setup"]}</span>', unsafe_allow_html=True)
     st.dataframe(live_sell_df, use_container_width=True, hide_index=True)
 
 st.divider()
