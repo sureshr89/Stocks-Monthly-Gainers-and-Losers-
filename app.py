@@ -188,6 +188,8 @@ def build_global_futures_signals(daily_data, minute_data, usd_inr=85.0, risk_bud
         contract_risk_usd=per_unit*float(spec["unit"])
         contract_risk_inr=contract_risk_usd*usd_inr
         contracts=int(risk_budget_inr//contract_risk_inr) if contract_risk_inr>0 else 0
+        if contracts < 1:
+            status = "⚠️ NO TRADE · 1 CONTRACT EXCEEDS ₹2,000 RISK CAP"
         rows.append({"Instrument":label,"Exchange": "COMEX" if "COMEX" in label else "NYMEX","Yahoo Symbol":spec["ticker"],"Signal":status,"Side":side,"LTP (USD)":round(ltp,4),"Entry (USD)":round(entry,4),"Stop-Loss (USD)":round(stop,4),"Target 2R (USD)":round(target,4),"Contract Unit":f'{spec["unit"]:g} {spec["unit_name"]}',"Risk / Contract (₹)":round(contract_risk_inr,2),"Contracts within ₹2,000 risk":contracts,"Latest Price Time (IST)":latest_time.strftime("%d-%b-%Y %H:%M:%S"),"Price Age (min)":round(age,1)})
     return pd.DataFrame(rows)
 
@@ -834,8 +836,7 @@ def render_table(title: str, frame: pd.DataFrame, key: str) -> None:
         key=f"download_{key}",
     )
 
-# Refresh live scanners every minute during market hours. After 16:00 IST,
-# refresh every 5 minutes so the completed session can update monthly lists.
+# Refresh the dashboard during NSE hours and while international futures are active.
 now_ist = pd.Timestamp.now(tz="Asia/Kolkata")
 is_weekday = now_ist.weekday() < 5
 market_open = is_weekday and (
@@ -846,13 +847,22 @@ post_close_refresh = is_weekday and (
     (now_ist.hour, now_ist.minute) >= (16, 0)
     and (now_ist.hour, now_ist.minute) <= (16, 30)
 )
-if market_open or post_close_refresh:
+if is_weekday:
     from streamlit_autorefresh import st_autorefresh
-    interval_ms = 60_000 if market_open else 5 * 60_000
-    st_autorefresh(interval=interval_ms, limit=None, key="nse_market_minute_refresh")
+    interval_ms = 60_000 if market_open else 120_000
+    st_autorefresh(interval=interval_ms, limit=None, key="trademind_market_refresh")
 
 st.title("📊 TradeMind India | Market & Trade Signals")
 st.caption("Free-source index dashboard and Nifty 500 trade scanner. Market data may be delayed; verify all prices before trading.")
+st.markdown("""
+<style>
+@keyframes trademindBlink { 50% { opacity: .28; } }
+.trade-alert { padding:12px 14px; border-radius:10px; font-weight:800; margin:8px 0;
+  animation:trademindBlink 1s linear infinite; border:1px solid currentColor; }
+.buy-alert { color:#16834a; background:rgba(22,131,74,.10); }
+.sell-alert { color:#c33b3b; background:rgba(195,59,59,.10); }
+</style>
+""", unsafe_allow_html=True)
 
 with st.sidebar:
     st.header("⚙️ Risk & liquidity settings")
@@ -871,6 +881,8 @@ if refresh:
     download_intraday.clear()
     download_index_history.clear()
     download_index_intraday.clear()
+    download_global_futures_daily.clear()
+    download_global_futures_intraday.clear()
     st.rerun()
 
 try:
@@ -917,9 +929,9 @@ else:
     active_buys = index_signals[index_signals["Signal"] == "🟢 BUY NOW"]
     active_sells = index_signals[index_signals["Signal"] == "🔴 SELL NOW"]
     for _, alert in active_buys.iterrows():
-        st.success(f"🟢 BUY NOW · {alert['Index']} · Entry {alert['Entry']:.2f} · SL {alert['Stop-Loss']:.2f} · Target {alert['Target (2R)']:.2f}")
+        st.markdown(f'<div class="trade-alert buy-alert">🟢 BUY NOW · {html.escape(str(alert["Index"]))} · Entry {alert["Entry"]:.2f} · SL {alert["Stop-Loss"]:.2f} · Target {alert["Target (2R)"]:.2f}</div>', unsafe_allow_html=True)
     for _, alert in active_sells.iterrows():
-        st.error(f"🔴 SELL NOW · {alert['Index']} · Entry {alert['Entry']:.2f} · SL {alert['Stop-Loss']:.2f} · Target {alert['Target (2R)']:.2f}")
+        st.markdown(f'<div class="trade-alert sell-alert">🔴 SELL NOW · {html.escape(str(alert["Index"]))} · Entry {alert["Entry"]:.2f} · SL {alert["Stop-Loss"]:.2f} · Target {alert["Target (2R)"]:.2f}</div>', unsafe_allow_html=True)
     st.dataframe(index_signals, use_container_width=True, hide_index=True)
 st.caption("Signals are for the index spot level, not CE/PE option contracts. Entry is a trigger, target is 2R and stop-loss is based on the confirming 5-minute candle. Signals require a completed 15-minute trend and 5-minute breakout. Yahoo data may be delayed; stale prices are blocked. No trade is better than a weak setup.")
 
@@ -928,6 +940,12 @@ st.caption("COMEX Gold (GC=F), COMEX Silver (SI=F), NYMEX WTI Crude (CL=F), NYME
 if global_futures_signals.empty:
     st.info("No confirmed international commodity breakout-retest setup, or Yahoo intraday data is unavailable. WAIT — no trade.")
 else:
+    global_buys = global_futures_signals[global_futures_signals["Signal"] == "🟢 BUY NOW"]
+    global_sells = global_futures_signals[global_futures_signals["Signal"] == "🔴 SELL NOW"]
+    for _, alert in global_buys.iterrows():
+        st.markdown(f'<div class="trade-alert buy-alert">🟢 BUY NOW · {html.escape(str(alert["Instrument"]))} · Entry {alert["Entry (USD)"]:.4f} USD · SL {alert["Stop-Loss (USD)"]:.4f} USD · Target {alert["Target 2R (USD)"]:.4f} USD · Contracts {alert["Contracts within ₹2,000 risk"]}</div>', unsafe_allow_html=True)
+    for _, alert in global_sells.iterrows():
+        st.markdown(f'<div class="trade-alert sell-alert">🔴 SELL NOW · {html.escape(str(alert["Instrument"]))} · Entry {alert["Entry (USD)"]:.4f} USD · SL {alert["Stop-Loss (USD)"]:.4f} USD · Target {alert["Target 2R (USD)"]:.4f} USD · Contracts {alert["Contracts within ₹2,000 risk"]}</div>', unsafe_allow_html=True)
     st.dataframe(global_futures_signals,use_container_width=True,hide_index=True)
 st.caption("Contract multipliers shown are standard exchange contract sizes. Confirm the exact active contract, expiry, broker margin and specifications before trading. Yahoo continuous futures symbols may roll and are not an executable contract identifier.")
 
@@ -958,15 +976,6 @@ if not sell_signals.empty:
 near_buys = buy_signals[buy_signals["Signal"] == "🟢 BUY NOW"] if not buy_signals.empty else pd.DataFrame()
 near_sells = sell_signals[sell_signals["Signal"] == "🔴 SELL NOW"] if not sell_signals.empty else pd.DataFrame()
 if not near_buys.empty or not near_sells.empty:
-    st.markdown("""
-    <style>
-    @keyframes trademindBlink { 50% { opacity: .28; } }
-    .trade-alert { padding:12px 14px; border-radius:10px; font-weight:800; margin:8px 0;
-      animation:trademindBlink 1s linear infinite; border:1px solid currentColor; }
-    .buy-alert { color:#16834a; background:rgba(22,131,74,.10); }
-    .sell-alert { color:#c33b3b; background:rgba(195,59,59,.10); }
-    </style>
-    """, unsafe_allow_html=True)
     for _, row in near_buys.iterrows():
         st.markdown(f'<div class="trade-alert buy-alert">🟢 BUY NOW · {html.escape(str(row["Symbol"]))} · Entry ₹{row["Entry"]:.2f} · SL ₹{row["Stop-Loss"]:.2f} · Target ₹{row["Target"]:.2f} · Qty {row["Quantity"]}</div>', unsafe_allow_html=True)
     for _, row in near_sells.iterrows():
