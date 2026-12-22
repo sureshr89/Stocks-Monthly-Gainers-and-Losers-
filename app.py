@@ -396,6 +396,116 @@ def scan_engulfing(candidates, intraday_data, pattern):
     return result
 
 
+
+def build_trade_signals(candidates, daily_data, intraday_data, direction, proximity_pct=0.15):
+    """Build conservative daily-level + 15m trend + completed 5m confirmation trade plans."""
+    now = pd.Timestamp.now(tz="Asia/Kolkata")
+    today = now.date()
+    now_naive = now.tz_localize(None)
+    rows = []
+    for _, stock in candidates.iterrows():
+        ticker = stock["Yahoo Ticker"]
+        daily = daily_data.get(ticker)
+        minute = intraday_data.get(ticker)
+        if daily is None or minute is None or daily.empty or minute.empty:
+            continue
+        daily = daily.copy()
+        daily.index = pd.to_datetime(daily.index)
+        if getattr(daily.index, "tz", None) is not None:
+            daily.index = daily.index.tz_convert("Asia/Kolkata").tz_localize(None)
+        daily = daily.sort_index().dropna(subset=["High", "Low", "Close"])
+        daily = daily.loc[daily.index.date < today].tail(60)
+        if len(daily) < 20:
+            continue
+
+        minute = minute.copy()
+        minute.index = pd.to_datetime(minute.index)
+        if getattr(minute.index, "tz", None) is not None:
+            minute.index = minute.index.tz_convert("Asia/Kolkata").tz_localize(None)
+        minute = minute.sort_index().loc[lambda x: x.index.date == today]
+        minute = minute.dropna(subset=["Open", "High", "Low", "Close"])
+        if minute.empty:
+            continue
+
+        def candles_from_minutes(freq):
+            candles = minute.resample(
+                freq, origin="start_day", offset="9h15min", label="left", closed="left"
+            ).agg({"Open":"first", "High":"max", "Low":"min", "Close":"last", "Volume":"sum"})
+            return candles.loc[
+                (candles.index + pd.Timedelta(freq)) <= now_naive
+            ].dropna(subset=["Open", "High", "Low", "Close"])
+
+        bars15 = candles_from_minutes("15min")
+        bars5 = candles_from_minutes("5min")
+        if len(bars15) < 13 or len(bars5) < 2:
+            continue
+        ema_fast = bars15["Close"].ewm(span=5, adjust=False).mean()
+        ema_slow = bars15["Close"].ewm(span=13, adjust=False).mean()
+        last15 = bars15.iloc[-1]
+        prev5, last5 = bars5.iloc[-2], bars5.iloc[-1]
+        ltp = float(minute.iloc[-1]["Close"])
+        recent = daily.tail(20)
+        support = float(recent["Low"].min())
+        resistance = float(recent["High"].max())
+        buffer_pct = 0.0005
+
+        if direction == "BUY":
+            trend_ok = float(ema_fast.iloc[-1]) > float(ema_slow.iloc[-1]) and float(last15["Close"]) > float(ema_fast.iloc[-1])
+            candle_ok = float(last5["Close"]) > float(last5["Open"]) and float(last5["Close"]) > float(prev5["High"])
+            if not trend_ok or not candle_ok:
+                continue
+            entry = float(last5["High"]) * (1 + buffer_pct)
+            stop = float(last5["Low"]) * (1 - buffer_pct)
+            risk_per_share = entry - stop
+            target_2r = entry + 2 * risk_per_share
+            # Require room for a 2R target before the recent 20-session resistance.
+            if resistance > entry and resistance < target_2r:
+                continue
+            target = min(target_2r, resistance) if resistance > entry else target_2r
+            near = ltp <= entry and (entry - ltp) / entry * 100 <= proximity_pct
+            side = "🟢 BUY NOW" if near else "⏳ WAIT"
+        else:
+            trend_ok = float(ema_fast.iloc[-1]) < float(ema_slow.iloc[-1]) and float(last15["Close"]) < float(ema_fast.iloc[-1])
+            candle_ok = float(last5["Close"]) < float(last5["Open"]) and float(last5["Close"]) < float(prev5["Low"])
+            if not trend_ok or not candle_ok:
+                continue
+            entry = float(last5["Low"]) * (1 - buffer_pct)
+            stop = float(last5["High"]) * (1 + buffer_pct)
+            risk_per_share = stop - entry
+            target_2r = entry - 2 * risk_per_share
+            if support < entry and support > target_2r:
+                continue
+            target = max(target_2r, support) if support < entry else target_2r
+            near = ltp >= entry and (ltp - entry) / entry * 100 <= proximity_pct
+            side = "🔴 SELL NOW" if near else "⏳ WAIT"
+
+        if risk_per_share <= 0 or target <= 0:
+            continue
+        rr = abs(target - entry) / risk_per_share
+        if rr < 1.99:
+            continue
+        quantity = int(2000 // risk_per_share)
+        if quantity < 1:
+            continue
+        rows.append({
+            "Signal": side, "Company": stock["Company"], "Symbol": stock["Symbol"],
+            "LTP": round(ltp, 2), "Entry": round(entry, 2), "Stop-Loss": round(stop, 2),
+            "Target": round(target, 2), "Quantity": quantity,
+            "Planned Risk ₹": round(quantity * risk_per_share, 2),
+            "Potential Reward ₹": round(quantity * abs(target - entry), 2),
+            "RR": f"1:{rr:.2f}", "Daily Support": round(support, 2),
+            "Daily Resistance": round(resistance, 2),
+            "15m Trend": "Bullish" if direction == "BUY" else "Bearish",
+            "5m Confirmation": bars5.index[-1].strftime("%H:%M"),
+            "Entry Distance %": round(abs(ltp - entry) / entry * 100, 3),
+            "Yahoo Ticker": ticker,
+        })
+    result = pd.DataFrame(rows)
+    if not result.empty:
+        result = result.sort_values(["Signal", "Entry Distance %", "Symbol"], ascending=[True, True, True])
+    return result
+
+
 def render_table(title: str, frame: pd.DataFrame, key: str) -> None:
     st.subheader(title)
     if frame.empty:
@@ -448,30 +558,18 @@ if market_open or post_close_refresh:
     interval_ms = 60_000 if market_open else 5 * 60_000
     st_autorefresh(interval=interval_ms, limit=None, key="nse_market_minute_refresh")
 
-st.title("📊 TradeMind India | Monthly Gainers & Losers")
-st.caption("Only two tables are displayed: liquidity-qualified monthly gainers and monthly losers. Monthly performance uses the latest completed trading session; LTP updates during market hours when Yahoo Finance intraday data is available.")
+st.title("📊 TradeMind India | Trade Signals")
+st.caption("Daily support/resistance + 15-minute trend + completed 5-minute breakout confirmation. Signal status changes to BUY NOW / SELL NOW only when LTP is within 0.15% of the planned entry.")
 
 with st.sidebar:
-    st.header("⚙️ Table settings")
-    min_avg_value_crore = st.number_input(
-        "Minimum 20-day average traded value (₹ crore)",
-        min_value=0.0, max_value=100000.0, value=5.0, step=1.0,
-    )
-    min_latest_value_crore = st.number_input(
-        "Minimum latest-session traded value (₹ crore)",
-        min_value=0.0, max_value=100000.0, value=1.0, step=0.5,
-    )
-    min_avg_volume = st.number_input(
-        "Minimum 20-day average volume (shares)",
-        min_value=0, max_value=1_000_000_000, value=0, step=10000,
-    )
-    min_relative_volume = st.number_input(
-        "Minimum relative volume (x)", min_value=0.0, max_value=100.0,
-        value=0.75, step=0.25,
-    )
-    rows_per_table = st.slider("Maximum rows per table", 10, 200, 50, 10)
+    st.header("⚙️ Risk & liquidity settings")
+    min_avg_value_crore = st.number_input("Minimum 20-day average traded value (₹ crore)", min_value=0.0, max_value=100000.0, value=5.0, step=1.0)
+    min_latest_value_crore = st.number_input("Minimum latest-session traded value (₹ crore)", min_value=0.0, max_value=100000.0, value=1.0, step=0.5)
+    min_avg_volume = st.number_input("Minimum 20-day average volume (shares)", min_value=0, max_value=1_000_000_000, value=0, step=10000)
+    min_relative_volume = st.number_input("Minimum relative volume (x)", min_value=0.0, max_value=100.0, value=0.75, step=0.25)
+    proximity_pct = st.number_input("Alert when LTP is within entry (%)", min_value=0.05, max_value=1.0, value=0.15, step=0.05)
     refresh = st.button("🔄 Refresh market data", use_container_width=True)
-    st.caption("Daily price cache: 5 minutes · Universe cache: 15 minutes")
+    st.caption("Planned risk cap: ₹2,000 per trade · Minimum RR: 1:2")
     st.caption("Yahoo Finance data may be delayed or incomplete. Verify prices with your broker.")
 
 if refresh:
@@ -481,7 +579,7 @@ if refresh:
     st.rerun()
 
 try:
-    with st.spinner("Loading Nifty 500 prices…"):
+    with st.spinner("Loading Nifty 500 daily and intraday prices…"):
         constituents = load_universe()
         if constituents.empty:
             st.error("The Nifty 500 constituent list returned no symbols.")
@@ -505,21 +603,45 @@ liquid = metrics[
     & (metrics["20D Avg Volume"] >= min_avg_volume)
     & (metrics["Relative Volume"].fillna(0) >= min_relative_volume)
 ].copy()
+gainer_candidates = liquid[liquid["Monthly Change %"] > 0]
+loser_candidates = liquid[liquid["Monthly Change %"] < 0]
 
-gainers = liquid[liquid["Monthly Change %"] > 0].sort_values(
-    ["Monthly Change %", "20D Avg Traded Value ₹"], ascending=[False, False]
-).head(rows_per_table)
-losers = liquid[liquid["Monthly Change %"] < 0].sort_values(
-    ["Monthly Change %", "20D Avg Traded Value ₹"], ascending=[True, False]
-).head(rows_per_table)
+if market_open:
+    buy_signals = build_trade_signals(gainer_candidates, prices, intraday, "BUY", proximity_pct)
+    sell_signals = build_trade_signals(loser_candidates, prices, intraday, "SELL", proximity_pct)
+else:
+    buy_signals = pd.DataFrame()
+    sell_signals = pd.DataFrame()
+    st.info("Market is closed. Live entry signals will be evaluated during NSE market hours.")
 
-st.subheader(f"📈 Monthly Gainers ({len(gainers)})")
-render_table("Monthly Gainers", gainers, "monthly_gainers")
+near_buys = buy_signals[buy_signals["Signal"] == "🟢 BUY NOW"] if not buy_signals.empty else pd.DataFrame()
+near_sells = sell_signals[sell_signals["Signal"] == "🔴 SELL NOW"] if not sell_signals.empty else pd.DataFrame()
+if not near_buys.empty or not near_sells.empty:
+    st.markdown("""
+    <style>
+    @keyframes trademindBlink { 50% { opacity: .28; } }
+    .trade-alert { padding:12px 14px; border-radius:10px; font-weight:800; margin:8px 0;
+      animation:trademindBlink 1s linear infinite; border:1px solid currentColor; }
+    .buy-alert { color:#16834a; background:rgba(22,131,74,.10); }
+    .sell-alert { color:#c33b3b; background:rgba(195,59,59,.10); }
+    </style>
+    """, unsafe_allow_html=True)
+    for _, row in near_buys.iterrows():
+        st.markdown(f'<div class="trade-alert buy-alert">🟢 BUY NOW · {html.escape(str(row["Symbol"]))} · Entry ₹{row["Entry"]:.2f} · SL ₹{row["Stop-Loss"]:.2f} · Target ₹{row["Target"]:.2f} · Qty {row["Quantity"]}</div>', unsafe_allow_html=True)
+    for _, row in near_sells.iterrows():
+        st.markdown(f'<div class="trade-alert sell-alert">🔴 SELL NOW · {html.escape(str(row["Symbol"]))} · Entry ₹{row["Entry"]:.2f} · SL ₹{row["Stop-Loss"]:.2f} · Target ₹{row["Target"]:.2f} · Qty {row["Quantity"]}</div>', unsafe_allow_html=True)
+
+st.subheader(f"🟢 BUY setups · Monthly gainers ({len(buy_signals)})")
+if buy_signals.empty:
+    st.info("No confirmed BUY setup currently. No trade.")
+else:
+    st.dataframe(buy_signals.drop(columns=["Yahoo Ticker"]), use_container_width=True, hide_index=True)
 st.divider()
-st.subheader(f"📉 Monthly Losers ({len(losers)})")
-render_table("Monthly Losers", losers, "monthly_losers")
+st.subheader(f"🔴 SELL setups · Monthly losers ({len(sell_signals)})")
+if sell_signals.empty:
+    st.info("No confirmed SELL setup currently. No trade.")
+else:
+    st.dataframe(sell_signals.drop(columns=["Yahoo Ticker"]), use_container_width=True, hide_index=True)
 
-st.caption(
-    "Source: Nifty Indices constituent list and Yahoo Finance · "
-    + pd.Timestamp.now(tz="Asia/Kolkata").strftime("Updated: %d %b %Y, %I:%M:%S %p IST")
-)
+st.caption("Entry is a planned trigger, not an order. Quantity is floored so calculated entry-to-stop risk does not exceed ₹2,000 before brokerage, taxes, slippage or gaps. Targets are rejected unless at least 1:2 RR is available.")
+st.caption("Source: Nifty Indices constituent list and Yahoo Finance · " + pd.Timestamp.now(tz="Asia/Kolkata").strftime("Updated: %d %b %Y, %I:%M:%S %p IST"))
