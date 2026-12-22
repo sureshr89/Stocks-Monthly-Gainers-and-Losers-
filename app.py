@@ -443,7 +443,11 @@ def build_trade_signals(candidates, daily_data, intraday_data, direction, proxim
         ema_slow = bars15["Close"].ewm(span=13, adjust=False).mean()
         last15 = bars15.iloc[-1]
         prev5, last5 = bars5.iloc[-2], bars5.iloc[-1]
+        latest_price_time = pd.Timestamp(minute.index[-1])
         ltp = float(minute.iloc[-1]["Close"])
+        # Never show an actionable alert from an old Yahoo minute bar.
+        price_age_minutes = max(0.0, (now_naive - latest_price_time).total_seconds() / 60.0)
+        price_is_fresh = price_age_minutes <= 3.0
         recent = daily.tail(20)
         support = float(recent["Low"].min())
         resistance = float(recent["High"].max())
@@ -462,8 +466,20 @@ def build_trade_signals(candidates, daily_data, intraday_data, direction, proxim
             if resistance > entry and resistance < target_2r:
                 continue
             target = min(target_2r, resistance) if resistance > entry else target_2r
-            near = ltp <= entry and (entry - ltp) / entry * 100 <= proximity_pct
-            side = "🟢 BUY NOW" if near else "⏳ WAIT"
+            # BUY only after price actually crosses the trigger. If it runs too far,
+            # the planned entry is missed; never keep showing a stale WAIT/BUY plan.
+            if ltp <= stop:
+                side = "⛔ INVALID · STOP BREACHED"
+            elif ltp >= target:
+                side = "⚠️ MISSED · TARGET PASSED"
+            elif ltp > entry * (1 + proximity_pct / 100):
+                side = "⚠️ MISSED · PRICE RAN"
+            elif not price_is_fresh:
+                side = "⚠️ DATA STALE · NO TRADE"
+            elif ltp >= entry:
+                side = "🟢 BUY NOW"
+            else:
+                side = "⏳ WAIT"
         else:
             trend_ok = float(ema_fast.iloc[-1]) < float(ema_slow.iloc[-1]) and float(last15["Close"]) < float(ema_fast.iloc[-1])
             candle_ok = float(last5["Close"]) < float(last5["Open"]) and float(last5["Close"]) < float(prev5["Low"])
@@ -476,8 +492,20 @@ def build_trade_signals(candidates, daily_data, intraday_data, direction, proxim
             if support < entry and support > target_2r:
                 continue
             target = max(target_2r, support) if support < entry else target_2r
-            near = ltp >= entry and (ltp - entry) / entry * 100 <= proximity_pct
-            side = "🔴 SELL NOW" if near else "⏳ WAIT"
+            # SELL only after price actually breaks below the trigger. If it falls
+            # too far, the planned entry is missed; invalidate breached plans.
+            if ltp >= stop:
+                side = "⛔ INVALID · STOP BREACHED"
+            elif ltp <= target:
+                side = "⚠️ MISSED · TARGET PASSED"
+            elif ltp < entry * (1 - proximity_pct / 100):
+                side = "⚠️ MISSED · PRICE RAN"
+            elif not price_is_fresh:
+                side = "⚠️ DATA STALE · NO TRADE"
+            elif ltp <= entry:
+                side = "🔴 SELL NOW"
+            else:
+                side = "⏳ WAIT"
 
         if risk_per_share <= 0 or target <= 0:
             continue
@@ -498,7 +526,8 @@ def build_trade_signals(candidates, daily_data, intraday_data, direction, proxim
             "15m Trend": "Bullish" if direction == "BUY" else "Bearish",
             "5m Confirmation Time (IST)": (bars5.index[-1] + pd.Timedelta(minutes=5)).strftime("%d-%b %H:%M:%S"),
             "Signal Checked At (IST)": now.strftime("%d-%b-%Y %H:%M:%S"),
-            "Latest Price Time (IST)": pd.Timestamp(minute.index[-1]).strftime("%d-%b-%Y %H:%M:%S"),
+            "Latest Price Time (IST)": latest_price_time.strftime("%d-%b-%Y %H:%M:%S"),
+            "Price Age (min)": round(price_age_minutes, 1),
             "Entry Distance %": round(abs(ltp - entry) / entry * 100, 3),
             "Yahoo Ticker": ticker,
         })
@@ -561,7 +590,7 @@ if market_open or post_close_refresh:
     st_autorefresh(interval=interval_ms, limit=None, key="nse_market_minute_refresh")
 
 st.title("📊 TradeMind India | Trade Signals")
-st.caption("Daily support/resistance + 15-minute trend + completed 5-minute breakout confirmation. Signal status changes to BUY NOW / SELL NOW only when LTP is within 0.15% of the planned entry.")
+st.caption("Daily support/resistance + 15-minute trend + completed 5-minute breakout confirmation. BUY NOW / SELL NOW appears only after price crosses the trigger; missed, breached, or stale plans are explicitly blocked.")
 
 with st.sidebar:
     st.header("⚙️ Risk & liquidity settings")
@@ -645,6 +674,6 @@ if sell_signals.empty:
 else:
     st.dataframe(sell_signals.drop(columns=["Yahoo Ticker"]), use_container_width=True, hide_index=True)
 
-st.caption("Times are shown in IST. Signal Checked At is when this scan evaluated the setup; Latest Price Time is the timestamp of Yahoo's most recent 1-minute bar; 5m Confirmation Time is the close time of the confirming candle.")
+st.caption("Times are shown in IST. Signals are blocked when Yahoo's latest 1-minute bar is over 3 minutes old. Plans are marked MISSED if price runs beyond the entry alert band, and INVALID if the stop is breached. 5m Confirmation Time is the close time of the confirming candle.")
 st.caption("Entry is a planned trigger, not an order. Quantity is floored so calculated entry-to-stop risk does not exceed ₹2,000 before brokerage, taxes, slippage or gaps. Targets are rejected unless at least 1:2 RR is available.")
 st.caption("Source: Nifty Indices constituent list and Yahoo Finance · " + pd.Timestamp.now(tz="Asia/Kolkata").strftime("Updated: %d %b %Y, %I:%M:%S %p IST"))
