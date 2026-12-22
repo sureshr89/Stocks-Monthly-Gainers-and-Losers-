@@ -95,7 +95,12 @@ def download_intraday(tickers: tuple[str, ...]) -> dict[str, pd.DataFrame]:
     return live_prices
 
 
-INDEX_TICKERS = {"Nifty 50": "^NSEI", "Nifty 100": "^CNX100", "Nifty 500": "^CRSLDX"}
+INDEX_TICKERS = {
+    "NIFTY 50": "^NSEI",
+    "SENSEX": "^BSESN",
+    "BANK NIFTY": "^NSEBANK",
+    "INDIA VIX": "^INDIAVIX",
+}
 
 
 @st.cache_data(ttl=300, show_spinner=False)
@@ -193,6 +198,65 @@ def build_index_snapshot(
         }
     return snapshot
 
+
+@st.cache_data(ttl=300, show_spinner=False)
+def download_index_history() -> dict[str, pd.DataFrame]:
+    """Daily history for index support/resistance calculations."""
+    result = {}
+    for label, ticker in INDEX_TICKERS.items():
+        try:
+            frame = yf.download(ticker, period="3mo", interval="1d", auto_adjust=False, progress=False, threads=False)
+            if frame is not None and not frame.empty:
+                if isinstance(frame.columns, pd.MultiIndex):
+                    frame.columns = frame.columns.get_level_values(0)
+                result[label] = frame.dropna(how="all")
+        except Exception:
+            continue
+    return result
+
+
+def build_index_analysis(daily_data, intraday_data):
+    """Index snapshot and previous-session pivot support/resistance levels."""
+    rows = []
+    now = pd.Timestamp.now(tz="Asia/Kolkata")
+    today = now.date()
+    for label in INDEX_TICKERS:
+        daily = daily_data.get(label)
+        if daily is None or daily.empty:
+            continue
+        frame = daily.copy()
+        frame.index = pd.to_datetime(frame.index)
+        if getattr(frame.index, "tz", None) is not None:
+            frame.index = frame.index.tz_convert("Asia/Kolkata").tz_localize(None)
+        frame = frame.sort_index().dropna(subset=["High", "Low", "Close"])
+        completed = frame.loc[frame.index.date < today]
+        if completed.empty:
+            completed = frame
+        prev = completed.iloc[-1]
+        close, high, low = float(prev["Close"]), float(prev["High"]), float(prev["Low"])
+        pivot = (high + low + close) / 3
+        r1, s1 = 2 * pivot - low, 2 * pivot - high
+        r2, s2 = pivot + (high - low), pivot - (high - low)
+        ltp = close
+        latest_time = pd.Timestamp(completed.index[-1])
+        minute = intraday_data.get(label)
+        if minute is not None and not minute.empty:
+            minute = minute.copy()
+            minute.index = pd.to_datetime(minute.index)
+            if getattr(minute.index, "tz", None) is not None:
+                minute.index = minute.index.tz_convert("Asia/Kolkata").tz_localize(None)
+            session = minute.loc[minute.index.date == today].dropna(subset=["Close"])
+            if not session.empty:
+                ltp = float(session.iloc[-1]["Close"])
+                latest_time = pd.Timestamp(session.index[-1])
+        age = max(0, (now.tz_localize(None) - latest_time).total_seconds() / 60)
+        bias = "Volatility gauge" if label == "INDIA VIX" else ("Bullish vs pivot" if ltp > pivot else ("Bearish vs pivot" if ltp < pivot else "At pivot"))
+        rows.append({"Index": label, "LTP": round(ltp, 2), "Previous Close": round(close, 2),
+            "Change %": round((ltp / close - 1) * 100, 2) if close else 0, "Pivot": round(pivot, 2),
+            "Support 1": round(s1, 2), "Support 2": round(s2, 2), "Resistance 1": round(r1, 2),
+            "Resistance 2": round(r2, 2), "Bias": bias,
+            "Data Time (IST)": latest_time.strftime("%d-%b-%Y %H:%M:%S"), "Age (min)": round(age, 1)})
+    return pd.DataFrame(rows)
 
 def build_metrics(
     universe: pd.DataFrame,
@@ -589,8 +653,8 @@ if market_open or post_close_refresh:
     interval_ms = 60_000 if market_open else 5 * 60_000
     st_autorefresh(interval=interval_ms, limit=None, key="nse_market_minute_refresh")
 
-st.title("📊 TradeMind India | Trade Signals")
-st.caption("Daily support/resistance + 15-minute trend + completed 5-minute breakout confirmation. BUY NOW / SELL NOW appears only after price crosses the trigger; missed, breached, or stale plans are explicitly blocked.")
+st.title("📊 TradeMind India | Market & Trade Signals")
+st.caption("Free-source index dashboard and Nifty 500 trade scanner. Market data may be delayed; verify all prices before trading.")
 
 with st.sidebar:
     st.header("⚙️ Risk & liquidity settings")
@@ -607,6 +671,8 @@ if refresh:
     load_universe.clear()
     download_prices.clear()
     download_intraday.clear()
+    download_index_history.clear()
+    download_index_intraday.clear()
     st.rerun()
 
 try:
@@ -619,6 +685,9 @@ try:
         prices = download_prices(tickers)
         intraday = download_intraday(tickers) if market_open else {}
         metrics = build_metrics(constituents, prices, intraday)
+        index_history = download_index_history()
+        index_intraday = download_index_intraday() if market_open else {}
+        index_analysis = build_index_analysis(index_history, index_intraday)
 except Exception as error:
     st.error(f"Unable to load market data: {error}")
     st.info("Check connectivity and try Refresh. NSE or Yahoo Finance may temporarily rate-limit requests.")
@@ -627,6 +696,22 @@ except Exception as error:
 if metrics.empty:
     st.warning("No usable price history was returned. Try again later.")
     st.stop()
+
+st.header("🇮🇳 Major indices")
+if index_analysis.empty:
+    st.warning("Index data is currently unavailable from the free Yahoo Finance feed.")
+else:
+    st.dataframe(index_analysis, use_container_width=True, hide_index=True)
+st.caption("Index support/resistance uses previous completed daily OHLC pivot levels (S1/S2/R1/R2). Yahoo Finance is an unofficial free source and may be delayed or incomplete.")
+
+st.header("NIFTY options decision support")
+st.info("No broker login is required. A dependable live public NIFTY option-chain feed is not verified in this app. Until chain data is available, the app will not invent CE/PE strikes, option premiums, IV, Greeks, OI, entry, stop-loss or targets.")
+st.dataframe(pd.DataFrame([
+    {"Analysis": "Spot direction", "Status": "NIFTY 50 trend and pivot levels above"},
+    {"Analysis": "Volatility context", "Status": "INDIA VIX index above"},
+    {"Analysis": "Option chain / OI / IV / Greeks", "Status": "Unavailable from verified free feed"},
+    {"Analysis": "Specific CE/PE contract entry and exit", "Status": "Blocked until reliable option-chain data is available"},
+]), use_container_width=True, hide_index=True)
 
 liquid = metrics[
     (metrics["20D Avg Traded Value ₹"] >= min_avg_value_crore * 10_000_000)
