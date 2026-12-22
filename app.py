@@ -93,7 +93,7 @@ def cluster_levels(values, tolerance):
     return clusters
 
 
-def analyse_breakouts(frame, avg_daily_value):
+def analyse_breakouts(frame, avg_daily_value, min_touches, proximity_pct):
     if frame is None or frame.empty:
         return []
     bars = clean_frame(frame)
@@ -115,7 +115,7 @@ def analyse_breakouts(frame, avg_daily_value):
             piv_lo.append((float(lows.iloc[i]), stamp))
 
     # Strong levels: at least two distinct swing reactions within 0.30%.
-    resistance_levels = [x for x in cluster_levels(piv_hi, 0.003) if x["hits"] >= 2]
+    resistance_levels = [x for x in cluster_levels(piv_hi, 0.003) if x["hits"] >= min_touches]
     support_levels = [x for x in cluster_levels(piv_lo, 0.003) if x["hits"] >= 2]
     if not resistance_levels and not support_levels:
         return []
@@ -132,7 +132,7 @@ def analyse_breakouts(frame, avg_daily_value):
             price = level["level"]
             distance = (price - close) / price if side == "BUY" else (close - price) / price
             crossed = close > price * 1.001 if side == "BUY" else close < price * 0.999
-            near = 0 <= distance <= 0.006
+            near = 0 <= distance <= (proximity_pct / 100)
             if not crossed and not near:
                 continue
             state = "BREAKOUT" if crossed and vol_ratio >= 1.5 else ("VOLUME WAIT" if crossed else "READY")
@@ -202,7 +202,7 @@ try:
         intraday = download_15m(tuple(liquid["Ticker"]))
     buy_rows, sell_rows = [], []
     for row in liquid.itertuples(index=False):
-        signals = analyse_breakouts(intraday.get(row.Ticker), row.AvgValue)
+        signals = analyse_breakouts(intraday.get(row.Ticker), row.AvgValue, min_touches, proximity)
         for signal in signals:
             signal["Stock"] = row.Symbol
             signal["Company"] = row.Company
