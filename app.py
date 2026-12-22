@@ -561,7 +561,32 @@ def scan_engulfing(candidates, intraday_data, pattern):
 
 
 
-def build_trade_signals(candidates, daily_data, intraday_data, direction, proximity_pct=0.15):
+def build_market_bias(index_intraday):
+    """Return a broad-market bias only when Nifty 50 has a clear 15m EMA trend."""
+    minute = index_intraday.get("NIFTY 50")
+    if minute is None or minute.empty:
+        return "NEUTRAL"
+    frame = minute.copy()
+    frame.index = pd.to_datetime(frame.index)
+    if getattr(frame.index, "tz", None) is not None:
+        frame.index = frame.index.tz_convert("Asia/Kolkata").tz_localize(None)
+    now = pd.Timestamp.now(tz="Asia/Kolkata").tz_localize(None)
+    frame = frame.sort_index().loc[lambda x: x.index.date == now.date()].dropna(subset=["Close"])
+    bars = frame["Close"].resample("15min", origin="start_day", offset="9h15min", label="left", closed="left").last()
+    bars = bars.loc[(bars.index + pd.Timedelta(minutes=15)) <= now].dropna()
+    if len(bars) < 13:
+        return "NEUTRAL"
+    fast = bars.ewm(span=5, adjust=False).mean().iloc[-1]
+    slow = bars.ewm(span=13, adjust=False).mean().iloc[-1]
+    close = float(bars.iloc[-1])
+    if fast > slow and close > fast:
+        return "BULLISH"
+    if fast < slow and close < fast:
+        return "BEARISH"
+    return "NEUTRAL"
+
+
+def build_trade_signals(candidates, daily_data, intraday_data, direction, proximity_pct=0.15, market_bias="NEUTRAL"):
     """Build conservative daily-level + 15m trend + completed 5m confirmation trade plans."""
     now = pd.Timestamp.now(tz="Asia/Kolkata")
     today = now.date()
@@ -615,6 +640,30 @@ def build_trade_signals(candidates, daily_data, intraday_data, direction, proxim
         recent = daily.tail(20)
         support = float(recent["Low"].min())
         resistance = float(recent["High"].max())
+        # Wilder-style daily ATR(14) provides a volatility-aware stop buffer.
+        prev_close = daily["Close"].shift(1)
+        true_range = pd.concat([
+            daily["High"] - daily["Low"],
+            (daily["High"] - prev_close).abs(),
+            (daily["Low"] - prev_close).abs(),
+        ], axis=1).max(axis=1)
+        atr14 = float(true_range.tail(14).mean())
+        atr_pct = atr14 / float(daily["Close"].iloc[-1]) * 100 if float(daily["Close"].iloc[-1]) > 0 else 0.0
+        # Session VWAP from Yahoo 1-minute typical price and volume.
+        typical = (minute["High"] + minute["Low"] + minute["Close"]) / 3
+        vol = minute["Volume"].fillna(0) if "Volume" in minute.columns else pd.Series(0.0, index=minute.index)
+        if float(vol.sum()) > 0:
+            vwap = float((typical * vol).sum() / vol.sum())
+        else:
+            vwap = float(typical.mean())
+        vwap_distance_pct = abs(ltp - vwap) / vwap * 100 if vwap > 0 else 0.0
+        # Keep the filter adaptive: a little wider for naturally volatile stocks.
+        max_vwap_gap_pct = max(0.75, min(1.50, 0.75 * atr_pct))
+        if vwap_distance_pct > max_vwap_gap_pct:
+            continue
+        # Broad-market filter blocks only a clearly opposite Nifty trend.
+        if (direction == "BUY" and market_bias == "BEARISH") or (direction == "SELL" and market_bias == "BULLISH"):
+            continue
         buffer_pct = 0.0005
 
         # Require a genuine breakout followed by a successful retest.
@@ -624,6 +673,13 @@ def build_trade_signals(candidates, daily_data, intraday_data, direction, proxim
         prior_range = bars5.iloc[-8:-2]
         breakout_bar, retest_bar = bars5.iloc[-2], bars5.iloc[-1]
         retest_buffer = max(float(last15["Close"]) * 0.001, float(last15["Close"]) * 0.0005)
+        # Confirm breakout participation when Yahoo provides usable 5m volume.
+        prior_volumes = prior_range["Volume"].fillna(0) if "Volume" in prior_range.columns else pd.Series(dtype=float)
+        breakout_volume = float(breakout_bar.get("Volume", 0) or 0)
+        median_prior_volume = float(prior_volumes.median()) if not prior_volumes.empty else 0.0
+        volume_confirmed = not (median_prior_volume > 0 and breakout_volume > 0) or breakout_volume >= 1.15 * median_prior_volume
+        if not volume_confirmed:
+            continue
         if direction == "BUY":
             trend_ok = float(ema_fast.iloc[-1]) > float(ema_slow.iloc[-1]) and float(last15["Close"]) > float(ema_fast.iloc[-1])
             level = float(prior_range["High"].max())
@@ -633,7 +689,8 @@ def build_trade_signals(candidates, daily_data, intraday_data, direction, proxim
                 continue
             last5 = retest_bar
             entry = float(last5["High"]) * (1 + buffer_pct)
-            stop = float(last5["Low"]) * (1 - buffer_pct)
+            structure_stop = float(last5["Low"]) * (1 - buffer_pct)
+            stop = structure_stop - 0.10 * atr14
             risk_per_share = entry - stop
             target_2r = entry + 2 * risk_per_share
             # Require room for a 2R target before the recent 20-session resistance.
@@ -663,7 +720,8 @@ def build_trade_signals(candidates, daily_data, intraday_data, direction, proxim
                 continue
             last5 = retest_bar
             entry = float(last5["Low"]) * (1 - buffer_pct)
-            stop = float(last5["High"]) * (1 + buffer_pct)
+            structure_stop = float(last5["High"]) * (1 + buffer_pct)
+            stop = structure_stop + 0.10 * atr14
             risk_per_share = stop - entry
             target_2r = entry - 2 * risk_per_share
             if support < entry and support > target_2r:
@@ -699,7 +757,10 @@ def build_trade_signals(candidates, daily_data, intraday_data, direction, proxim
             "Planned Risk ₹": round(quantity * risk_per_share, 2),
             "Potential Reward ₹": round(quantity * abs(target - entry), 2),
             "RR": f"1:{rr:.2f}", "Daily Support": round(support, 2),
-            "Daily Resistance": round(resistance, 2),
+            "Daily Resistance": round(resistance, 2), "VWAP": round(vwap, 2),
+            "VWAP Distance %": round(vwap_distance_pct, 2), "ATR(14) %": round(atr_pct, 2),
+            "Breakout Volume / Median": round(breakout_volume / median_prior_volume, 2) if median_prior_volume > 0 else None,
+            "Nifty Trend": market_bias,
             "15m Trend": "Bullish" if direction == "BUY" else "Bearish",
             "5m Confirmation Time (IST)": (bars5.index[-1] + pd.Timedelta(minutes=5)).strftime("%d-%b %H:%M:%S"),
             "Signal Checked At (IST)": now.strftime("%d-%b-%Y %H:%M:%S"),
@@ -862,8 +923,9 @@ loser_candidates = liquid[
 ]
 
 if market_open:
-    buy_signals = build_trade_signals(gainer_candidates, prices, intraday, "BUY", proximity_pct)
-    sell_signals = build_trade_signals(loser_candidates, prices, intraday, "SELL", proximity_pct)
+    nifty_market_bias = build_market_bias(index_intraday)
+    buy_signals = build_trade_signals(gainer_candidates, prices, intraday, "BUY", proximity_pct, nifty_market_bias)
+    sell_signals = build_trade_signals(loser_candidates, prices, intraday, "SELL", proximity_pct, nifty_market_bias)
 else:
     buy_signals = pd.DataFrame()
     sell_signals = pd.DataFrame()
@@ -896,7 +958,7 @@ if sell_signals.empty:
 else:
     st.dataframe(sell_signals.drop(columns=["Yahoo Ticker"]), use_container_width=True, hide_index=True)
 
-st.caption("Times are shown in IST. Signals are blocked when Yahoo's latest 1-minute bar is over 3 minutes old. Plans are marked MISSED if price runs beyond the entry alert band, and INVALID if the stop is breached. 5m Confirmation Time is the close time of the confirming candle.")
+st.caption("Times are shown in IST. Signals are blocked when Yahoo's latest 1-minute bar is over 3 minutes old. Plans are marked MISSED if price runs beyond the entry alert band, and INVALID if the stop is breached. Stock signals also check breakout volume, Nifty 50 trend, session VWAP and daily ATR. Stops include a small ATR buffer beyond the retest structure.")
 st.caption("Entry is a planned trigger, not an order. Quantity is floored so calculated entry-to-stop risk does not exceed ₹2,000 before brokerage, taxes, slippage or gaps. Targets are rejected unless at least 1:2 RR is available.")
 # Session trade logbook: records triggered entries and observes target/stop touches.
 # Streamlit Community Cloud local/session state is not durable across restarts.
