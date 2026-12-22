@@ -93,52 +93,35 @@ def live_quote(frame):
 
 
 def find_daily_matches(frame, tolerance_pct, min_age_days, max_touches):
-    if frame is None or frame.empty:
-        return [], []
+    """Find confirmed 7-candle pivots with 3 completed daily candles on each side."""
+    if frame is None or frame.empty: return [], []
     data = clean_daily(frame)
-    if len(data) < 12:
-        return [], []
     today = pd.Timestamp.now(tz="Asia/Kolkata").date()
-    if data.index[-1].date() >= today:
-        data = data.iloc[:-1]
-    if len(data) < 10:
-        return [], []
-    yesterday = data.iloc[-1]
-    ydate = pd.Timestamp(data.index[-1])
+    if not data.empty and data.index[-1].date() >= today: data = data.iloc[:-1]
+    if len(data) < 10: return [], []
     tolerance = tolerance_pct / 100.0
+    last_date, last_close = pd.Timestamp(data.index[-1]), float(data["Close"].iloc[-1])
     found = {"BUY": [], "SELL": []}
-
-    for side, yprice, column in (
-        ("BUY", float(yesterday["Low"]), "Low"),
-        ("SELL", float(yesterday["High"]), "High"),
-    ):
-        candidates = []
-        for i in range(len(data) - 1):
-            old_date = pd.Timestamp(data.index[i])
-            age = (ydate.date() - old_date.date()).days
-            if age < min_age_days:
-                continue
-            level = float(data.iloc[i][column])
-            if level <= 0 or abs(yprice - level) / level > tolerance:
-                continue
-            later = data.iloc[i + 1:]
-            touches = int(((later[column].astype(float) - level).abs() / level <= tolerance).sum())
+    for i in range(3, len(data) - 3):
+        swing_date = pd.Timestamp(data.index[i])
+        age = (last_date.date() - swing_date.date()).days
+        if age < min_age_days: continue
+        left, right, candle = data.iloc[i-3:i], data.iloc[i+1:i+4], data.iloc[i]
+        lo, hi = float(candle["Low"]), float(candle["High"])
+        low_pivot = lo < float(left["Low"].min()) and lo < float(right["Low"].min())
+        high_pivot = hi > float(left["High"].max()) and hi > float(right["High"].max())
+        for side, pivot, level, col in (("BUY", low_pivot, lo, "Low"), ("SELL", high_pivot, hi, "High")):
+            if not pivot or level <= 0: continue
+            touches, in_touch = 0, False
+            for _, bar in data.iloc[i+4:].iterrows():
+                touched = float(bar["Low"]) <= level*(1+tolerance) and float(bar["High"]) >= level*(1-tolerance)
+                if touched and not in_touch: touches += 1
+                in_touch = touched
             if touches <= max_touches:
-                candidates.append({
-                    "Level date": old_date.strftime("%d-%b-%Y"),
-                    "Level age (days)": age,
-                    "Old daily " + column.lower(): round(level, 2),
-                    "Yesterday " + column.lower(): round(yprice, 2),
-                    "Touches since level": touches,
-                    "Match distance %": round(abs(yprice - level) / level * 100, 3),
-                    "Level": level,
-                    "Yesterday extreme": yprice,
-                })
-        candidates.sort(key=lambda x: (x["Touches since level"], x["Match distance %"], -x["Level age (days)"]))
-        if candidates:
-            found[side].append(candidates[0])
+                found[side].append({"Swing date": swing_date.strftime("%d-%b-%Y"), "Swing age (days)": age, "Swing " + col.lower(): round(level, 2), "Touches since confirmation": touches, "Distance from close %": round(abs(last_close-level)/level*100, 2), "Level": level})
+    for side in found:
+        found[side].sort(key=lambda x: (x["Touches since confirmation"], x["Distance from close %"], -x["Swing age (days)"]))
     return found["BUY"], found["SELL"]
-
 
 def make_live_signal(trade_side, setup, level, ltp, day_high, day_low, stock, company, level_date):
     # Reversal trades react away from support/resistance; breakouts cross the opposite boundary.
@@ -166,7 +149,7 @@ def make_live_signal(trade_side, setup, level, ltp, day_high, day_low, stock, co
         target = entry - 2 * (sl - entry)
     return {
         "Stock": stock, "Company": company, "Setup": setup,
-        "Level": round(level, 2), "Level date": level_date,
+        "Level": round(level, 2), "Swing date": level_date,
         "LTP": round(ltp, 2), "Entry reference": round(entry, 2),
         "Stop-loss": round(sl, 2), "Target / exit (1:2)": round(target, 2),
         "Status": "LIVE " + setup,
@@ -179,18 +162,18 @@ if now_ist.weekday() < 5:
     from streamlit_autorefresh import st_autorefresh
     st_autorefresh(interval=60_000 if market_open else 300_000, limit=None, key="daily_level_live_refresh")
 
-st.title("📊 TradeMind India | Daily Support & Resistance")
-st.caption("Two daily-level data lists + two live signal lists · Nifty 500 · Daily candle high/low matches")
+st.title("📊 TradeMind India | Daily Swing Support & Resistance")
+st.caption("Two daily-level data lists + two live signal lists · Nifty 500 · confirmed 7-candle daily swing highs/lows")
 
 with st.sidebar:
     st.header("Scanner settings")
     top_n = st.slider("Highest-liquidity stocks to scan", 25, 200, 100, 25)
     min_value = st.number_input("Minimum 20-day average traded value (₹ crore)", 0.0, 10000.0, 10.0, 1.0)
     tolerance = st.select_slider("Daily high/low matching tolerance", options=[0.1, 0.2, 0.3, 0.5], value=0.2, format_func=lambda x: f"{x:.1f}%")
-    min_age = st.selectbox("Minimum age of old candle level", [7, 10, 14, 21], index=0, format_func=lambda x: f"{x} calendar days")
-    max_touches = st.selectbox("Maximum touches since old level formed", [0, 1, 2], index=2)
+    min_age = st.selectbox("Minimum age of confirmed swing", [7, 10, 14, 21], index=0, format_func=lambda x: f"{x} calendar days")
+    max_touches = st.selectbox("Maximum retest episodes after swing confirmation", [0, 1, 2], index=2)
     refresh = st.button("Refresh all data", use_container_width=True)
-    st.caption("A touch is counted when a later daily candle's matching-side high/low is within the tolerance of the old level.")
+    st.caption("A swing is a strict pivot versus 3 completed daily candles on each side. Consecutive retest days count as one touch.")
 
 if refresh:
     load_universe.clear()
@@ -241,21 +224,21 @@ try:
         # BUY reversal at support; BUY breakout through resistance.
         if support_match:
             signal = make_live_signal("BUY", "REVERSAL", support_match["Level"], quote, day_high, day_low,
-                                      row.Stock, row.Company, support_match["Level date"])
+                                      row.Stock, row.Company, support_match["Swing date"])
             if signal:
                 live_buy.append(signal)
             signal = make_live_signal("SELL", "BREAKOUT", support_match["Level"], quote, day_high, day_low,
-                                      row.Stock, row.Company, support_match["Level date"])
+                                      row.Stock, row.Company, support_match["Swing date"])
             if signal:
                 live_sell.append(signal)
         # SELL reversal at resistance; SELL breakout through support.
         if resistance_match:
             signal = make_live_signal("SELL", "REVERSAL", resistance_match["Level"], quote, day_high, day_low,
-                                      row.Stock, row.Company, resistance_match["Level date"])
+                                      row.Stock, row.Company, resistance_match["Swing date"])
             if signal:
                 live_sell.append(signal)
             signal = make_live_signal("BUY", "BREAKOUT", resistance_match["Level"], quote, day_high, day_low,
-                                      row.Stock, row.Company, resistance_match["Level date"])
+                                      row.Stock, row.Company, resistance_match["Swing date"])
             if signal:
                 live_buy.append(signal)
 except Exception as error:
@@ -266,7 +249,7 @@ except Exception as error:
 def sort_table(rows):
     frame = pd.DataFrame(rows)
     if not frame.empty:
-        frame = frame.sort_values(["Touches since level", "Match distance %", "Stock"]) if "Touches since level" in frame else frame.sort_values(["Setup", "Stock"])
+        frame = frame.sort_values(["Touches since confirmation", "Distance from close %", "Stock"]) if "Touches since confirmation" in frame else frame.sort_values(["Setup", "Stock"])
     return frame
 
 data_buy_df, data_sell_df = sort_table(data_buy), sort_table(data_sell)
@@ -288,12 +271,12 @@ m4.metric("Live signals", len(live_buy_df) + len(live_sell_df))
 st.header("SET 1 — DAILY LEVEL DATA")
 left, right = st.columns(2)
 with left:
-    st.subheader("🟢 BUY DATA — Older daily lows")
-    st.caption("Yesterday's daily low matched to an older daily candle low.")
+    st.subheader("🟢 BUY DATA — Confirmed daily swing lows")
+    st.caption("Support candidates formed by confirmed 7-candle daily swing lows.")
     st.dataframe(data_buy_df.drop(columns=["Level"], errors="ignore"), use_container_width=True, hide_index=True)
 with right:
-    st.subheader("🔴 SELL DATA — Older daily highs")
-    st.caption("Yesterday's daily high matched to an older daily candle high.")
+    st.subheader("🔴 SELL DATA — Confirmed daily swing highs")
+    st.caption("Resistance candidates formed by confirmed 7-candle daily swing highs.")
     st.dataframe(data_sell_df.drop(columns=["Level"], errors="ignore"), use_container_width=True, hide_index=True)
 
 st.divider()
@@ -317,12 +300,13 @@ with right:
 
 st.divider()
 st.markdown(f"""
-**Daily level matching rules**
+**Daily swing rules**
 - Nifty 500, ranked by 20-day average traded value; default top 100 and minimum ₹10 crore.
-- BUY data: yesterday's **daily low** matches an older daily **low**.
-- SELL data: yesterday's **daily high** matches an older daily **high**.
-- Old level age: at least **{min_age} calendar days**. Matching tolerance: **{tolerance:.1f}%**.
-- Maximum later daily touches: **{max_touches}**.
+- BUY data: confirmed **7-candle daily swing lows** (3 completed candles on each side).
+- SELL data: confirmed **7-candle daily swing highs** (3 completed candles on each side).
+- A swing is included only after its 3 right-side candles close; today's unfinished daily candle is ignored.
+- Minimum swing age: **{min_age} calendar days**. Retest tolerance: **{tolerance:.1f}%**.
+- Maximum distinct retest episodes after confirmation: **{max_touches}**.
  
 **Live signal rules and trade references**
 - BUY reversal: intraday session low tests the old support area and LTP reclaims above it.
