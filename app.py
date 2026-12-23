@@ -239,8 +239,10 @@ try:
         if quote is None:
             continue
         candle = last_completed_3m_candle(live_data.get(row.Ticker))
-        support_match = meta.get((row.Ticker, "BUY"))
-        resistance_match = meta.get((row.Ticker, "SELL"))
+        support_candidates = meta.get((row.Ticker, "BUY"), [])
+        resistance_candidates = meta.get((row.Ticker, "SELL"), [])
+        support_match = min(support_candidates, key=lambda x: abs(quote-x["Level"])/x["Level"]) if support_candidates else None
+        resistance_match = min(resistance_candidates, key=lambda x: abs(quote-x["Level"])/x["Level"]) if resistance_candidates else None
         # Level watchlists show only historical confirmed swings currently within the LTP proximity band.
         if support_match and abs(quote - support_match["Level"]) / support_match["Level"] <= tolerance / 100:
             data_buy.append({"Stock": row.Stock, "Company": row.Company, **{k: v for k, v in support_match.items() if k != "Level"}, "LTP": round(quote, 2), "Distance from LTP %": round(abs(quote-support_match["Level"])/support_match["Level"]*100, 2), "20D avg value ₹Cr": round(row[3], 1)})
