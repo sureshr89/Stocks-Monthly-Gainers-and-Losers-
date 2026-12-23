@@ -140,7 +140,7 @@ def render_index_table(index_data: dict[str, pd.DataFrame], target: date) -> Non
 
 
 def build_stock_table(universe: pd.DataFrame, history: dict[str, pd.DataFrame],
-                      target: date, min_value_cr: float) -> pd.DataFrame:
+                      target: date) -> pd.DataFrame:
     rows = []
     for stock, company, ticker in universe.itertuples(index=False, name=None):
         frame = history.get(ticker)
@@ -176,8 +176,6 @@ def build_stock_table(universe: pd.DataFrame, history: dict[str, pd.DataFrame],
             continue
         trailing = frame.loc[frame.index.date <= target].tail(20)
         avg_value = float((trailing["Close"].astype(float) * trailing["Volume"].astype(float)).mean())
-        if pd.isna(avg_value) or avg_value < min_value_cr * 1e7:
-            continue
         rows.append({
             "Session": target.isoformat(), "Stock": stock, "Company": company,
             "Previous close ₹": round(previous_close, 2), "Open ₹": round(opn, 2),
@@ -197,8 +195,7 @@ st.caption("Yahoo Finance daily OHLCV · one consistent completed trading sessio
 
 with st.sidebar:
     st.header("Scanner settings")
-    min_value = st.number_input("Minimum 20-session average traded value (₹ crore)", 0.0, 10000.0, 10.0, 1.0)
-    row_limit = st.selectbox("Rows per table", [10, 20, 30, 50, 100, 500], index=3)
+    st.caption("All stocks with a valid Yahoo Finance candle for the selected session are included. No liquidity threshold or row limit is applied.")
     if st.button("Clear all cached data and refresh", use_container_width=True):
         latest_session.clear()
         load_universe.clear()
@@ -217,17 +214,20 @@ try:
         universe = load_universe()
         history = download_history(tuple(universe["Ticker"]))
         index_history = download_indexes()
-        market = build_stock_table(universe, history, session_date, min_value)
+        market = build_stock_table(universe, history, session_date)
 
     st.subheader("🇮🇳 Index direction")
     render_index_table(index_history, session_date)
 
     if market.empty:
-        st.warning(f"Yahoo Finance returned no Nifty 500 stocks with a valid {session_text} candle that passed the liquidity filter. Lower the filter or retry after Yahoo publishes the daily data.")
+        st.warning(f"Yahoo Finance returned no Nifty 500 stocks with a valid {session_text} candle. Try refreshing after Yahoo publishes the daily data.")
         st.stop()
 
+    # Include every stock in the master table; category tables are transparent
+    # splits of that complete set, with no liquidity or row-count filter.
     gainers = market[market["1M change %"] > 0]
     losers = market[market["1M change %"] < 0]
+    unchanged = market[market["1M change %"] == 0]
     tables = [
         ("🟢 Monthly gainers — Close above session Open", gainers[gainers["Close ₹"] > gainers["Open ₹"]], False),
         ("🟢 Monthly gainers — Close below session Open", gainers[gainers["Close ₹"] < gainers["Open ₹"]], False),
@@ -238,13 +238,17 @@ try:
     c1.metric("Stocks with verified session data", len(market))
     c2.metric("Monthly gainers", len(gainers))
     c3.metric("Monthly losers", len(losers))
+    st.metric("Unchanged monthly return", len(unchanged))
+
+    st.subheader("Complete Nifty 500 table — all stocks with verified session data")
+    st.dataframe(market.sort_values("1M change %", ascending=False), use_container_width=True, hide_index=True)
 
     for title, subset, ascending in tables:
         st.subheader(title)
-        ordered = subset.sort_values(["1M change %", "20D avg traded value ₹Cr"], ascending=[ascending, False]).head(row_limit)
+        ordered = subset.sort_values(["1M change %", "20D avg traded value ₹Cr"], ascending=[ascending, False])
         st.dataframe(ordered, use_container_width=True, hide_index=True)
 
-    st.caption(f"Date integrity: every displayed stock row uses {session_text} Open, High, Low, Close and Volume from the same Yahoo daily candle. Previous close is the prior available session. Monthly return uses the last available close on or before one calendar month before the selected session.")
+    st.caption(f"Date integrity: every displayed stock row uses {session_text} Open, High, Low, Close and Volume from the same Yahoo daily candle. Previous close is the prior available session. Monthly return uses the last available close on or before one calendar month before the selected session. No liquidity threshold or row limit is applied.")
     st.warning("Yahoo Finance data can be delayed, incomplete or rate-limited. Verify prices with your broker before trading.")
 except Exception as exc:
     st.error(f"Unable to refresh the scanner: {type(exc).__name__}: {exc}")
