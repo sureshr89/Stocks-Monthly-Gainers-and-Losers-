@@ -35,7 +35,7 @@ def load_index_snapshot():
     target_date = datetime.strptime(TARGET_DATA_DATE, "%Y-%m-%d").date()
     for name, ticker in INDEXES:
         try:
-            daily = yf.download(ticker, period="3mo", interval="1d", auto_adjust=False, progress=False, threads=False)
+            daily = yf.download(ticker, start=TARGET_DATA_DATE, end=(pd.Timestamp(TARGET_DATA_DATE) + pd.Timedelta(days=1)).strftime("%Y-%m-%d"), interval="1d", auto_adjust=False, progress=False, threads=False)
             if daily is None or daily.empty:
                 rows.append({"Index": name, "Status": "DATA UNAVAILABLE"})
                 continue
@@ -111,25 +111,62 @@ def download_daily(tickers):
         batch = list(tickers[start:start + 50])
         data = yf.download(batch, period="3mo", interval="1d", group_by="ticker",
                            auto_adjust=False, progress=False, threads=True, timeout=25)
-        if data is None or data.empty:
-            continue
-        if isinstance(data.columns, pd.MultiIndex):
-            # yfinance may return (Ticker, Price) or (Price, Ticker).
-            for ticker in batch:
-                extracted = None
-                for level in range(data.columns.nlevels):
-                    if ticker in data.columns.get_level_values(level):
-                        try:
-                            extracted = data.xs(ticker, axis=1, level=level, drop_level=True)
-                            break
-                        except (KeyError, ValueError):
-                            pass
-                if extracted is not None and not extracted.empty:
-                    if isinstance(extracted.columns, pd.MultiIndex):
-                        extracted.columns = extracted.columns.get_level_values(-1)
-                    result[ticker] = extracted.dropna(how="all")
-        elif len(batch) == 1:
-            result[batch[0]] = data.dropna(how="all")
+        if data is not None and not data.empty:
+            if isinstance(data.columns, pd.MultiIndex):
+                # yfinance may return (Ticker, Price) or (Price, Ticker).
+                for ticker in batch:
+                    extracted = None
+                    for level in range(data.columns.nlevels):
+                        if ticker in data.columns.get_level_values(level):
+                            try:
+                                extracted = data.xs(ticker, axis=1, level=level, drop_level=True)
+                                break
+                            except (KeyError, ValueError):
+                                pass
+                    if extracted is not None and not extracted.empty:
+                        if isinstance(extracted.columns, pd.MultiIndex):
+                            extracted.columns = extracted.columns.get_level_values(-1)
+                        result[ticker] = extracted.dropna(how="all")
+            elif len(batch) == 1:
+                result[batch[0]] = data.dropna(how="all")
+
+        # Yahoo's broad period response can lag the latest completed session.
+        # Request the target session explicitly for tickers missing that candle.
+        target_day = pd.Timestamp(TARGET_DATA_DATE).date()
+        missing = []
+        for ticker in batch:
+            existing = result.get(ticker)
+            has_target = (
+                existing is not None and not existing.empty
+                and any(pd.Timestamp(i).date() == target_day for i in existing.index)
+            )
+            if not has_target:
+                missing.append(ticker)
+        if missing:
+            exact = yf.download(
+                missing, start=TARGET_DATA_DATE, end=(pd.Timestamp(TARGET_DATA_DATE) + pd.Timedelta(days=1)).strftime("%Y-%m-%d"),
+                interval="1d", group_by="ticker", auto_adjust=False,
+                progress=False, threads=True, timeout=25
+            )
+            if exact is not None and not exact.empty:
+                for ticker in missing:
+                    candle = None
+                    if isinstance(exact.columns, pd.MultiIndex):
+                        for level in range(exact.columns.nlevels):
+                            if ticker in exact.columns.get_level_values(level):
+                                try:
+                                    candle = exact.xs(ticker, axis=1, level=level, drop_level=True)
+                                    break
+                                except (KeyError, ValueError):
+                                    pass
+                    elif len(missing) == 1:
+                        candle = exact
+                    if candle is not None and not candle.empty:
+                        candle = candle.dropna(how="all")
+                        if not candle.empty:
+                            prior = result.get(ticker)
+                            result[ticker] = pd.concat([prior, candle]) if prior is not None else candle
+                            result[ticker] = result[ticker][~result[ticker].index.duplicated(keep="last")].sort_index()
         time.sleep(0.1)
     return result
 
