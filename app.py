@@ -9,7 +9,7 @@ import requests
 import streamlit as st
 import yfinance as yf
 
-st.set_page_config(page_title="TradeMind India | Nifty 500 Gainers & Losers", page_icon="📈", layout="wide")
+st.set_page_config(page_title="TradeMind India | Nifty 500 Monthly Gainers & Losers", page_icon="📈", layout="wide")
 NIFTY500_URL = os.getenv("NIFTY500_CSV_URL", "https://www.niftyindices.com/IndexConstituent/ind_nifty500list.csv")
 
 
@@ -37,7 +37,8 @@ def download_daily(tickers):
     result = {}
     for start in range(0, len(tickers), 50):
         batch = list(tickers[start:start + 50])
-        data = yf.download(batch, period="1mo", interval="1d", group_by="ticker",
+        # Three months of history ensures we have a trading-day close from at least one calendar month ago.
+        data = yf.download(batch, period="3mo", interval="1d", group_by="ticker",
                            auto_adjust=False, progress=False, threads=True, timeout=25)
         if data is None or data.empty:
             continue
@@ -51,15 +52,15 @@ def download_daily(tickers):
     return result
 
 
-st.title("📈 TradeMind India | Nifty 500 Gainers & Losers")
-st.caption("Top daily gainers and losers, ranked by traded-value liquidity. No swing levels or trading signals.")
+st.title("📈 TradeMind India | Nifty 500 Monthly Gainers & Losers")
+st.caption("Monthly performance is calculated from the latest close versus the last available trading-day close on or before one calendar month earlier. Lists are ranked by monthly percentage change.")
 
 with st.sidebar:
     st.header("Scanner settings")
     min_value = st.number_input("Minimum 20-day average traded value (₹ crore)", min_value=0.0, max_value=10000.0, value=10.0, step=1.0)
     show_n = st.selectbox("Stocks to show in each list", [10, 20, 30, 50, 100, 500], index=3)
     refresh = st.button("Refresh data", use_container_width=True)
-    st.caption("Liquidity ranking uses average daily traded value (Close × Volume) over the latest 20 available sessions.")
+    st.caption("Liquidity filter uses average daily traded value (Close × Volume) over the latest 20 available sessions.")
 
 if refresh:
     load_universe.clear()
@@ -67,7 +68,7 @@ if refresh:
     st.rerun()
 
 try:
-    with st.spinner("Loading Nifty 500 stocks and calculating daily performance and liquidity…"):
+    with st.spinner("Loading Nifty 500 stocks and calculating monthly performance and liquidity…"):
         universe = load_universe()
         daily = download_daily(tuple(universe["Ticker"]))
         records = []
@@ -75,26 +76,37 @@ try:
             frame = daily.get(ticker)
             if frame is None or frame.empty:
                 continue
-            frame = frame.copy().dropna(subset=["Close", "Volume"])
+            frame = frame.copy().dropna(subset=["Close", "Volume"]).sort_index()
             if len(frame) < 2:
                 continue
-            # Use the latest available daily bar and its previous session close.
+
             latest = frame.iloc[-1]
-            previous = frame.iloc[-2]
-            close = float(latest["Close"])
-            prev_close = float(previous["Close"])
-            volume = float(latest["Volume"])
-            if close <= 0 or prev_close <= 0:
+            latest_date = pd.Timestamp(frame.index[-1])
+            reference_cutoff = latest_date - pd.DateOffset(months=1)
+            reference_rows = frame.loc[frame.index <= reference_cutoff]
+            if reference_rows.empty:
                 continue
-            avg_value = float((frame.tail(20)["Close"].astype(float) * frame.tail(20)["Volume"].astype(float)).mean())
+
+            reference = reference_rows.iloc[-1]
+            close = float(latest["Close"])
+            reference_close = float(reference["Close"])
+            volume = float(latest["Volume"])
+            if close <= 0 or reference_close <= 0:
+                continue
+
+            recent = frame.tail(20)
+            avg_value = float((recent["Close"].astype(float) * recent["Volume"].astype(float)).mean())
             if avg_value < min_value * 1e7:
                 continue
-            change_pct = (close / prev_close - 1) * 100
+
+            monthly_change_pct = (close / reference_close - 1) * 100
             records.append({
                 "Stock": stock,
                 "Company": company,
-                "LTP / Latest close": round(close, 2),
-                "Change %": round(change_pct, 2),
+                "Latest close ₹": round(close, 2),
+                "1M reference date": pd.Timestamp(reference.name).date().isoformat(),
+                "1M reference close ₹": round(reference_close, 2),
+                "1M change %": round(monthly_change_pct, 2),
                 "Traded value today ₹Cr": round(close * volume / 1e7, 2),
                 "20D avg traded value ₹Cr": round(avg_value / 1e7, 2),
             })
@@ -104,32 +116,35 @@ try:
         st.warning("No Nifty 500 stocks passed the data and liquidity filters. Try lowering the minimum traded value or refresh later.")
         st.stop()
 
-    gainers = market[market["Change %"] > 0].sort_values(
-        ["20D avg traded value ₹Cr", "Change %"], ascending=[False, False]
+    gainers = market[market["1M change %"] > 0].sort_values(
+        ["1M change %", "20D avg traded value ₹Cr"], ascending=[False, False]
     ).head(show_n).reset_index(drop=True)
-    losers = market[market["Change %"] < 0].sort_values(
-        ["20D avg traded value ₹Cr", "Change %"], ascending=[False, True]
+    losers = market[market["1M change %"] < 0].sort_values(
+        ["1M change %", "20D avg traded value ₹Cr"], ascending=[True, False]
     ).head(show_n).reset_index(drop=True)
 
     a, b, c = st.columns(3)
     a.metric("Nifty 500 stocks with data", len(market))
-    b.metric("Gainers", int((market["Change %"] > 0).sum()))
-    c.metric("Losers", int((market["Change %"] < 0).sum()))
+    b.metric("Monthly gainers", int((market["1M change %"] > 0).sum()))
+    c.metric("Monthly losers", int((market["1M change %"] < 0).sum()))
 
     left, right = st.columns(2)
     with left:
-        st.subheader("🟢 TOP GAINERS")
-        st.caption("Filtered by liquidity, highest 20-day average traded value first.")
+        st.subheader("🟢 TOP MONTHLY GAINERS")
+        st.caption("Highest 1-month percentage gains first; liquidity breaks ties.")
         st.dataframe(gainers, use_container_width=True, hide_index=True)
     with right:
-        st.subheader("🔴 TOP LOSERS")
-        st.caption("Filtered by liquidity, highest 20-day average traded value first.")
+        st.subheader("🔴 TOP MONTHLY LOSERS")
+        st.caption("Largest 1-month percentage losses first; liquidity breaks ties.")
         st.dataframe(losers, use_container_width=True, hide_index=True)
 
-    st.caption(f"Last data date: {pd.Timestamp(daily[next(iter(daily))].index[-1]).date() if daily else 'Unavailable'} · Lists refresh from Yahoo Finance data every 5 minutes.")
+    latest_dates = [pd.Timestamp(frame.index[-1]).date().isoformat() for frame in daily.values() if frame is not None and not frame.empty]
+    last_data_date = max(latest_dates) if latest_dates else "Unavailable"
+    st.caption(f"Last data date: {last_data_date} · Yahoo Finance data refreshes every 5 minutes.")
+
 except Exception as error:
     st.error(f"Unable to load the Nifty 500 lists: {error}")
     st.info("The constituent list or Yahoo Finance data may be temporarily unavailable. Use Refresh data and try again.")
 
 st.warning("Data note: Yahoo Finance is an unofficial market-data source. Prices and volumes may be delayed, incomplete, or unavailable. Verify market data with your broker before making decisions.")
-st.caption("This page displays daily market performance and liquidity only. It does not generate BUY/SELL signals or place orders.")
+st.caption("This page displays monthly market performance and liquidity only. It does not generate BUY/SELL signals or place orders.")
