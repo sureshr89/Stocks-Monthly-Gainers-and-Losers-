@@ -146,7 +146,7 @@ def render_live_market_dashboard():
     with st.spinner("Checking index prices…"):
         index_rows = load_index_snapshot()
     
-    valid_directions = [row["Direction"] for row in index_rows if row.get("Status") == "YAHOO QUOTE" and row.get("Direction") in ("BULLISH", "BEARISH", "NEUTRAL")]
+    valid_directions = [row["Direction"] for row in index_rows if row.get("Status") == "LIVE FEED" and row.get("Direction") in ("BULLISH", "BEARISH", "NEUTRAL")]
     bull_count = valid_directions.count("BULLISH")
     bear_count = valid_directions.count("BEARISH")
     neutral_count = valid_directions.count("NEUTRAL")
@@ -163,7 +163,7 @@ def render_live_market_dashboard():
     
     table_rows = []
     for row in index_rows:
-        if row.get("Status") == "YAHOO QUOTE":
+        if row.get("Status") == "LIVE FEED":
             table_rows.append(
                 f"<tr><td>{escape(row['Index'])}</td><td>{row['LTP']:,.2f}</td>"
                 f"<td>{row['Day change %']:+.2f}%</td><td>{row['Vs Open %']:+.2f}%</td>"
@@ -226,7 +226,9 @@ try:
                 continue
 
             latest = frame.iloc[-1]
+            previous_session = frame.iloc[-2]
             latest_date = pd.Timestamp(frame.index[-1])
+            previous_close = float(previous_session["Close"])
             reference_cutoff = latest_date - pd.DateOffset(months=1)
             reference_rows = frame.loc[frame.index <= reference_cutoff]
             if reference_rows.empty:
@@ -235,6 +237,8 @@ try:
             reference = reference_rows.iloc[-1]
             latest_price = float(latest["Close"])
             today_open = float(latest["Open"])
+            today_high = float(latest["High"])
+            today_low = float(latest["Low"])
             reference_close = float(reference["Close"])
             volume = float(latest["Volume"])
             if latest_price <= 0 or today_open <= 0 or reference_close <= 0:
@@ -248,10 +252,15 @@ try:
             monthly_change_pct = (latest_price / reference_close - 1) * 100
             open_change_pct = (latest_price / today_open - 1) * 100
             records.append({
+                "Data date": latest_date.date().isoformat(),
                 "Stock": stock,
                 "Company": company,
+                "Previous close ₹": round(previous_close, 2),
                 "Latest price ₹": round(latest_price, 2),
                 "Today's Open ₹": round(today_open, 2),
+                "Today's High ₹": round(today_high, 2),
+                "Today's Low ₹": round(today_low, 2),
+                "Price basis": "Latest completed Yahoo Finance daily candle",
                 "Vs Open %": round(open_change_pct, 2),
                 "1M reference date": pd.Timestamp(reference.name).date().isoformat(),
                 "1M reference close ₹": round(reference_close, 2),
@@ -312,7 +321,7 @@ try:
     latest_dates = [pd.Timestamp(frame.index[-1]).date().isoformat() for frame in daily.values() if frame is not None and not frame.empty]
     last_data_date = max(latest_dates) if latest_dates else "Unavailable"
     st.caption(f"Last data date: {last_data_date} · Yahoo Finance daily data refreshes every 5 minutes.")
-    st.info("Note: The latest price shown here is the latest available daily close, not a live intraday LTP. Today's Open is from the same daily candle. On a trading day, this data may not reflect real-time price movement.")
+    st.info("Price integrity: Data date, Open, High, Low and Latest price are taken from the same Yahoo Finance daily candle. Previous close is the immediately preceding available trading session. Latest price is the latest completed daily close, not a live intraday quote; no sessions or dates are mixed.")
 
 except Exception as error:
     st.error(f"Unable to load the Nifty 500 lists: {error}")
