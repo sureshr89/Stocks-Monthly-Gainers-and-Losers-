@@ -79,7 +79,7 @@ def load_index_snapshot():
             rows.append({
                 "Index": name, "LTP": price, "Day change %": day_change,
                 "Vs Open %": vs_open, "Direction": direction,
-                "Status": "LIVE FEED", "Timestamp": session_date.isoformat(),
+                "Status": "TARGET DATE VERIFIED", "Timestamp": session_date.isoformat(),
             })
         except Exception as error:
             rows.append({"Index": name, "Status": f"DATA ERROR: {type(error).__name__}"})
@@ -144,7 +144,7 @@ def render_live_market_dashboard():
     with st.spinner("Checking index prices…"):
         index_rows = load_index_snapshot()
     
-    valid_directions = [row["Direction"] for row in index_rows if row.get("Status") == "LIVE FEED" and row.get("Direction") in ("BULLISH", "BEARISH", "NEUTRAL")]
+    valid_directions = [row["Direction"] for row in index_rows if row.get("Status") == "TARGET DATE VERIFIED" and row.get("Direction") in ("BULLISH", "BEARISH", "NEUTRAL")]
     bull_count = valid_directions.count("BULLISH")
     bear_count = valid_directions.count("BEARISH")
     neutral_count = valid_directions.count("NEUTRAL")
@@ -161,7 +161,7 @@ def render_live_market_dashboard():
     
     table_rows = []
     for row in index_rows:
-        if row.get("Status") == "LIVE FEED":
+        if row.get("Status") == "TARGET DATE VERIFIED":
             table_rows.append(
                 f"<tr><td>{escape(row['Index'])}</td><td>{row['LTP']:,.2f}</td>"
                 f"<td>{row['Day change %']:+.2f}%</td><td>{row['Vs Open %']:+.2f}%</td>"
