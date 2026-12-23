@@ -143,7 +143,7 @@ def find_daily_matches(frame, tolerance_pct, min_age_days, max_touches):
         found[side].sort(key=lambda x: (x["Touches since confirmation"], x["Distance from close %"], -x["Swing age (days)"]))
     return found["BUY"], found["SELL"]
 
-def make_live_signal(trade_side, candle, level, ltp, stock, company, level_date):
+def make_live_signal(trade_side, candle, level, ltp, stock, company, level_date, proximity_pct):
     """Signal only from a completed 3-minute rejection candle at a nearby daily swing."""
     if candle is None or level is None or ltp is None:
         return None
@@ -155,7 +155,7 @@ def make_live_signal(trade_side, candle, level, ltp, stock, company, level_date)
     body = abs(close - o)
     # Rejection wick must be at least the body and at least 40% of the candle range.
     if trade_side == "BUY":
-        near = abs(ltp - level) / level <= 0.003
+        near = abs(ltp - level) / level <= proximity_pct / 100.0
         rejected = low <= level * 1.003 and close > level and lower_wick >= max(body, rng * 0.40)
         sl = min(low, level * 0.997)
         if not (near and rejected and close > o and close > sl):
@@ -225,9 +225,9 @@ try:
     for row in liquid.itertuples(index=False):
         buy_matches, sell_matches = find_daily_matches(daily_data.get(row.Ticker), 0.2, min_age, max_touches)
         for match in buy_matches:
-            meta[(row.Ticker, "BUY")] = match
+            meta.setdefault((row.Ticker, "BUY"), []).append(match)
         for match in sell_matches:
-            meta[(row.Ticker, "SELL")] = match
+            meta.setdefault((row.Ticker, "SELL"), []).append(match)
 
     matched_tickers = tuple(sorted({ticker for ticker, side in meta}))
     with st.spinner("Checking LTP proximity and completed 3-minute candles…"):
@@ -244,11 +244,11 @@ try:
         # Level watchlists show only historical confirmed swings currently within the LTP proximity band.
         if support_match and abs(quote - support_match["Level"]) / support_match["Level"] <= tolerance / 100:
             data_buy.append({"Stock": row.Stock, "Company": row.Company, **{k: v for k, v in support_match.items() if k != "Level"}, "LTP": round(quote, 2), "Distance from LTP %": round(abs(quote-support_match["Level"])/support_match["Level"]*100, 2), "20D avg value ₹Cr": round(row[3], 1)})
-            signal = make_live_signal("BUY", candle, support_match["Level"], quote, row.Stock, row.Company, support_match["Swing date"])
+            signal = make_live_signal("BUY", candle, support_match["Level"], quote, row.Stock, row.Company, support_match["Swing date"], tolerance)
             if signal: live_buy.append(signal)
         if resistance_match and abs(quote - resistance_match["Level"]) / resistance_match["Level"] <= tolerance / 100:
             data_sell.append({"Stock": row.Stock, "Company": row.Company, **{k: v for k, v in resistance_match.items() if k != "Level"}, "LTP": round(quote, 2), "Distance from LTP %": round(abs(quote-resistance_match["Level"])/resistance_match["Level"]*100, 2), "20D avg value ₹Cr": round(row[3], 1)})
-            signal = make_live_signal("SELL", candle, resistance_match["Level"], quote, row.Stock, row.Company, resistance_match["Swing date"])
+            signal = make_live_signal("SELL", candle, resistance_match["Level"], quote, row.Stock, row.Company, resistance_match["Swing date"], tolerance)
             if signal: live_sell.append(signal)
 
 except Exception as error:
@@ -318,12 +318,12 @@ st.markdown(f"""
 - Minimum swing age: **{min_age} calendar days**. Retest-count tolerance: **0.2%**.
 - Maximum distinct retest episodes after confirmation: **{max_touches}**.
  
-**Live signal rules and trade references**
-- BUY reversal: intraday session low tests the old support area and LTP reclaims above it.
-- BUY breakout: LTP moves above old support by 0.2%.
-- SELL reversal: intraday session high tests the old resistance area and LTP falls below it.
-- SELL breakout: LTP moves below old resistance by 0.2%.
-- Entry reference is current LTP. Stop is 0.3% beyond the level; target/exit reference is 2R.
+**3-minute reversal signal rules**
+- The scanner checks only the last fully completed 3-minute candle when LTP is within the selected proximity band.
+- BUY: bullish candle, lower wick at least 40% of candle range and at least the body, with close above confirmed support.
+- SELL: bearish candle, upper wick at least 40% of candle range and at least the body, with close below confirmed resistance.
+- Entry reference is the completed 3-minute candle close. Stop-loss is beyond that candle's wick with a 0.3% level buffer; target reference is 2R.
+- No breakout signals are generated.
 """)
 st.warning("Important data limitation: Yahoo Finance intraday prices are unofficial, may be delayed/incomplete and are not guaranteed real-time. The live signal uses the latest available 1-minute quote, not exchange-certified ticks. Verify with your broker. A level match or signal does not guarantee a reversal or breakout.")
 st.caption("Screening and educational use only. No broker orders are placed.")
