@@ -150,21 +150,29 @@ def build_stock_table(universe: pd.DataFrame, history: dict[str, pd.DataFrame],
         if target_rows.empty:
             continue
         day = target_rows.iloc[-1]
-        before = frame.loc[frame.index.date < target]
+        # Select only rows with a real Close; Yahoo can include partial rows
+        # with a date/index but missing price fields.
+        valid_closes = frame.dropna(subset=["Close"]).copy()
+        before = valid_closes.loc[valid_closes.index.date < target]
         if before.empty:
             continue
         previous_close = float(before.iloc[-1]["Close"])
         close, opn = float(day["Close"]), float(day["Open"])
         high, low, volume = float(day["High"]), float(day["Low"]), float(day["Volume"])
+        numeric_values = [close, opn, high, low, volume, previous_close]
+        if not all(pd.notna(value) and value >= 0 for value in numeric_values):
+            continue
         if min(close, opn, previous_close) <= 0:
             continue
         month_cutoff = pd.Timestamp(target) - pd.DateOffset(months=1)
-        reference_rows = frame.loc[frame.index <= month_cutoff]
+        # The reference must be the latest valid Yahoo Close on or before
+        # the one-month cutoff, not merely the last indexed row.
+        reference_rows = valid_closes.loc[valid_closes.index <= month_cutoff]
         if reference_rows.empty:
             continue
         reference = reference_rows.iloc[-1]
         reference_close = float(reference["Close"])
-        if reference_close <= 0:
+        if pd.isna(reference_close) or reference_close <= 0:
             continue
         trailing = frame.loc[frame.index.date <= target].tail(20)
         avg_value = float((trailing["Close"].astype(float) * trailing["Volume"].astype(float)).mean())
