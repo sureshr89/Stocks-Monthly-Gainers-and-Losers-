@@ -1,6 +1,9 @@
 from __future__ import annotations
 
 from io import StringIO
+from html import escape
+from zoneinfo import ZoneInfo
+from datetime import datetime
 import os
 import time
 
@@ -11,6 +14,88 @@ import yfinance as yf
 
 st.set_page_config(page_title="TradeMind India | Nifty 500 Monthly Gainers & Losers", page_icon="📈", layout="wide")
 NIFTY500_URL = os.getenv("NIFTY500_CSV_URL", "https://www.niftyindices.com/IndexConstituent/ind_nifty500list.csv")
+INDEXES = [
+    ("Nifty 50", "^NSEI"),
+    ("Bank Nifty", "^NSEBANK"),
+    ("Nifty Financial Services", "^CNXFIN"),
+    ("Nifty Midcap 100", "^CNXMDCP100"),
+    ("Nifty Smallcap 100", "^CNXSC"),
+    ("Nifty IT", "^CNXIT"),
+    ("Nifty Auto", "^CNXAUTO"),
+    ("Nifty Pharma", "^CNXPHARMA"),
+    ("Nifty FMCG", "^CNXFMCG"),
+    ("Nifty Metal", "^CNXMETAL"),
+]
+
+
+@st.cache_data(ttl=60, show_spinner=False)
+def load_index_snapshot():
+    rows = []
+    india_today = datetime.now(ZoneInfo("Asia/Kolkata")).date()
+    for name, ticker in INDEXES:
+        try:
+            intraday = yf.download(ticker, period="1d", interval="1m", auto_adjust=False, progress=False, threads=False)
+            if intraday is None or intraday.empty:
+                rows.append({"Index": name, "Status": "DATA UNAVAILABLE"})
+                continue
+            if isinstance(intraday.columns, pd.MultiIndex):
+                intraday.columns = intraday.columns.get_level_values(0)
+            intraday = intraday.dropna(subset=["Close", "Open"]).sort_index()
+            if intraday.empty:
+                rows.append({"Index": name, "Status": "DATA UNAVAILABLE"})
+                continue
+
+            latest = intraday.iloc[-1]
+            session_date = pd.Timestamp(intraday.index[-1])
+            if session_date.tzinfo is not None:
+                session_date = session_date.tz_convert("Asia/Kolkata")
+            session_date = session_date.date()
+            if session_date != india_today:
+                rows.append({"Index": name, "Status": "STALE DATA", "Timestamp": str(session_date)})
+                continue
+
+            daily = yf.download(ticker, period="7d", interval="1d", auto_adjust=False, progress=False, threads=False)
+            if daily is None or daily.empty:
+                rows.append({"Index": name, "Status": "PREVIOUS CLOSE UNAVAILABLE"})
+                continue
+            if isinstance(daily.columns, pd.MultiIndex):
+                daily.columns = daily.columns.get_level_values(0)
+            daily = daily.dropna(subset=["Close"]).sort_index()
+            prior_rows = daily.copy()
+            prior_rows.index = pd.to_datetime(prior_rows.index)
+            if getattr(prior_rows.index, "tz", None) is not None:
+                prior_rows.index = prior_rows.index.tz_convert("Asia/Kolkata")
+            prior_rows = prior_rows[prior_rows.index.date < session_date]
+            if prior_rows.empty:
+                rows.append({"Index": name, "Status": "PREVIOUS CLOSE UNAVAILABLE"})
+                continue
+
+            price = float(latest["Close"])
+            day_open = float(intraday.iloc[0]["Open"])
+            prev_close = float(prior_rows.iloc[-1]["Close"])
+            if min(price, day_open, prev_close) <= 0:
+                rows.append({"Index": name, "Status": "INVALID PRICE"})
+                continue
+            day_change = (price / prev_close - 1) * 100
+            vs_open = (price / day_open - 1) * 100
+            if price > day_open and price > prev_close:
+                direction = "BULLISH"
+            elif price < day_open and price < prev_close:
+                direction = "BEARISH"
+            else:
+                direction = "NEUTRAL"
+            rows.append({
+                "Index": name,
+                "LTP": price,
+                "Day change %": day_change,
+                "Vs Open %": vs_open,
+                "Direction": direction,
+                "Status": "LIVE FEED",
+                "Timestamp": pd.Timestamp(intraday.index[-1]).strftime("%H:%M"),
+            })
+        except Exception:
+            rows.append({"Index": name, "Status": "DATA ERROR"})
+    return rows
 
 
 @st.cache_data(ttl=3600, show_spinner=False)
@@ -37,7 +122,6 @@ def download_daily(tickers):
     result = {}
     for start in range(0, len(tickers), 50):
         batch = list(tickers[start:start + 50])
-        # Three months of history ensures a trading-day close from at least one calendar month ago.
         data = yf.download(batch, period="3mo", interval="1d", group_by="ticker",
                            auto_adjust=False, progress=False, threads=True, timeout=25)
         if data is None or data.empty:
@@ -55,11 +139,67 @@ def download_daily(tickers):
 st.title("📈 TradeMind India | Nifty 500 Monthly Gainers & Losers")
 st.caption("Monthly change compares the latest available close with the last trading-day close on or before one calendar month earlier. Each monthly list is split by whether the latest price is above or below today's Open.")
 
+st.subheader("🇮🇳 Live market direction | 10 key indices")
+st.caption("Bullish = index above both today's Open and previous close. Bearish = below both. Otherwise Neutral.")
+with st.spinner("Checking index prices…"):
+    index_rows = load_index_snapshot()
+
+valid_directions = [row["Direction"] for row in index_rows if row.get("Status") == "LIVE FEED" and row.get("Direction") in ("BULLISH", "BEARISH", "NEUTRAL")]
+bull_count = valid_directions.count("BULLISH")
+bear_count = valid_directions.count("BEARISH")
+neutral_count = valid_directions.count("NEUTRAL")
+if len(valid_directions) >= 7 and bull_count >= 6:
+    overall = "BULLISH"
+elif len(valid_directions) >= 7 and bear_count >= 6:
+    overall = "BEARISH"
+else:
+    overall = "MIXED / WAIT"
+if valid_directions:
+    st.metric("Overall market bias", overall, f"{bull_count} bullish · {bear_count} bearish · {neutral_count} neutral")
+else:
+    st.info("Live index readings are unavailable or the market is closed. No current directional signal is being shown.")
+
+table_rows = []
+for row in index_rows:
+    if row.get("Status") == "LIVE FEED":
+        table_rows.append(
+            f"<tr><td>{escape(row['Index'])}</td><td>{row['LTP']:,.2f}</td>"
+            f"<td>{row['Day change %']:+.2f}%</td><td>{row['Vs Open %']:+.2f}%</td>"
+            f"<td><span class='signal {row['Direction'].lower()}'>{row['Direction']}</span></td>"
+            f"<td>{escape(row['Timestamp'])} IST</td></tr>"
+        )
+    else:
+        table_rows.append(
+            f"<tr><td>{escape(row['Index'])}</td><td colspan='4'>—</td>"
+            f"<td>{escape(row['Status'])}</td></tr>"
+        )
+st.markdown("""
+<style>
+@keyframes pulse-signal { 0%,100% { opacity:1; } 50% { opacity:.28; } }
+.market-table { width:100%; border-collapse:collapse; font-size:14px; }
+.market-table th,.market-table td { padding:9px 7px; border-bottom:1px solid rgba(128,128,128,.25); text-align:left; }
+.market-table th { font-weight:700; }
+.signal { font-weight:800; }
+.signal.bullish { color:#00b386; animation:pulse-signal 1.2s infinite; }
+.signal.bearish { color:#ff5c5c; animation:pulse-signal 1.2s infinite; }
+.signal.neutral { color:#d6a642; }
+</style>
+<table class="market-table">
+<thead><tr><th>Index</th><th>LTP</th><th>Day %</th><th>Vs Open %</th><th>Signal</th><th>Updated</th></tr></thead>
+<tbody>
+""" + "".join(table_rows) + """
+</tbody></table>
+""", unsafe_allow_html=True)
+st.caption("Yahoo Finance is an unofficial feed and may be delayed. The blinking label only reflects the latest quote returned by that feed. It is not an execution-grade live feed.")
+if st.button("Refresh market direction", use_container_width=False):
+    load_index_snapshot.clear()
+    st.rerun()
+
 with st.sidebar:
     st.header("Scanner settings")
     min_value = st.number_input("Minimum 20-day average traded value (₹ crore)", min_value=0.0, max_value=10000.0, value=10.0, step=1.0)
     show_n = st.selectbox("Maximum stocks in each table", [10, 20, 30, 50, 100, 500], index=3)
-    refresh = st.button("Refresh data", use_container_width=True)
+    refresh = st.button("Refresh stock lists", use_container_width=True)
     st.caption("Liquidity filter uses average daily traded value (Close × Volume) over the latest 20 available sessions.")
 
 if refresh:
@@ -171,7 +311,7 @@ try:
 
 except Exception as error:
     st.error(f"Unable to load the Nifty 500 lists: {error}")
-    st.info("The constituent list or Yahoo Finance data may be temporarily unavailable. Use Refresh data and try again.")
+    st.info("The constituent list or Yahoo Finance data may be temporarily unavailable. Use Refresh stock lists and try again.")
 
 st.warning("Data note: Yahoo Finance is an unofficial market-data source. Prices and volumes may be delayed, incomplete, or unavailable. Verify market data with your broker before making decisions.")
 st.caption("This page displays monthly market performance and price position versus today's Open only. It does not generate BUY/SELL signals or place orders.")
