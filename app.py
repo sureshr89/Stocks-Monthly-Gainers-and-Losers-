@@ -14,7 +14,7 @@ import yfinance as yf
 
 st.set_page_config(page_title="TradeMind India | Nifty 500 Monthly Gainers & Losers", page_icon="📈", layout="wide")
 NIFTY500_URL = os.getenv("NIFTY500_CSV_URL", "https://www.niftyindices.com/IndexConstituent/ind_nifty500list.csv")
-TARGET_DATA_DATE = os.getenv("TARGET_DATA_DATE", "2026-12-22")
+TARGET_DATA_DATE = "2026-12-22"  # Fixed reporting session.
 INDEXES = [
     ("Nifty 50", "^NSEI"),
     ("Bank Nifty", "^NSEBANK"),
@@ -29,51 +29,42 @@ INDEXES = [
 ]
 
 
-@st.cache_data(ttl=25, show_spinner=False)
+@st.cache_data(ttl=300, show_spinner=False)
 def load_index_snapshot():
     rows = []
-    india_today = datetime.now(ZoneInfo("Asia/Kolkata")).date()
+    target_date = datetime.strptime(TARGET_DATA_DATE, "%Y-%m-%d").date()
     for name, ticker in INDEXES:
         try:
-            intraday = yf.download(ticker, period="1d", interval="1m", auto_adjust=False, progress=False, threads=False)
-            if intraday is None or intraday.empty:
-                rows.append({"Index": name, "Status": "DATA UNAVAILABLE"})
-                continue
-            if isinstance(intraday.columns, pd.MultiIndex):
-                intraday.columns = intraday.columns.get_level_values(0)
-            intraday = intraday.dropna(subset=["Close", "Open"]).sort_index()
-            if intraday.empty:
-                rows.append({"Index": name, "Status": "DATA UNAVAILABLE"})
-                continue
-
-            latest = intraday.iloc[-1]
-            session_date = pd.Timestamp(intraday.index[-1])
-            if session_date.tzinfo is not None:
-                session_date = session_date.tz_convert("Asia/Kolkata")
-            session_date = session_date.date()
-            if session_date != india_today:
-                rows.append({"Index": name, "Status": "STALE DATA", "Timestamp": str(session_date)})
-                continue
-
-            daily = yf.download(ticker, period="7d", interval="1d", auto_adjust=False, progress=False, threads=False)
+            daily = yf.download(ticker, period="3mo", interval="1d", auto_adjust=False, progress=False, threads=False)
             if daily is None or daily.empty:
-                rows.append({"Index": name, "Status": "PREVIOUS CLOSE UNAVAILABLE"})
+                rows.append({"Index": name, "Status": "DATA UNAVAILABLE"})
                 continue
             if isinstance(daily.columns, pd.MultiIndex):
-                daily.columns = daily.columns.get_level_values(0)
-            daily = daily.dropna(subset=["Close"]).sort_index()
-            prior_rows = daily.copy()
-            prior_rows.index = pd.to_datetime(prior_rows.index)
-            if getattr(prior_rows.index, "tz", None) is not None:
-                prior_rows.index = prior_rows.index.tz_convert("Asia/Kolkata")
-            prior_rows = prior_rows[prior_rows.index.date < session_date]
+                for level in range(daily.columns.nlevels):
+                    if ticker in daily.columns.get_level_values(level):
+                        daily = daily.xs(ticker, axis=1, level=level, drop_level=True)
+                        break
+                if isinstance(daily.columns, pd.MultiIndex):
+                    daily.columns = daily.columns.get_level_values(-1)
+            daily = daily.dropna(subset=["Close", "Open"]).sort_index()
+            idx = pd.to_datetime(daily.index)
+            if getattr(idx, "tz", None) is not None:
+                idx = idx.tz_convert("Asia/Kolkata").tz_localize(None)
+            daily.index = idx
+            target_rows = daily.loc[[d == target_date for d in daily.index.date]]
+            if target_rows.empty:
+                latest_available = daily.index[-1].date().isoformat() if not daily.empty else "none"
+                rows.append({"Index": name, "Status": f"TARGET DATE UNAVAILABLE (latest {latest_available})"})
+                continue
+            latest = target_rows.iloc[-1]
+            session_date = target_rows.index[-1].date()
+            prior_rows = daily.loc[daily.index.date < session_date]
             if prior_rows.empty:
                 rows.append({"Index": name, "Status": "PREVIOUS CLOSE UNAVAILABLE"})
                 continue
-
-            price = float(latest["Close"])
-            day_open = float(intraday.iloc[0]["Open"])
             prev_close = float(prior_rows.iloc[-1]["Close"])
+            price = float(latest["Close"])
+            day_open = float(latest["Open"])
             if min(price, day_open, prev_close) <= 0:
                 rows.append({"Index": name, "Status": "INVALID PRICE"})
                 continue
@@ -86,18 +77,13 @@ def load_index_snapshot():
             else:
                 direction = "NEUTRAL"
             rows.append({
-                "Index": name,
-                "LTP": price,
-                "Day change %": day_change,
-                "Vs Open %": vs_open,
-                "Direction": direction,
-                "Status": "LIVE FEED",
-                "Timestamp": pd.Timestamp(intraday.index[-1]).strftime("%H:%M"),
+                "Index": name, "LTP": price, "Day change %": day_change,
+                "Vs Open %": vs_open, "Direction": direction,
+                "Status": "LIVE FEED", "Timestamp": session_date.isoformat(),
             })
-        except Exception:
-            rows.append({"Index": name, "Status": "DATA ERROR"})
+        except Exception as error:
+            rows.append({"Index": name, "Status": f"DATA ERROR: {type(error).__name__}"})
     return rows
-
 
 @st.cache_data(ttl=3600, show_spinner=False)
 def load_universe():
@@ -128,9 +114,20 @@ def download_daily(tickers):
         if data is None or data.empty:
             continue
         if isinstance(data.columns, pd.MultiIndex):
+            # yfinance may return (Ticker, Price) or (Price, Ticker).
             for ticker in batch:
-                if ticker in data.columns.get_level_values(0):
-                    result[ticker] = data[ticker].dropna(how="all")
+                extracted = None
+                for level in range(data.columns.nlevels):
+                    if ticker in data.columns.get_level_values(level):
+                        try:
+                            extracted = data.xs(ticker, axis=1, level=level, drop_level=True)
+                            break
+                        except (KeyError, ValueError):
+                            pass
+                if extracted is not None and not extracted.empty:
+                    if isinstance(extracted.columns, pd.MultiIndex):
+                        extracted.columns = extracted.columns.get_level_values(-1)
+                    result[ticker] = extracted.dropna(how="all")
         elif len(batch) == 1:
             result[batch[0]] = data.dropna(how="all")
         time.sleep(0.1)
@@ -142,8 +139,8 @@ st.caption("Monthly change compares the latest available close with the last tra
 
 @st.fragment(run_every="30s")
 def render_live_market_dashboard():
-    st.subheader("🇮🇳 Yahoo Finance market direction | 10 key indices")
-    st.caption("Bullish = index above both today's Open and previous close. Bearish = below both. Otherwise Neutral.")
+    st.subheader(f"🇮🇳 Yahoo Finance market direction | 10 key indices | {TARGET_DATA_DATE}")
+    st.caption(f"Historical session: {TARGET_DATA_DATE}. Bullish = close above that session's Open and previous close; Bearish = below both; otherwise Neutral.")
     with st.spinner("Checking index prices…"):
         index_rows = load_index_snapshot()
     
@@ -169,7 +166,7 @@ def render_live_market_dashboard():
                 f"<tr><td>{escape(row['Index'])}</td><td>{row['LTP']:,.2f}</td>"
                 f"<td>{row['Day change %']:+.2f}%</td><td>{row['Vs Open %']:+.2f}%</td>"
                 f"<td><span class='signal {row['Direction'].lower()}'>{row['Direction']}</span></td>"
-                f"<td>{escape(row['Timestamp'])} IST</td></tr>"
+                f"<td>{escape(row['Timestamp'])}</td></tr>"
             )
         else:
             table_rows.append(
@@ -193,7 +190,7 @@ def render_live_market_dashboard():
     """ + "".join(table_rows) + """
     </tbody></table>
     """, unsafe_allow_html=True)
-    st.caption("Yahoo Finance is unofficial and may delay or throttle quotes. The page requests a refresh every 30 seconds; this does not guarantee exchange-real-time prices.")
+    st.caption("Yahoo Finance is unofficial and may delay or throttle quotes. These are historical daily-session readings for the requested date, not live quotes.")
     if st.button("Refresh market direction", use_container_width=False):
         load_index_snapshot.clear()
         st.rerun()
@@ -254,7 +251,8 @@ try:
             if latest_price <= 0 or today_open <= 0 or reference_close <= 0:
                 continue
 
-            recent = frame.tail(20)
+            # Exclude sessions after the requested historical date from the liquidity average.
+            recent = frame.loc[frame.index <= target_rows.index[-1]].tail(20)
             avg_value = float((recent["Close"].astype(float) * recent["Volume"].astype(float)).mean())
             if avg_value < min_value * 1e7:
                 continue
@@ -270,7 +268,7 @@ try:
                 "Today's Open ₹": round(today_open, 2),
                 "Today's High ₹": round(today_high, 2),
                 "Today's Low ₹": round(today_low, 2),
-                "Price basis": "Latest completed Yahoo Finance daily candle",
+                "Price basis": f"Yahoo Finance daily candle for {TARGET_DATA_DATE}",
                 "Vs Open %": round(open_change_pct, 2),
                 "1M reference date": pd.Timestamp(reference.name).date().isoformat(),
                 "1M reference close ₹": round(reference_close, 2),
