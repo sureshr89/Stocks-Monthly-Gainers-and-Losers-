@@ -28,7 +28,7 @@ INDEXES = [
 ]
 
 
-@st.cache_data(ttl=60, show_spinner=False)
+@st.cache_data(ttl=25, show_spinner=False)
 def load_index_snapshot():
     rows = []
     india_today = datetime.now(ZoneInfo("Asia/Kolkata")).date()
@@ -139,61 +139,66 @@ def download_daily(tickers):
 st.title("📈 TradeMind India | Nifty 500 Monthly Gainers & Losers")
 st.caption("Monthly change compares the latest available close with the last trading-day close on or before one calendar month earlier. Each monthly list is split by whether the latest price is above or below today's Open.")
 
-st.subheader("🇮🇳 Live market direction | 10 key indices")
-st.caption("Bullish = index above both today's Open and previous close. Bearish = below both. Otherwise Neutral.")
-with st.spinner("Checking index prices…"):
-    index_rows = load_index_snapshot()
-
-valid_directions = [row["Direction"] for row in index_rows if row.get("Status") == "LIVE FEED" and row.get("Direction") in ("BULLISH", "BEARISH", "NEUTRAL")]
-bull_count = valid_directions.count("BULLISH")
-bear_count = valid_directions.count("BEARISH")
-neutral_count = valid_directions.count("NEUTRAL")
-if len(valid_directions) >= 7 and bull_count >= 6:
-    overall = "BULLISH"
-elif len(valid_directions) >= 7 and bear_count >= 6:
-    overall = "BEARISH"
-else:
-    overall = "MIXED / WAIT"
-if valid_directions:
-    st.metric("Overall market bias", overall, f"{bull_count} bullish · {bear_count} bearish · {neutral_count} neutral")
-else:
-    st.info("Live index readings are unavailable or the market is closed. No current directional signal is being shown.")
-
-table_rows = []
-for row in index_rows:
-    if row.get("Status") == "LIVE FEED":
-        table_rows.append(
-            f"<tr><td>{escape(row['Index'])}</td><td>{row['LTP']:,.2f}</td>"
-            f"<td>{row['Day change %']:+.2f}%</td><td>{row['Vs Open %']:+.2f}%</td>"
-            f"<td><span class='signal {row['Direction'].lower()}'>{row['Direction']}</span></td>"
-            f"<td>{escape(row['Timestamp'])} IST</td></tr>"
-        )
+@st.fragment(run_every="30s")
+def render_live_market_dashboard():
+    st.subheader("🇮🇳 Yahoo Finance market direction | 10 key indices")
+    st.caption("Bullish = index above both today's Open and previous close. Bearish = below both. Otherwise Neutral.")
+    with st.spinner("Checking index prices…"):
+        index_rows = load_index_snapshot()
+    
+    valid_directions = [row["Direction"] for row in index_rows if row.get("Status") == "YAHOO QUOTE" and row.get("Direction") in ("BULLISH", "BEARISH", "NEUTRAL")]
+    bull_count = valid_directions.count("BULLISH")
+    bear_count = valid_directions.count("BEARISH")
+    neutral_count = valid_directions.count("NEUTRAL")
+    if len(valid_directions) >= 7 and bull_count >= 6:
+        overall = "BULLISH"
+    elif len(valid_directions) >= 7 and bear_count >= 6:
+        overall = "BEARISH"
     else:
-        table_rows.append(
-            f"<tr><td>{escape(row['Index'])}</td><td colspan='4'>—</td>"
-            f"<td>{escape(row['Status'])}</td></tr>"
-        )
-st.markdown("""
-<style>
-@keyframes pulse-signal { 0%,100% { opacity:1; } 50% { opacity:.28; } }
-.market-table { width:100%; border-collapse:collapse; font-size:14px; }
-.market-table th,.market-table td { padding:9px 7px; border-bottom:1px solid rgba(128,128,128,.25); text-align:left; }
-.market-table th { font-weight:700; }
-.signal { font-weight:800; }
-.signal.bullish { color:#00b386; animation:pulse-signal 1.2s infinite; }
-.signal.bearish { color:#ff5c5c; animation:pulse-signal 1.2s infinite; }
-.signal.neutral { color:#d6a642; }
-</style>
-<table class="market-table">
-<thead><tr><th>Index</th><th>LTP</th><th>Day %</th><th>Vs Open %</th><th>Signal</th><th>Updated</th></tr></thead>
-<tbody>
-""" + "".join(table_rows) + """
-</tbody></table>
-""", unsafe_allow_html=True)
-st.caption("Yahoo Finance is an unofficial feed and may be delayed. The blinking label only reflects the latest quote returned by that feed. It is not an execution-grade live feed.")
-if st.button("Refresh market direction", use_container_width=False):
-    load_index_snapshot.clear()
-    st.rerun()
+        overall = "MIXED / WAIT"
+    if valid_directions:
+        st.metric("Overall market bias", overall, f"{bull_count} bullish · {bear_count} bearish · {neutral_count} neutral")
+    else:
+        st.info("Live index readings are unavailable or the market is closed. No current directional signal is being shown.")
+    
+    table_rows = []
+    for row in index_rows:
+        if row.get("Status") == "YAHOO QUOTE":
+            table_rows.append(
+                f"<tr><td>{escape(row['Index'])}</td><td>{row['LTP']:,.2f}</td>"
+                f"<td>{row['Day change %']:+.2f}%</td><td>{row['Vs Open %']:+.2f}%</td>"
+                f"<td><span class='signal {row['Direction'].lower()}'>{row['Direction']}</span></td>"
+                f"<td>{escape(row['Timestamp'])} IST</td></tr>"
+            )
+        else:
+            table_rows.append(
+                f"<tr><td>{escape(row['Index'])}</td><td colspan='4'>—</td>"
+                f"<td>{escape(row['Status'])}</td></tr>"
+            )
+    st.markdown("""
+    <style>
+    @keyframes pulse-signal { 0%,100% { opacity:1; } 50% { opacity:.28; } }
+    .market-table { width:100%; border-collapse:collapse; font-size:14px; }
+    .market-table th,.market-table td { padding:9px 7px; border-bottom:1px solid rgba(128,128,128,.25); text-align:left; }
+    .market-table th { font-weight:700; }
+    .signal { font-weight:800; }
+    .signal.bullish { color:#00b386; animation:pulse-signal 1.2s infinite; }
+    .signal.bearish { color:#ff5c5c; animation:pulse-signal 1.2s infinite; }
+    .signal.neutral { color:#d6a642; }
+    </style>
+    <table class="market-table">
+    <thead><tr><th>Index</th><th>LTP</th><th>Day %</th><th>Vs Open %</th><th>Signal</th><th>Updated</th></tr></thead>
+    <tbody>
+    """ + "".join(table_rows) + """
+    </tbody></table>
+    """, unsafe_allow_html=True)
+    st.caption("Yahoo Finance is unofficial and may delay or throttle quotes. The page requests a refresh every 30 seconds; this does not guarantee exchange-real-time prices.")
+    if st.button("Refresh market direction", use_container_width=False):
+        load_index_snapshot.clear()
+        st.rerun()
+    
+
+render_live_market_dashboard()
 
 with st.sidebar:
     st.header("Scanner settings")
