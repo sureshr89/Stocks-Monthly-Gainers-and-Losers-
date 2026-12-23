@@ -11,7 +11,17 @@ import yfinance as yf
 
 st.set_page_config(page_title="Nifty 500 Monthly Gainers & Losers", page_icon="📈", layout="wide")
 
-UNIVERSE_URL = "https://www.niftyindices.com/IndexConstituent/ind_nifty500list.csv"
+UNIVERSE_URLS = [
+    "https://archives.nseindia.com/content/indices/ind_nifty500list.csv",
+    "https://nsearchives.nseindia.com/content/indices/ind_nifty500list.csv",
+    "https://www.niftyindices.com/IndexConstituent/ind_nifty500list.csv",
+]
+UNIVERSE_HEADERS = {
+    "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/124.0.0.0 Safari/537.36",
+    "Accept": "text/csv,application/csv,text/plain,*/*",
+    "Accept-Language": "en-US,en;q=0.9",
+    "Referer": "https://www.niftyindices.com/",
+}
 INDEXES = [
     ("Nifty 50", "^NSEI"), ("Bank Nifty", "^NSEBANK"),
     ("Nifty Financial Services", "^CNXFIN"), ("Nifty Midcap 100", "^CNXMDCP100"),
@@ -62,21 +72,32 @@ def latest_session() -> str:
 
 @st.cache_data(ttl=3600, show_spinner=False)
 def load_universe() -> pd.DataFrame:
-    response = requests.get(UNIVERSE_URL, headers={"User-Agent": "Mozilla/5.0"}, timeout=30)
-    response.raise_for_status()
-    source = pd.read_csv(StringIO(response.text))
-    columns = {str(c).strip().lower(): c for c in source.columns}
-    symbol_col = columns.get("symbol")
-    company_col = columns.get("company name") or columns.get("companyname")
-    if not symbol_col:
-        raise RuntimeError("Nifty 500 constituent file has no Symbol column.")
-    stocks = pd.DataFrame({
-        "Stock": source[symbol_col].astype(str).str.strip().str.upper(),
-        "Company": source[company_col].astype(str).str.strip() if company_col else source[symbol_col].astype(str),
-    })
-    stocks = stocks[stocks["Stock"].str.fullmatch(r"[A-Z0-9&-]+", na=False)].drop_duplicates("Stock")
-    stocks["Ticker"] = stocks["Stock"] + ".NS"
-    return stocks.reset_index(drop=True)
+    failures = []
+    for url in UNIVERSE_URLS:
+        try:
+            response = requests.get(url, headers=UNIVERSE_HEADERS, timeout=20)
+            response.raise_for_status()
+            source = pd.read_csv(StringIO(response.text))
+            columns = {str(c).strip().lower(): c for c in source.columns}
+            symbol_col = columns.get("symbol")
+            company_col = columns.get("company name") or columns.get("companyname")
+            if not symbol_col:
+                raise ValueError(f"CSV has no Symbol column; found {list(source.columns)}")
+            stocks = pd.DataFrame({
+                "Stock": source[symbol_col].astype(str).str.strip().str.upper(),
+                "Company": source[company_col].astype(str).str.strip() if company_col else source[symbol_col].astype(str),
+            })
+            stocks = stocks[
+                stocks["Stock"].str.fullmatch(r"[A-Z0-9&-]+", na=False)
+                & (stocks["Stock"] != "DUMMYHEG")
+            ].drop_duplicates("Stock")
+            if len(stocks) < 450:
+                raise ValueError(f"Only {len(stocks)} valid constituents; refusing incomplete universe")
+            stocks["Ticker"] = stocks["Stock"] + ".NS"
+            return stocks.reset_index(drop=True)
+        except Exception as exc:
+            failures.append(f"{url}: {type(exc).__name__}: {exc}")
+    raise RuntimeError("Could not load a complete Nifty 500 constituent list from NSE/Nifty Indices. " + " | ".join(failures))
 
 
 @st.cache_data(ttl=300, show_spinner=False)
