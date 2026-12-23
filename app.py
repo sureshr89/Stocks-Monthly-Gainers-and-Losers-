@@ -82,31 +82,38 @@ def make_52_week_table(universe: pd.DataFrame, histories: dict[str, pd.DataFrame
     rows = []
     for stock, company, ticker in universe.itertuples(index=False, name=None):
         frame = histories.get(ticker)
-        if frame is None or frame.empty:
+        if frame is None or len(frame) < 2:
             continue
-        # Use the latest available daily candle and the trailing 52-week range.
-        window = frame.tail(252)
-        day = window.iloc[-1]
+        # Establish levels from the prior 252 sessions, excluding today's candle.
+        # This prevents today's wick from creating the very level it supposedly reverses from.
+        prior = frame.iloc[:-1].tail(252)
+        if prior.empty:
+            continue
+        day = frame.iloc[-1]
         ltp = float(day["Close"])
-        high_52 = float(window["High"].max())
-        low_52 = float(window["Low"].min())
         opn, high, low, close = (float(day[k]) for k in ["Open", "High", "Low", "Close"])
+        high_52 = float(prior["High"].max())
+        low_52 = float(prior["Low"].min())
         body = abs(close - opn)
         upper_wick = max(0.0, high - max(opn, close))
         lower_wick = max(0.0, min(opn, close) - low)
-        # A wick rejection is considered only near the relevant 52-week extreme.
-        near_low = low_52 > 0 and (ltp / low_52 - 1) * 100 <= 3.0
-        near_high = high_52 > 0 and (high_52 / ltp - 1) * 100 <= 3.0
         body_floor = max(body, ltp * 0.001)
-        if near_low and lower_wick >= 2 * body_floor and lower_wick > upper_wick:
+
+        # Only signal when price actually tests/pierces the prior 52-week level
+        # and the candle closes back on the safe side: a genuine rejection.
+        buy_reversal = low <= low_52 and close > low_52 and lower_wick >= 1.5 * body_floor and lower_wick > upper_wick
+        sell_reversal = high >= high_52 and close < high_52 and upper_wick >= 1.5 * body_floor and upper_wick > lower_wick
+
+        if buy_reversal:
             signal = "BUY"
-            reason = "Long lower wick near 52-week low"
-        elif near_high and upper_wick >= 2 * body_floor and upper_wick > lower_wick:
+            reason = "Lower wick rejected the prior 52-week low"
+        elif sell_reversal:
             signal = "SELL"
-            reason = "Long upper wick near 52-week high"
+            reason = "Upper wick rejected the prior 52-week high"
         else:
             signal = "WAIT"
-            reason = "No clear wick rejection at a 52-week extreme"
+            reason = "No wick rejection at a prior 52-week level"
+
         rows.append({
             "Stock": stock,
             "Company": company,
@@ -122,7 +129,6 @@ def make_52_week_table(universe: pd.DataFrame, histories: dict[str, pd.DataFrame
             "Candle Date": frame.index[-1].date().isoformat(),
         })
     return pd.DataFrame(rows)
-
 
 st.title("📊 Nifty 500 — 52-Week High / Low")
 st.caption("One table only · 52-week range · daily candle wick-based BUY / SELL / WAIT signal")
@@ -143,7 +149,7 @@ try:
         )
         st.metric("Stocks with price data", len(table))
         st.dataframe(table, use_container_width=True, hide_index=True)
-        st.caption("52-week high/low uses the highest High and lowest Low in the available trailing 252 trading sessions. BUY = within 3% of the 52-week low with a strong lower-wick rejection. SELL = within 3% of the 52-week high with a strong upper-wick rejection. All other stocks show WAIT.")
+        st.caption("52-week levels are calculated from the previous 252 trading sessions, excluding today. BUY appears only when today’s lower wick touches or breaks the prior 52-week low and the candle closes back above it. SELL appears only when today’s upper wick touches or breaks the prior 52-week high and the candle closes back below it. The wick must be at least 1.5× the candle body and larger than the opposite wick. All other stocks show WAIT.")
         st.warning("Signals are rule-based screening indicators, not guaranteed predictions. Yahoo Finance data may be delayed or incomplete. Verify prices and candles with your broker before acting.")
 except Exception as exc:
     st.error(f"Unable to load the scanner: {type(exc).__name__}: {exc}")
