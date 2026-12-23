@@ -14,6 +14,7 @@ import yfinance as yf
 
 st.set_page_config(page_title="TradeMind India | Nifty 500 Monthly Gainers & Losers", page_icon="📈", layout="wide")
 NIFTY500_URL = os.getenv("NIFTY500_CSV_URL", "https://www.niftyindices.com/IndexConstituent/ind_nifty500list.csv")
+TARGET_DATA_DATE = os.getenv("TARGET_DATA_DATE", "2026-12-22")
 INDEXES = [
     ("Nifty 50", "^NSEI"),
     ("Bank Nifty", "^NSEBANK"),
@@ -225,9 +226,18 @@ try:
             if len(frame) < 2 or "Open" not in frame.columns:
                 continue
 
-            latest = frame.iloc[-1]
-            previous_session = frame.iloc[-2]
-            latest_date = pd.Timestamp(frame.index[-1])
+            # Use the explicitly requested session; never silently fall back to an older candle.
+            target_date = datetime.strptime(TARGET_DATA_DATE, "%Y-%m-%d").date()
+            target_mask = [pd.Timestamp(idx).date() == target_date for idx in frame.index]
+            target_rows = frame.loc[target_mask]
+            if target_rows.empty:
+                continue
+            latest = target_rows.iloc[-1]
+            latest_date = pd.Timestamp(target_rows.index[-1])
+            prior_rows = frame.loc[frame.index < target_rows.index[-1]]
+            if prior_rows.empty:
+                continue
+            previous_session = prior_rows.iloc[-1]
             previous_close = float(previous_session["Close"])
             reference_cutoff = latest_date - pd.DateOffset(months=1)
             reference_rows = frame.loc[frame.index <= reference_cutoff]
@@ -320,8 +330,10 @@ try:
 
     latest_dates = [pd.Timestamp(frame.index[-1]).date().isoformat() for frame in daily.values() if frame is not None and not frame.empty]
     last_data_date = max(latest_dates) if latest_dates else "Unavailable"
-    st.caption(f"Last data date: {last_data_date} · Yahoo Finance daily data refreshes every 5 minutes.")
-    st.info("Price integrity: Data date, Open, High, Low and Latest price are taken from the same Yahoo Finance daily candle. Previous close is the immediately preceding available trading session. Latest price is the latest completed daily close, not a live intraday quote; no sessions or dates are mixed.")
+    st.caption(f"Requested data date: {TARGET_DATA_DATE} · Rows shown: {len(market)} · Yahoo Finance daily data refreshes every 5 minutes.")
+    if market["Data date"].nunique() != 1 or market["Data date"].iloc[0] != TARGET_DATA_DATE:
+        st.error("Date validation failed: the table contains a session other than the requested date.")
+    st.info(f"Date lock: all displayed stock rows are restricted to {TARGET_DATA_DATE}. Stocks without a Yahoo Finance candle for that exact date are omitted; the app will not substitute 20-Dec or another older session. Open, High, Low and Close come from that same daily candle.")
 
 except Exception as error:
     st.error(f"Unable to load the Nifty 500 lists: {error}")
