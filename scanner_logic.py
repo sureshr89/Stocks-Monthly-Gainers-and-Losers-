@@ -11,7 +11,7 @@ def detect_reversal_setup(p3, p2, p1, pattern_bar):
 
     o_prev, h_prev, l_prev, c_prev = values(p1)
     o_pat, h_pat, l_pat, c_pat = values(pattern_bar)
-    o_first, _, l_first, c_first = values(p2)
+    o_first, h_first, l_first, c_first = values(p2)
     body_prev = abs(c_prev - o_prev)
     body_pat = abs(c_pat - o_pat)
 
