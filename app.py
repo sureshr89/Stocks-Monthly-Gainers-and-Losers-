@@ -8,7 +8,7 @@ import pandas as pd
 import requests
 import streamlit as st
 from streamlit_autorefresh import st_autorefresh
-from dhan_data import get_dhan_client, get_dhan_history, get_mcx_live_quotes
+from dhan_data import get_dhan_client, get_dhan_history, get_mcx_live_quotes, get_nifty_index_quote
 
 from scanner_logic import (detect_reversal_setup, confirm_immediate_breakout, fetch_constituent_safely, parse_constituents_csv, latest_common_timestamp, valid_stop_for_direction, confirm_pattern_volume, validate_ohlcv)
 
@@ -343,6 +343,28 @@ except Exception as exc:
     st.stop()
 
 nifty = get_market_direction(get_nifty_breadth())
+@st.cache_data(ttl=15, show_spinner=False)
+def load_nifty_index_quote():
+    return get_nifty_index_quote()
+
+
+st.subheader("NIFTY 50 · PRICE PERFORMANCE")
+try:
+    index_quote = load_nifty_index_quote()
+    p1, p2 = st.columns(2)
+    p1.metric(
+        "Nifty open → LTP",
+        f'{index_quote["open_change_pct"]:+.2f}%',
+        f'LTP ₹{index_quote["ltp"]:,.2f} · Open ₹{index_quote["open"]:,.2f}',
+    )
+    p2.metric(
+        "Previous close → LTP",
+        f'{index_quote["previous_close_change_pct"]:+.2f}%',
+        f'LTP ₹{index_quote["ltp"]:,.2f} · Prev close ₹{index_quote["previous_close"]:,.2f}',
+    )
+except Exception as exc:
+    st.warning(f"Nifty index quote unavailable: {type(exc).__name__}: {str(exc)[:180]}")
+
 st.subheader("NIFTY MARKET BIAS")
 breadth = nifty["breadth"]
 ratio = breadth["ratio"]
