@@ -307,8 +307,8 @@ st.markdown(
     [data-testid="stMetric"] { background: var(--secondary-background-color); border: 1px solid rgba(128,128,128,.16); border-radius: 9px; padding: 9px 11px; }
     [data-testid="stMetricLabel"] { font-size: .72rem; line-height: 1.1; }
     [data-testid="stMetricValue"] { font-size: 1.22rem; line-height: 1.2; }
-    h1 { font-size: 1.8rem !important; letter-spacing: -.045em; padding-bottom: 0 !important; }
-    .brand-title { font-weight: 850; background: linear-gradient(90deg,#22c55e 0%,#38bdf8 48%,#f59e0b 100%); -webkit-background-clip: text; background-clip: text; color: transparent; }
+    h1 { font-size: 1.8rem !important; line-height: 1.4 !important; letter-spacing: -.035em; padding: .22rem 0 .42rem !important; margin: .18rem 0 .12rem !important; overflow: visible !important; }
+    .brand-title { display: block; min-height: 2.5rem; line-height: 1.4 !important; padding: .12rem 0 .28rem !important; overflow: visible !important; font-weight: 850; background: linear-gradient(90deg,#22c55e 0%,#38bdf8 48%,#f59e0b 100%); -webkit-background-clip: text; background-clip: text; -webkit-text-fill-color: transparent; color: transparent; }
     h2 { font-size: 1.12rem !important; letter-spacing: -.02em; margin: .45rem 0 .1rem !important; }
     h3 { font-size: .96rem !important; }
     p, li, label, [data-testid="stCaptionContainer"] { font-size: .79rem; line-height: 1.42; }
@@ -324,7 +324,7 @@ st.markdown(
     hr { margin: .4rem 0 !important; }
     @media (max-width: 640px) {
       .block-container { padding: .55rem .65rem .8rem; }
-      h1 { font-size: 1.25rem !important; }
+      h1 { font-size: 1.25rem !important; line-height: 1.4 !important; min-height: 1.9rem; }
       [data-testid="stMetric"] { padding: 7px 8px; }
       [data-testid="stMetricValue"] { font-size: 1rem; }
       .signal-buy, .signal-sell { padding: 8px; overflow-wrap: anywhere; }
