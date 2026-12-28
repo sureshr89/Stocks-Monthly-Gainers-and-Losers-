@@ -196,7 +196,7 @@ def get_market_direction(breadth: dict) -> dict:
         bar_end = pd.Timestamp(reference_time) + pd.Timedelta(minutes=5)
         stale = (pd.Timestamp.now(tz=IST) - bar_end).total_seconds() > 15 * 60
     if breadth["coverage"] < MIN_BREADTH_COVERAGE:
-        direction, reason = "UNAVAILABLE", "Insufficient synchronized Nifty 50 breadth coverage (need at least {MIN_BREADTH_COVERAGE} constituents)"
+        direction, reason = "UNAVAILABLE", f"Insufficient synchronized Nifty 50 breadth coverage (need at least {MIN_BREADTH_COVERAGE} constituents)"
     elif stale:
         direction, reason = "UNAVAILABLE", "Synchronized breadth candle is older than 15 minutes"
     elif a > d:
