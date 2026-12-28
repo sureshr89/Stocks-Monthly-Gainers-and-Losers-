@@ -229,13 +229,11 @@ def scan_stock(name: str, symbol: str, nifty_direction: str, breadth_reference_t
         "Signal Time (IST)": "—", "Detected At (IST)": detected_at.strftime("%d %b %Y %H:%M:%S"),
         "Signal Age (min)": None, "Entry": None, "Stop Loss": None, "Exit / Target (1:2)": None,
         "Position Size (shares)": 0, "Planned Risk (₹)": 0.0, "Volume vs prior 5x": None, "LTP": None,
-        "Reason": "No confirmed reversal pattern on the latest completed 5-minute candles",
+        "Reason": "No reversal pattern followed by a confirmed next-candle breakout",
     }
     try:
         candles = load_history(symbol)
         if breadth_reference_time is not None:
-            # Evaluate the stock on the exact same completed 5-minute bar used
-            # for Nifty breadth, even if Yahoo has newer bars for this symbol.
             reference_bar = pd.Timestamp(breadth_reference_time)
             candles = candles.loc[candles.index <= reference_bar]
             if candles.empty or candles.index[-1] != reference_bar:
@@ -244,127 +242,170 @@ def scan_stock(name: str, symbol: str, nifty_direction: str, breadth_reference_t
                 return base
         if len(candles) < 6:
             base["Signal"] = "NO DATA"
-            base["Reason"] = "Need at least six completed 5-minute candles through the synchronized breadth candle"
+            base["Reason"] = "Need six completed 5-minute candles for pattern, breakout and volume checks"
             return base
-        a, b, current, last = [candles.iloc[i] for i in (-4, -3, -2, -1)]
-        stamp = candles.index[-1] + pd.Timedelta(minutes=5)
-        age = max(0.0, (pd.Timestamp.now(tz=IST) - stamp).total_seconds() / 60)
-        base["Signal Time (IST)"] = stamp.strftime("%d %b %Y %H:%M:%S")
+
+        # Pattern is always the penultimate completed candle. The latest
+        # completed candle is the one and only immediate breakout candle.
+        p3, p2, p1, pattern_bar, breakout = [candles.iloc[i] for i in (-5, -4, -3, -2, -1)]
+        pattern_time = candles.index[-2]
+        signal_time = candles.index[-1] + pd.Timedelta(minutes=5)
+        age = max(0.0, (pd.Timestamp.now(tz=IST) - signal_time).total_seconds() / 60)
+        base["Signal Time (IST)"] = signal_time.strftime("%d %b %Y %H:%M:%S")
         base["Signal Age (min)"] = round(age, 1)
         base["Freshness"] = "FRESH" if age <= 10 else "STALE"
 
         def ohlc(row):
             return tuple(map(float, (row["Open"], row["High"], row["Low"], row["Close"])))
 
-        o1, h1, l1, c1 = ohlc(current)
-        o2, h2, l2, c2 = ohlc(last)
-        oa, ha, la, ca = ohlc(b)
-        body1, body2 = abs(c1-o1), abs(c2-o2)
-        # Strict full-range engulfing: candle 2 must engulf candle 1's body AND wick range.
-        # Bullish: previous red, current green; current body covers previous body,
-        # current low <= previous low, and current high >= previous high.
+        o_prev, h_prev, l_prev, c_prev = ohlc(p1)
+        o_pat, h_pat, l_pat, c_pat = ohlc(pattern_bar)
+        o_first, h_first, l_first, c_first = ohlc(p2)
+        o_mid, h_mid, l_mid, c_mid = ohlc(p1)
+        body_prev = abs(c_prev - o_prev)
+        body_pat = abs(c_pat - o_pat)
+
+        # Engulfing: pattern candle must reverse the prior candle, engulf its
+        # real body and full high/low range, and have a larger real body.
         bullish_engulf = (
-            c1 < o1 and c2 > o2
-            and o2 <= c1 and c2 >= o1
-            and l2 <= l1 and h2 >= h1
-            and body2 > body1
+            c_prev < o_prev and c_pat > o_pat
+            and o_pat <= c_prev and c_pat >= o_prev
+            and l_pat <= l_prev and h_pat >= h_prev
+            and body_pat > body_prev
         )
-        # Bearish: previous green, current red; current body covers previous body,
-        # current low <= previous low, and current high >= previous high.
         bearish_engulf = (
-            c1 > o1 and c2 < o2
-            and o2 >= c1 and c2 <= o1
-            and l2 <= l1 and h2 >= h1
-            and body2 > body1
-        )
-        # Three-candle stars: first candle establishes direction, middle is small,
-        # and the final candle must reverse with a meaningful body and close past
-        # the first candle's midpoint.
-        first_body = abs(ca-oa)
-        morning_star = (
-            ca < oa and first_body > 0
-            and body1 <= 0.5*first_body
-            and c2 > o2 and body2 > body1
-            and c2 > (oa+ca)/2
-        )
-        evening_star = (
-            ca > oa and first_body > 0
-            and body1 <= 0.5*first_body
-            and c2 < o2 and body2 > body1
-            and c2 < (oa+ca)/2
+            c_prev > o_prev and c_pat < o_pat
+            and o_pat >= c_prev and c_pat <= o_prev
+            and l_pat <= l_prev and h_pat >= h_prev
+            and body_pat > body_prev
         )
 
-        # Hammer / Shooting Star: validate wick geometry and require a clear
-        # two-step preceding move into the reversal candle.
-        candle_range = max(h2-l2, 0.000001)
-        upper_wick = h2-max(o2,c2)
-        lower_wick = min(o2,c2)-l2
-        body_floor = max(body2, 0.000001)
-        small_body = 0 < body2 <= 0.35*candle_range
-        prior_a_close = float(a["Close"])
-        downtrend_before_hammer = prior_a_close > ca > c1
-        uptrend_before_shooting_star = prior_a_close < ca < c1
+        # Three-candle stars end on the pattern candle (-2).
+        first_body = abs(c_first - o_first)
+        morning_star = (
+            c_first < o_first and first_body > 0
+            and abs(c_mid - o_mid) <= 0.5 * first_body
+            and c_pat > o_pat and body_pat > abs(c_mid - o_mid)
+            and c_pat > (o_first + c_first) / 2
+        )
+        evening_star = (
+            c_first > o_first and first_body > 0
+            and abs(c_mid - o_mid) <= 0.5 * first_body
+            and c_pat < o_pat and body_pat > abs(c_mid - o_mid)
+            and c_pat < (o_first + c_first) / 2
+        )
+
+        # Hammer / Shooting Star geometry on the pattern candle.
+        pattern_range = max(h_pat - l_pat, 0.000001)
+        upper_wick = h_pat - max(o_pat, c_pat)
+        lower_wick = min(o_pat, c_pat) - l_pat
+        small_body = 0 < body_pat <= 0.35 * pattern_range
+        preceding_close_1 = float(p3["Close"])
+        preceding_close_2 = float(p2["Close"])
+        prior_downtrend = preceding_close_1 > preceding_close_2
+        prior_uptrend = preceding_close_1 < preceding_close_2
         hammer = (
-            small_body
-            and lower_wick >= 2*body_floor
-            and upper_wick <= body_floor
-            and downtrend_before_hammer
+            small_body and lower_wick >= 2 * body_pat
+            and upper_wick <= body_pat and prior_downtrend
         )
         shooting_star = (
-            small_body
-            and upper_wick >= 2*body_floor
-            and lower_wick <= body_floor
-            and uptrend_before_shooting_star
+            small_body and upper_wick >= 2 * body_pat
+            and lower_wick <= body_pat and prior_uptrend
         )
 
         setup = None
         if bullish_engulf:
-            setup = ("Bullish Engulfing", "BUY", min(l1,l2), "Two-candle bullish engulfing reversal")
+            setup = ("Bullish Engulfing", "BUY", l_pat, "Strict bullish engulfing; waiting for next-candle breakout")
         elif bearish_engulf:
-            setup = ("Bearish Engulfing", "SELL", max(h1,h2), "Two-candle bearish engulfing reversal")
+            setup = ("Bearish Engulfing", "SELL", h_pat, "Strict bearish engulfing; waiting for next-candle breakout")
         elif morning_star:
-            setup = ("Morning Star", "BUY", min(la,l1,l2), "Three-candle bullish reversal")
+            setup = ("Morning Star", "BUY", min(l_first, l_mid, l_pat), "Morning Star; waiting for next-candle breakout")
         elif evening_star:
-            setup = ("Evening Star", "SELL", max(ha,h1,h2), "Three-candle bearish reversal")
+            setup = ("Evening Star", "SELL", max(h_first, h_mid, h_pat), "Evening Star; waiting for next-candle breakout")
         elif hammer:
-            setup = ("Hammer", "BUY", l2, "Hammer after a short-term decline")
+            setup = ("Hammer", "BUY", l_pat, "Hammer after a preceding decline; waiting for next-candle breakout")
         elif shooting_star:
-            setup = ("Shooting Star", "SELL", h2, "Shooting star after a short-term rise")
+            setup = ("Shooting Star", "SELL", h_pat, "Shooting Star after a preceding rise; waiting for next-candle breakout")
 
-        base["LTP"] = round(c2, 2)
+        breakout_close = float(breakout["Close"])
+        base["LTP"] = round(breakout_close, 2)
         if setup is None:
             return base
+
         pattern, direction, stop, reason = setup
-        # The signal candle's volume must exceed each of the five immediately
-        # preceding completed 5-minute candles. Missing volume fails closed.
-        previous_five_volumes = pd.to_numeric(candles["Volume"].iloc[-6:-1], errors="coerce")
-        signal_volume = pd.to_numeric(pd.Series([last.get("Volume")]), errors="coerce").iloc[0]
-        volume_baseline = float(previous_five_volumes.max()) if len(previous_five_volumes) == 5 and previous_five_volumes.notna().all() else None
-        volume_multiple = (float(signal_volume) / volume_baseline) if volume_baseline and pd.notna(signal_volume) else None
-        base["Volume vs prior 5x"] = round(volume_multiple, 2) if volume_multiple is not None else None
-        volume_confirmed = (
-            len(previous_five_volumes) == 5
-            and previous_five_volumes.notna().all()
-            and pd.notna(signal_volume)
-            and signal_volume > previous_five_volumes.max()
-        )
         base["Signal Name"] = pattern
-        if not volume_confirmed:
+        base["Reversal"] = "Bullish reversal" if direction == "BUY" else "Bearish reversal"
+
+        # Breakout is mandatory on the immediately following completed candle.
+        breakout_confirmed = (
+            breakout_close > h_pat if direction == "BUY"
+            else breakout_close < l_pat
+        )
+        if not breakout_confirmed:
             base["Signal"] = "FILTERED"
             base["Reason"] = (
-                f"{pattern} filtered: latest candle volume is not greater than "
-                "each of the previous five completed 5-minute candles, or volume data is missing"
+                f"{pattern} detected on {pattern_time.strftime('%H:%M')} but next completed "
+                f"candle did not close {'above pattern high' if direction == 'BUY' else 'below pattern low'}"
             )
-            base["LTP"] = round(c2, 2)
             return base
-        base["Reversal"] = "Bullish reversal" if direction == "BUY" else "Bearish reversal"
-        allowed = "BULLISH" if direction == "BUY" else "BEARISH"
-        if nifty_direction != allowed:
+
+        # EMA 9 is calculated using completed 5-minute closes, including breakout.
+        ema9 = candles["Close"].ewm(span=9, adjust=False).mean().iloc[-1]
+        if pd.isna(ema9):
             base["Signal"] = "FILTERED"
-            base["Reason"] = f"{pattern} filtered: Nifty is {nifty_direction}; only {allowed} aligned signals are allowed"
+            base["Reason"] = f"{pattern} breakout rejected: EMA 9 unavailable"
             return base
-        entry = c2
-        risk = abs(entry-stop)
+        ema_ok = breakout_close > float(ema9) if direction == "BUY" else breakout_close < float(ema9)
+        if not ema_ok:
+            base["Signal"] = "FILTERED"
+            base["Reason"] = f"{pattern} breakout rejected: close is not {'above' if direction == 'BUY' else 'below'} 5-minute EMA 9"
+            return base
+
+        # Use the first completed 5-minute candle of this stock's current IST session.
+        today = datetime.now(IST).date()
+        today_candles = candles[[ts.date() == today for ts in candles.index]]
+        if today_candles.empty:
+            base["Signal"] = "FILTERED"
+            base["Reason"] = f"{pattern} breakout rejected: today's stock opening candle is unavailable"
+            return base
+        stock_today_open = float(today_candles["Open"].iloc[0])
+        open_ok = breakout_close > stock_today_open if direction == "BUY" else breakout_close < stock_today_open
+        if not open_ok:
+            base["Signal"] = "FILTERED"
+            base["Reason"] = f"{pattern} breakout rejected: close is not {'above' if direction == 'BUY' else 'below'} this stock's today's open"
+            return base
+
+        # Breakout volume must exceed each of the five candles immediately before it.
+        prior_volumes = pd.to_numeric(candles["Volume"].iloc[-6:-1], errors="coerce")
+        breakout_volume = pd.to_numeric(pd.Series([breakout.get("Volume")]), errors="coerce").iloc[0]
+        volume_baseline = (
+            float(prior_volumes.max())
+            if len(prior_volumes) == 5 and prior_volumes.notna().all()
+            else None
+        )
+        volume_multiple = (
+            float(breakout_volume) / volume_baseline
+            if volume_baseline is not None and volume_baseline > 0 and pd.notna(breakout_volume)
+            else None
+        )
+        base["Volume vs prior 5x"] = round(volume_multiple, 2) if volume_multiple is not None else None
+        volume_ok = (
+            len(prior_volumes) == 5 and prior_volumes.notna().all()
+            and pd.notna(breakout_volume) and breakout_volume > prior_volumes.max()
+        )
+        if not volume_ok:
+            base["Signal"] = "FILTERED"
+            base["Reason"] = f"{pattern} breakout rejected: breakout volume must exceed each of the previous five completed candles"
+            return base
+
+        allowed_direction = "BULLISH" if direction == "BUY" else "BEARISH"
+        if nifty_direction != allowed_direction:
+            base["Signal"] = "FILTERED"
+            base["Reason"] = f"{pattern} breakout rejected: Nifty is {nifty_direction}; only {allowed_direction} aligned signals are allowed"
+            return base
+
+        entry = breakout_close
+        risk = abs(entry - stop)
         if risk <= 0:
             base["Signal"] = "INVALID SETUP"
             base["Reason"] = "Entry and pattern stop-loss are at the same price"
@@ -372,15 +413,17 @@ def scan_stock(name: str, symbol: str, nifty_direction: str, breadth_reference_t
         qty = int(2000 // risk)
         if qty < 1:
             base["Signal"] = "POSITION SIZE TOO SMALL"
-            base["Entry"] = round(entry,2)
-            base["Stop Loss"] = round(stop,2)
+            base["Entry"] = round(entry, 2)
+            base["Stop Loss"] = round(stop, 2)
             base["Reason"] = "One share would exceed the ₹2,000 planned-risk limit"
             return base
-        target = entry + 2*risk if direction == "BUY" else entry - 2*risk
+
+        target = entry + 2 * risk if direction == "BUY" else entry - 2 * risk
         base.update({
-            "Signal": direction, "Entry": round(entry,2), "Stop Loss": round(stop,2),
-            "Exit / Target (1:2)": round(target,2), "Position Size (shares)": qty,
-            "Planned Risk (₹)": round(qty*risk,2), "Reason": reason,
+            "Signal": direction, "Entry": round(entry, 2), "Stop Loss": round(stop, 2),
+            "Exit / Target (1:2)": round(target, 2), "Position Size (shares)": qty,
+            "Planned Risk (₹)": round(qty * risk, 2),
+            "Reason": reason.replace("waiting for next-candle breakout", "confirmed by next-candle breakout"),
         })
         return base
     except Exception as exc:
@@ -560,28 +603,27 @@ with st.expander("Why other stocks did not qualify"):
 with st.expander("Signal rules"):
     st.markdown(
         """
-        **Volume confirmation (required for every pattern)**
-        - The latest completed 5-minute signal candle's volume must be strictly greater than the volume of each of the five immediately preceding completed 5-minute candles.
-        - If volume is missing or does not exceed all five candles, the pattern is filtered.
+        **Pattern detection (completed 5-minute candles only)**
+        - Bullish / Bearish Engulfing: reversal candle must engulf the previous real body and full high/low range, with a larger real body.
+        - Hammer / Shooting Star: body at most 35% of range; reversal wick at least 2× body; opposite wick no longer than body; preceding closes must show the relevant trend.
+        - Morning / Evening Star: directional first candle, middle body no more than half the first body, then a larger reversal candle closing beyond the first candle's midpoint.
 
-        **Three reversal patterns in one scanner**
-        - Engulfing: latest candle's real body engulfs the previous body, its Low is at or below the previous Low, its High is at or above the previous High, and its real body is larger.
-        - Hammer: real body is at most 35% of the candle range, lower wick is at least 2× the body, upper wick is no longer than the body, and the two candles before it show lower closes.
-        - Shooting Star: inverse wick structure, with the two candles before it showing higher closes.
-        - Morning Star: bearish first candle, middle body no more than half the first body, then a larger bullish third body closing above the first candle's midpoint.
-        - Evening Star: inverse of Morning Star, with a larger bearish third body closing below the first candle's midpoint.
+        **Mandatory next-candle breakout**
+        - Pattern must form on the penultimate completed candle; the immediately following completed candle is the breakout candle.
+        - BUY only if breakout candle closes strictly above pattern high. SELL only if it closes strictly below pattern low. No breakout means no signal.
 
-        **Nifty direction filter (breadth only; no EMA)**
-        - Nifty BULLISH (advances exceed declines): BUY signals only.
-        - Nifty BEARISH (declines exceed advances): SELL signals only.
-        - Equal advances and declines, or insufficient breadth coverage: no trades are approved.
+        **Breakout filters (all mandatory)**
+        - BUY breakout close above 5-minute EMA 9 and above this stock's own first completed candle open today.
+        - SELL breakout close below 5-minute EMA 9 and below this stock's own first completed candle open today.
+        - Breakout candle volume must be strictly greater than each of the five immediately preceding completed 5-minute candles. Missing volume fails closed.
+        - Nifty breadth: advances > declines permits BUY only; declines > advances permits SELL only. Equal, stale or fewer than 40 constituents blocks both.
 
         **Trade plan**
-        - Entry: close of the completed pattern candle.
-        - Stop loss: pattern low for BUY or pattern high for SELL.
-        - Exit / target: 1:2 risk/reward.
-        - Position size: floor(₹2,000 divided by entry-to-stop distance), cash-equity shares.
-        - Up to three qualifying signals are retained across automatic refreshes. Each new unique signal replaces the oldest when all three slots are occupied. The retained list resets when Nifty A/D direction changes, becomes mixed, or is unavailable.
+        - Entry: breakout candle close.
+        - Stop loss: pattern candle low for BUY / pattern candle high for SELL; Morning / Evening Star uses the full three-candle pattern range.
+        - Target: 1:2 risk/reward.
+        - Position size: floor(₹2,000 divided by absolute entry-to-stop distance), whole cash-equity shares.
+        - Up to three fresh signals are retained; the list clears if Nifty direction changes, becomes mixed or unavailable.
         """
     )
 
