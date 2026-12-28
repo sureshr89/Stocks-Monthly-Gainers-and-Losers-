@@ -191,15 +191,44 @@ def scan_stock(name: str, symbol: str, nifty_direction: str) -> dict:
             and l2 <= l1 and h2 >= h1
             and body2 > body1
         )
+        # Three-candle stars: first candle establishes direction, middle is small,
+        # and the final candle must reverse with a meaningful body and close past
+        # the first candle's midpoint.
         first_body = abs(ca-oa)
-        morning_star = ca < oa and first_body > 0 and body1 <= 0.5*first_body and c2 > o2 and c2 > (oa+ca)/2
-        evening_star = ca > oa and first_body > 0 and body1 <= 0.5*first_body and c2 < o2 and c2 < (oa+ca)/2
+        morning_star = (
+            ca < oa and first_body > 0
+            and body1 <= 0.5*first_body
+            and c2 > o2 and body2 > body1
+            and c2 > (oa+ca)/2
+        )
+        evening_star = (
+            ca > oa and first_body > 0
+            and body1 <= 0.5*first_body
+            and c2 < o2 and body2 > body1
+            and c2 < (oa+ca)/2
+        )
+
+        # Hammer / Shooting Star: validate wick geometry and require a clear
+        # two-step preceding move into the reversal candle.
         candle_range = max(h2-l2, 0.000001)
         upper_wick = h2-max(o2,c2)
         lower_wick = min(o2,c2)-l2
-        small_body = body2 <= 0.35*candle_range
-        hammer = small_body and lower_wick >= 2*max(body2,0.000001) and upper_wick <= max(body2,0.000001) and last["Close"] < a["Close"]
-        shooting_star = small_body and upper_wick >= 2*max(body2,0.000001) and lower_wick <= max(body2,0.000001) and last["Close"] > a["Close"]
+        body_floor = max(body2, 0.000001)
+        small_body = 0 < body2 <= 0.35*candle_range
+        downtrend_before_hammer = ca > cb > c1
+        uptrend_before_shooting_star = ca < cb < c1
+        hammer = (
+            small_body
+            and lower_wick >= 2*body_floor
+            and upper_wick <= body_floor
+            and downtrend_before_hammer
+        )
+        shooting_star = (
+            small_body
+            and upper_wick >= 2*body_floor
+            and lower_wick <= body_floor
+            and uptrend_before_shooting_star
+        )
 
         setup = None
         if bullish_engulf:
@@ -381,8 +410,10 @@ with st.expander("Signal rules"):
         """
         **Three reversal patterns in one scanner**
         - Engulfing: latest candle's real body engulfs the previous body, its Low is at or below the previous Low, its High is at or above the previous High, and its real body is larger.
-        - Hammer / Shooting Star: small body with a long lower / upper wick, plus a short-term prior-price-direction check.
-        - Morning / Evening Star: three candles; small middle body and third candle closes beyond the first candle's midpoint.
+        - Hammer: real body is at most 35% of the candle range, lower wick is at least 2× the body, upper wick is no longer than the body, and the two candles before it show lower closes.
+        - Shooting Star: inverse wick structure, with the two candles before it showing higher closes.
+        - Morning Star: bearish first candle, middle body no more than half the first body, then a larger bullish third body closing above the first candle's midpoint.
+        - Evening Star: inverse of Morning Star, with a larger bearish third body closing below the first candle's midpoint.
 
         **Nifty direction filter (breadth only; no EMA)**
         - Nifty BULLISH (advances exceed declines): BUY signals only.
