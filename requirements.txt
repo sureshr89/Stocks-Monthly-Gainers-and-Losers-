@@ -3,4 +3,3 @@ pandas>=2.0.0
 requests>=2.31.0
 streamlit-autorefresh>=1.0.1
 pytest>=8.0.0
-growwapi>=1.0.0
