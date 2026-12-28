@@ -178,6 +178,34 @@ def get_mcx_front_contracts():
         raise RuntimeError("No requested active MCX FUTCOM contracts found in Dhan instrument master")
     return pd.DataFrame(chosen)
 
+def get_mcx_history(security_id, interval="15", days=5):
+    """Fetch 15-minute OHLCV for one resolved MCX FUTCOM contract."""
+    if str(interval) not in {"15"}:
+        raise ValueError("MCX scanner supports completed 15-minute candles only")
+    now = datetime.now(IST)
+    start = now - timedelta(days=max(2, min(int(days), 30)))
+    payload = {
+        "securityId": str(security_id), "exchangeSegment": "MCX_COMM",
+        "instrument": "FUTCOM", "interval": str(interval), "oi": False,
+        "fromDate": start.strftime("%Y-%m-%d %H:%M:%S"),
+        "toDate": now.strftime("%Y-%m-%d %H:%M:%S"),
+    }
+    response = _post("/charts/intraday", payload)
+    data = response.get("data", response)
+    if not isinstance(data, dict) or not data.get("timestamp"):
+        return pd.DataFrame(columns=["Open", "High", "Low", "Close", "Volume"])
+    keys = ("open", "high", "low", "close", "volume", "timestamp")
+    if any(key not in data for key in keys):
+        raise RuntimeError("Dhan MCX intraday response is missing OHLCV fields")
+    frame = pd.DataFrame({
+        "Open": data["open"], "High": data["high"], "Low": data["low"],
+        "Close": data["close"], "Volume": data["volume"],
+    })
+    ts = pd.to_datetime(pd.to_numeric(data["timestamp"], errors="coerce"), unit="s", utc=True)
+    frame.index = ts.tz_convert(IST)
+    frame.index.name = "Timestamp"
+    return frame.sort_index()
+
 def get_mcx_live_quotes():
     contracts = get_mcx_front_contracts()
     ids = [int(value) for value in contracts["Security ID"]]
