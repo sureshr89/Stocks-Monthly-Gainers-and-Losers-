@@ -5,6 +5,8 @@ import pandas as pd
 from scanner_logic import (
     confirm_immediate_breakout,
     confirm_pattern_volume,
+    confirm_breakout_volume,
+    breakout_volume_ratio,
     validate_ohlcv,
     detect_reversal_setup,
     fetch_constituent_safely,
@@ -91,6 +93,29 @@ class BreakoutTests(unittest.TestCase):
         self.assertFalse(confirm_immediate_breakout("HOLD", 110, 100, 90))
 
 
+class BreakoutVolumeTests(unittest.TestCase):
+    def test_example_volume_ratio_passes(self):
+        prior = [10000, 12000, 11000, 13000, 14000]
+        passed, ratio = confirm_breakout_volume(prior, 25000)
+        self.assertTrue(passed)
+        self.assertAlmostEqual(ratio, 25000 / 12000, places=6)
+
+    def test_exact_1_75_threshold_passes(self):
+        self.assertEqual(breakout_volume_ratio([10000] * 5, 17500), 1.75)
+        self.assertTrue(confirm_breakout_volume([10000] * 5, 17500)[0])
+
+    def test_below_1_75_threshold_fails(self):
+        self.assertFalse(confirm_breakout_volume([10000] * 5, 17499)[0])
+
+    def test_missing_or_zero_baseline_fails_closed(self):
+        self.assertFalse(confirm_breakout_volume([10000, 10000, None, 10000, 10000], 30000)[0])
+        self.assertFalse(confirm_breakout_volume([0, 0, 0, 0, 0], 30000)[0])
+
+    def test_non_finite_volume_fails_closed(self):
+        self.assertFalse(confirm_breakout_volume([10000] * 4 + [float("inf")], 30000)[0])
+        self.assertFalse(confirm_breakout_volume([10000] * 5, float("inf"))[0])
+
+
 class ConstituentFailureTests(unittest.TestCase):
     def test_history_exception_is_isolated_as_missing_data(self):
         result = fetch_constituent_safely(
@@ -154,10 +179,6 @@ class BreadthTimestampTests(unittest.TestCase):
         self.assertIsNone(latest_common_timestamp(frames))
 
 
-if __name__ == "__main__":
-    unittest.main()
-
-
 
 class OhlcvValidationTests(unittest.TestCase):
     def test_valid_ohlcv_passes(self):
@@ -215,3 +236,7 @@ class ScannerSafetyTests(unittest.TestCase):
     def test_broad_bullish_and_bearish_breadth(self):
         self.assertEqual(classify_breadth(32, 10, 8)[0], "BULLISH")
         self.assertEqual(classify_breadth(10, 32, 8)[0], "BEARISH")
+
+
+if __name__ == "__main__":
+    unittest.main()
