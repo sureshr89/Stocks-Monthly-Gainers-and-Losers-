@@ -758,7 +758,7 @@ sound_html = f"""
         const gain = audio.createGain();
         osc.type = "sine"; osc.frequency.value = 880;
         gain.gain.setValueAtTime(0.0001, now + offset);
-        gain.gain.exponentialRampToValueAtTime(0.16, now + offset + 0.02);
+        gain.gain.exponentialRampToValueAtTime(0.22, now + offset + 0.02);
         gain.gain.exponentialRampToValueAtTime(0.0001, now + offset + 0.16);
         osc.connect(gain); gain.connect(audio.destination);
         osc.start(now + offset); osc.stop(now + offset + 0.17);
