@@ -68,7 +68,7 @@ def completed_intraday_candles(frame: pd.DataFrame) -> pd.DataFrame:
     if not validate_ohlcv(frame):
         return pd.DataFrame()
     now = pd.Timestamp.now(tz=IST)
-    return frame[(frame.index + pd.Timedelta(minutes=5)) <= now]
+    return frame[(frame.index + pd.Timedelta('5min')) <= now]
 
 
 @st.cache_data(ttl=30, show_spinner=False)
@@ -128,7 +128,7 @@ def get_market_direction(breadth: dict) -> dict:
     reference_time = breadth.get("reference_time")
     stale = True
     if reference_time:
-        bar_end = pd.Timestamp(reference_time) + pd.Timedelta(minutes=5)
+        bar_end = pd.Timestamp(reference_time) + pd.Timedelta('5min')
         stale = (pd.Timestamp.now(tz=IST) - bar_end).total_seconds() > 15 * 60
     if breadth["coverage"] < MIN_BREADTH_COVERAGE:
         direction, reason = "UNAVAILABLE", f"Insufficient synchronized Nifty 50 breadth coverage (need at least {MIN_BREADTH_COVERAGE} constituents)"
@@ -180,7 +180,7 @@ def scan_stock(name: str, symbol: str, nifty_direction: str, breadth_reference_t
         # completed candle is the one and only immediate breakout candle.
         p3, p2, p1, pattern_bar, breakout = [candles.iloc[i] for i in (-5, -4, -3, -2, -1)]
         pattern_time = candles.index[-2]
-        signal_time = candles.index[-1] + pd.Timedelta(minutes=5)
+        signal_time = candles.index[-1] + pd.Timedelta('5min')
         age = max(0.0, (pd.Timestamp.now(tz=IST) - signal_time).total_seconds() / 60)
         base["Signal Time (IST)"] = signal_time.strftime("%d %b %Y %H:%M:%S")
         base["Signal Age (min)"] = round(age, 1)
