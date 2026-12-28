@@ -29,7 +29,7 @@ def detect_reversal_setup(p3, p2, p1, pattern_bar):
     )
 
     first_body = abs(c_first - o_first)
-    o_mid, _, l_mid, c_mid = values(p1)
+    o_mid, h_mid, l_mid, c_mid = values(p1)
     morning_star = (
         c_first < o_first and first_body > 0
         and abs(c_mid - o_mid) <= 0.5 * first_body
@@ -119,3 +119,16 @@ def parse_constituents_csv(csv_text):
             pairs.append((name, symbol))
             seen.add(symbol)
     return pairs
+
+
+
+def latest_common_timestamp(frames):
+    """Return the latest timestamp shared by every constituent frame."""
+    if not frames or any(frame is None or frame.empty for frame in frames):
+        return None
+    common = set(frames[0].index)
+    for frame in frames[1:]:
+        common.intersection_update(frame.index)
+        if not common:
+            return None
+    return max(common)
