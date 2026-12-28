@@ -447,32 +447,4 @@ else:
 st.subheader("🟠 MCX · COMMODITIES")
 st.caption("MCX scanner will appear here once the Groww feed, contracts and rules are connected.")
 
-with st.expander("Strategy rules", expanded=True):
-    st.markdown(
-        """
-        **1. Reversal pattern — penultimate completed 5-minute candle**
-        - Engulfing: opposite-colour reversal candle engulfs the prior full high-low range and real body; its body is larger.
-        - Hammer / Shooting Star: body ≤35% of range; reversal wick ≥2× body; opposite wick ≤ body; preceding trend required.
-        - Morning / Evening Star: directional first candle, middle body ≤50% of first body, then a larger reversal candle closing beyond the first-candle midpoint.
-        - Piercing / Dark Cloud: opens beyond the prior candle range and closes through its midpoint.
-        - Tweezer: opposite-colour candles with matching lows/highs within 0.05% (minimum ₹0.01).
-
-        **2. Pattern volume**
-        - Key reversal candle volume must exceed the preceding pattern candle's volume.
-
-        **3. Immediate breakout — next completed candle only**
-        - BUY: close above pattern high. SELL: close below pattern low.
-        - Breakout volume must exceed each of the previous five completed candles.
-
-        **4. Market and session filters**
-        - All six bars must be from today's session; the 09:15 opening candle must be present.
-        - BUY above the stock's open; SELL below it.
-        - All 50 Nifty constituents need a common, recent candle. Advances greater than declines allow BUY; declines greater than advances allow SELL. Mixed, stale or incomplete breadth blocks signals.
-
-        **5. Trade levels**
-        - Entry: breakout close. Stop: pattern low/high (full three-candle range for Star patterns).
-        - Target: 1:2 risk/reward. Quantity: floor(₹2,000 divided by entry-to-stop risk), whole shares.
-        """
-    )
-
 st.caption("Verify every setup with your broker before trading. Risk can exceed the planned amount due to gaps, slippage and charges.")
