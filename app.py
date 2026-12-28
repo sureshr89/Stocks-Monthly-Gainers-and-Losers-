@@ -9,6 +9,8 @@ import streamlit as st
 import yfinance as yf
 from streamlit_autorefresh import st_autorefresh
 
+from scanner_logic import detect_reversal_setup, confirm_immediate_breakout, fetch_constituent_safely
+
 st.set_page_config(
     page_title="Nifty 100 Reversal Scanner",
     page_icon="📈",
@@ -214,13 +216,16 @@ def get_nifty_breadth() -> dict:
     timestamp_counts = {}
     missing = 0
 
-    def fetch_constituent(item):
-        _, symbol = item
-        return symbol, load_previous_close(symbol), load_history(symbol)
-
-    # Bound concurrency to reduce cold-start latency without flooding Yahoo Finance.
+    # A single Yahoo Finance request failure must not abort the entire breadth scan.
+    # Each failed constituent is represented as missing data; the 80-stock
+    # synchronized-coverage requirement below remains unchanged.
     with ThreadPoolExecutor(max_workers=8) as executor:
-        constituent_data = list(executor.map(fetch_constituent, STOCKS))
+        constituent_data = list(executor.map(
+            lambda item: fetch_constituent_safely(
+                item, load_previous_close, load_history, pd.DataFrame
+            ),
+            STOCKS,
+        ))
 
     for symbol, previous_close, candles in constituent_data:
         if previous_close is None or candles.empty:
@@ -325,75 +330,7 @@ def scan_stock(name: str, symbol: str, nifty_direction: str, breadth_reference_t
         def ohlc(row):
             return tuple(map(float, (row["Open"], row["High"], row["Low"], row["Close"])))
 
-        o_prev, h_prev, l_prev, c_prev = ohlc(p1)
-        o_pat, h_pat, l_pat, c_pat = ohlc(pattern_bar)
-        o_first, h_first, l_first, c_first = ohlc(p2)
-        o_mid, h_mid, l_mid, c_mid = ohlc(p1)
-        body_prev = abs(c_prev - o_prev)
-        body_pat = abs(c_pat - o_pat)
-
-        # Engulfing: pattern candle must reverse the prior candle, engulf its
-        # real body and full high/low range, and have a larger real body.
-        bullish_engulf = (
-            c_prev < o_prev and c_pat > o_pat
-            and o_pat <= c_prev and c_pat >= o_prev
-            and l_pat <= l_prev and h_pat >= h_prev
-            and body_pat > body_prev
-        )
-        bearish_engulf = (
-            c_prev > o_prev and c_pat < o_pat
-            and o_pat >= c_prev and c_pat <= o_prev
-            and l_pat <= l_prev and h_pat >= h_prev
-            and body_pat > body_prev
-        )
-
-        # Three-candle stars end on the pattern candle (-2).
-        first_body = abs(c_first - o_first)
-        morning_star = (
-            c_first < o_first and first_body > 0
-            and abs(c_mid - o_mid) <= 0.5 * first_body
-            and c_pat > o_pat and body_pat > abs(c_mid - o_mid)
-            and c_pat > (o_first + c_first) / 2
-        )
-        evening_star = (
-            c_first > o_first and first_body > 0
-            and abs(c_mid - o_mid) <= 0.5 * first_body
-            and c_pat < o_pat and body_pat > abs(c_mid - o_mid)
-            and c_pat < (o_first + c_first) / 2
-        )
-
-        # Hammer / Shooting Star geometry on the pattern candle.
-        pattern_range = max(h_pat - l_pat, 0.000001)
-        upper_wick = h_pat - max(o_pat, c_pat)
-        lower_wick = min(o_pat, c_pat) - l_pat
-        small_body = 0 < body_pat <= 0.35 * pattern_range
-        preceding_close_1 = float(p3["Close"])
-        preceding_close_2 = float(p2["Close"])
-        preceding_close_3 = float(p1["Close"])
-        prior_downtrend = preceding_close_1 > preceding_close_2 > preceding_close_3
-        prior_uptrend = preceding_close_1 < preceding_close_2 < preceding_close_3
-        hammer = (
-            small_body and lower_wick >= 2 * body_pat
-            and upper_wick <= body_pat and prior_downtrend
-        )
-        shooting_star = (
-            small_body and upper_wick >= 2 * body_pat
-            and lower_wick <= body_pat and prior_uptrend
-        )
-
-        setup = None
-        if bullish_engulf:
-            setup = ("Bullish Engulfing", "BUY", l_pat, "Strict bullish engulfing; waiting for next-candle breakout")
-        elif bearish_engulf:
-            setup = ("Bearish Engulfing", "SELL", h_pat, "Strict bearish engulfing; waiting for next-candle breakout")
-        elif morning_star:
-            setup = ("Morning Star", "BUY", min(l_first, l_mid, l_pat), "Morning Star; waiting for next-candle breakout")
-        elif evening_star:
-            setup = ("Evening Star", "SELL", max(h_first, h_mid, h_pat), "Evening Star; waiting for next-candle breakout")
-        elif hammer:
-            setup = ("Hammer", "BUY", l_pat, "Hammer after a preceding decline; waiting for next-candle breakout")
-        elif shooting_star:
-            setup = ("Shooting Star", "SELL", h_pat, "Shooting Star after a preceding rise; waiting for next-candle breakout")
+        setup = detect_reversal_setup(p3, p2, p1, pattern_bar)
 
         breakout_close = float(breakout["Close"])
         base["LTP"] = round(breakout_close, 2)
@@ -405,9 +342,8 @@ def scan_stock(name: str, symbol: str, nifty_direction: str, breadth_reference_t
         base["Reversal"] = "Bullish reversal" if direction == "BUY" else "Bearish reversal"
 
         # Breakout is mandatory on the immediately following completed candle.
-        breakout_confirmed = (
-            breakout_close > h_pat if direction == "BUY"
-            else breakout_close < l_pat
+        breakout_confirmed = confirm_immediate_breakout(
+            direction, breakout_close, float(pattern_bar["High"]), float(pattern_bar["Low"])
         )
         if not breakout_confirmed:
             base["Signal"] = "FILTERED"
