@@ -1,5 +1,7 @@
 from __future__ import annotations
 import os
+import threading
+import time
 from datetime import datetime, timedelta
 from functools import lru_cache
 from io import BytesIO
@@ -10,6 +12,11 @@ import requests
 IST = ZoneInfo("Asia/Kolkata")
 BASE_URL = "https://api.dhan.co/v2"
 INSTRUMENT_URL = "https://images.dhan.co/api-data/api-scrip-master.csv"
+
+_REQUEST_LOCK = threading.Lock()
+_LAST_REQUEST_AT = 0.0
+_MIN_REQUEST_INTERVAL_SECONDS = 0.40
+_MAX_RETRIES = 5
 
 def _secret(name):
     value = os.getenv(name, "")
@@ -32,13 +39,46 @@ def _headers():
     return {"access-token": token, "client-id": client_id, "Content-Type": "application/json", "Accept": "application/json"}
 
 def _post(path, payload):
-    response = requests.post(BASE_URL + path, headers=_headers(), json=payload, timeout=25)
-    if response.status_code >= 400:
-        raise RuntimeError(f"Dhan API HTTP {response.status_code}: {response.text[:220]}")
-    data = response.json()
-    if isinstance(data, dict) and str(data.get("status", "")).lower() == "failure":
-        raise RuntimeError(str(data.get("remarks") or data.get("message") or data)[:220])
-    return data
+    global _LAST_REQUEST_AT
+    last_error = None
+    for attempt in range(_MAX_RETRIES):
+        with _REQUEST_LOCK:
+            wait_for = _MIN_REQUEST_INTERVAL_SECONDS - (time.monotonic() - _LAST_REQUEST_AT)
+            if wait_for > 0:
+                time.sleep(wait_for)
+            try:
+                response = requests.post(
+                    BASE_URL + path, headers=_headers(), json=payload, timeout=25
+                )
+            finally:
+                _LAST_REQUEST_AT = time.monotonic()
+
+        if response.status_code == 429:
+            retry_after = response.headers.get("Retry-After")
+            try:
+                delay = float(retry_after) if retry_after else min(2 ** attempt, 16)
+            except (TypeError, ValueError):
+                delay = min(2 ** attempt, 16)
+            last_error = RuntimeError(
+                f"Dhan API rate limit (HTTP 429): {response.text[:180]}"
+            )
+            if attempt < _MAX_RETRIES - 1:
+                time.sleep(max(delay, 1.0))
+                continue
+            raise last_error
+
+        if response.status_code >= 400:
+            raise RuntimeError(
+                f"Dhan API HTTP {response.status_code}: {response.text[:220]}"
+            )
+        data = response.json()
+        if isinstance(data, dict) and str(data.get("status", "")).lower() == "failure":
+            raise RuntimeError(
+                str(data.get("remarks") or data.get("message") or data)[:220]
+            )
+        return data
+
+    raise last_error or RuntimeError("Dhan API request failed after retries")
 
 @lru_cache(maxsize=1)
 def _instrument_master():
