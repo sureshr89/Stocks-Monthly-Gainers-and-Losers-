@@ -1,0 +1,96 @@
+import unittest
+
+import pandas as pd
+
+from scanner_logic import (
+    confirm_immediate_breakout,
+    detect_reversal_setup,
+    fetch_constituent_safely,
+)
+
+
+def candle(open_, high, low, close):
+    return {"Open": open_, "High": high, "Low": low, "Close": close}
+
+
+class ReversalPatternTests(unittest.TestCase):
+    def test_bullish_engulfing(self):
+        result = detect_reversal_setup(
+            candle(12, 13, 11, 12), candle(10, 11, 9, 10),
+            candle(10, 10.5, 8, 9), candle(8.5, 12, 8, 11.5),
+        )
+        self.assertEqual(result[:2], ("Bullish Engulfing", "BUY"))
+
+    def test_bearish_engulfing(self):
+        result = detect_reversal_setup(
+            candle(8, 9, 7, 8), candle(10, 11, 9, 10),
+            candle(10, 12, 9.5, 11.5), candle(11.5, 12, 8, 8.5),
+        )
+        self.assertEqual(result[:2], ("Bearish Engulfing", "SELL"))
+
+    def test_hammer_requires_downtrend_and_long_lower_wick(self):
+        result = detect_reversal_setup(
+            candle(12, 13, 11, 12), candle(11, 12, 10, 11),
+            candle(10, 11, 9, 10), candle(9.8, 10, 7, 9.5),
+        )
+        self.assertEqual(result[:2], ("Hammer", "BUY"))
+
+    def test_shooting_star_requires_uptrend_and_long_upper_wick(self):
+        result = detect_reversal_setup(
+            candle(8, 9, 7, 8), candle(9, 10, 8, 9),
+            candle(10, 11, 9, 10), candle(10.5, 13, 10, 10.2),
+        )
+        self.assertEqual(result[:2], ("Shooting Star", "SELL"))
+
+    def test_morning_star(self):
+        result = detect_reversal_setup(
+            candle(12, 13, 11, 12), candle(12, 13, 8, 9),
+            candle(9.5, 10, 9, 9.4), candle(9.2, 12, 9, 11.5),
+        )
+        self.assertEqual(result[:2], ("Morning Star", "BUY"))
+
+    def test_evening_star(self):
+        result = detect_reversal_setup(
+            candle(8, 9, 7, 8), candle(9, 13, 9, 12),
+            candle(11.5, 12, 11, 11.6), candle(11.8, 12, 9, 9.5),
+        )
+        self.assertEqual(result[:2], ("Evening Star", "SELL"))
+
+
+class BreakoutTests(unittest.TestCase):
+    def test_buy_requires_strict_close_above_pattern_high(self):
+        self.assertTrue(confirm_immediate_breakout("BUY", 101.01, 101, 95))
+        self.assertFalse(confirm_immediate_breakout("BUY", 101, 101, 95))
+
+    def test_sell_requires_strict_close_below_pattern_low(self):
+        self.assertTrue(confirm_immediate_breakout("SELL", 94.99, 101, 95))
+        self.assertFalse(confirm_immediate_breakout("SELL", 95, 101, 95))
+
+    def test_unknown_direction_never_confirms(self):
+        self.assertFalse(confirm_immediate_breakout("HOLD", 110, 100, 90))
+
+
+class ConstituentFailureTests(unittest.TestCase):
+    def test_history_exception_is_isolated_as_missing_data(self):
+        result = fetch_constituent_safely(
+            ("Example", "EXAMPLE"), lambda symbol: 100.0,
+            lambda symbol: (_ for _ in ()).throw(RuntimeError("provider down")),
+            pd.DataFrame,
+        )
+        self.assertEqual(result[0], "EXAMPLE")
+        self.assertEqual(result[1], 100.0)
+        self.assertTrue(result[2].empty)
+
+    def test_previous_close_exception_does_not_prevent_history_fetch(self):
+        result = fetch_constituent_safely(
+            ("Example", "EXAMPLE"),
+            lambda symbol: (_ for _ in ()).throw(RuntimeError("provider down")),
+            lambda symbol: pd.DataFrame({"Close": [101.0]}),
+            pd.DataFrame,
+        )
+        self.assertIsNone(result[1])
+        self.assertEqual(float(result[2]["Close"].iloc[0]), 101.0)
+
+
+if __name__ == "__main__":
+    unittest.main()
