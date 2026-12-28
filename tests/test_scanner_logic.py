@@ -3,7 +3,7 @@ import unittest
 import pandas as pd
 
 from scanner_logic import (
-    confirm_immediate_breakout,
+    confirm_immediate_breakout,\n    confirm_pattern_volume,
     detect_reversal_setup,
     fetch_constituent_safely,
     parse_constituents_csv,
@@ -59,6 +59,19 @@ class ReversalPatternTests(unittest.TestCase):
         )
         self.assertEqual(result[:2], ("Evening Star", "SELL"))
         self.assertEqual(result[2], 13.0)
+
+
+class PatternVolumeTests(unittest.TestCase):
+    def test_two_candle_pattern_uses_reversal_candle_volume(self):
+        self.assertTrue(confirm_pattern_volume({}, {"Volume": 100}, {"Volume": 150}, "Bullish Engulfing"))
+        self.assertFalse(confirm_pattern_volume({}, {"Volume": 150}, {"Volume": 100}, "Hammer"))
+
+    def test_star_uses_third_vs_middle_candle_volume(self):
+        self.assertTrue(confirm_pattern_volume({}, {"Volume": 100}, {"Volume": 120}, "Morning Star"))
+        self.assertFalse(confirm_pattern_volume({}, {"Volume": 120}, {"Volume": 100}, "Evening Star"))
+
+    def test_missing_pattern_volume_fails_closed(self):
+        self.assertFalse(confirm_pattern_volume({}, {"Volume": None}, {"Volume": 100}, "Tweezer Bottom"))
 
 
 class BreakoutTests(unittest.TestCase):
