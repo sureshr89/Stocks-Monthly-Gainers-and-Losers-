@@ -4,8 +4,9 @@ A compact Streamlit dashboard for monitoring ten bullish/bearish price-action re
 
 ## Dashboard
 - Nifty direction and synchronized advance/decline breadth.
-- Top three fresh, Nifty-aligned reversal signals, ranked by breakout relative volume and then recency.
-- Strategy rules shown alongside the signal panel; refresh runs automatically every 30 seconds.
+- Up to 10 fresh Nifty-aligned reversal signal cards, ranked by breakout relative volume and then recency.
+- Separate NSE and MCX sections. NSE uses Yahoo Finance; MCX requires Groww market-data credentials, selected contracts and an agreed MCX strategy before signals can be enabled.
+- Refresh runs automatically every 30 seconds.
 
 ## Strategy rules
 ### Patterns
@@ -29,7 +30,7 @@ A compact Streamlit dashboard for monitoring ten bullish/bearish price-action re
 - Stop: pattern low for BUY / pattern high for SELL; star patterns use the full three-candle range. A setup is rejected if its stop is on the wrong side of entry.
 - Target: 1:2 risk/reward.
 - Quantity: floor(₹2,000 / absolute entry-to-stop distance), whole cash-equity shares.
-- Up to three fresh signals are retained for 10 minutes and cleared when breadth is mixed, unavailable or reverses.
+- Up to ten fresh signals are retained for 10 minutes and cleared when breadth is mixed, unavailable or reverses.
 
 ## Data limitations
 - Constituents are loaded from the official NSE Indices Nifty 50 CSV and cached for 24 hours. The app stops if it cannot validate exactly 50 unique symbols.
