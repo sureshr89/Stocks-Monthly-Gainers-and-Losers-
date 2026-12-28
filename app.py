@@ -1,190 +1,286 @@
 from __future__ import annotations
 
-from datetime import date, datetime, timedelta
+from datetime import datetime, time
 from zoneinfo import ZoneInfo
 
 import pandas as pd
 import streamlit as st
 import yfinance as yf
+from streamlit_autorefresh import st_autorefresh
 
-st.set_page_config(page_title="TradeMind India — Index BTST", page_icon="📊", layout="wide")
+st.set_page_config(
+    page_title="Nifty 50 Engulfing Scanner",
+    page_icon="📈",
+    layout="wide",
+)
 
-# Yahoo Finance symbols. A missing symbol/data feed is shown as unavailable,
-# never replaced with fabricated prices.
-INDEXES = [
-    {"name": "Nifty 50", "ticker": "^NSEI", "exchange": "NSE", "expiry": "weekly_tuesday", "expiry_label": "Weekly Tuesday"},
-    {"name": "Bank Nifty", "ticker": "^NSEBANK", "exchange": "NSE", "expiry": "monthly_tuesday", "expiry_label": "Monthly Tuesday"},
-    {"name": "Sensex", "ticker": "^BSESN", "exchange": "BSE", "expiry": "weekly_thursday", "expiry_label": "Weekly Thursday"},
-    {"name": "Fin Nifty", "ticker": "^CNXFIN", "exchange": "NSE", "expiry": "monthly_tuesday", "expiry_label": "Monthly Tuesday"},
-    {"name": "Nifty Midcap Select", "ticker": "^NSEMDCP50", "exchange": "NSE", "expiry": "monthly_tuesday", "expiry_label": "Monthly Tuesday"},
-    {"name": "Bankex", "ticker": "^BANKEX", "exchange": "BSE", "expiry": "monthly_thursday", "expiry_label": "Monthly Thursday"},
+# Nifty 50 constituents (NSE symbols; list snapshot: 28 Oct 2026).
+# Yahoo Finance symbols use the .NS suffix.
+STOCKS = [
+    ("Adani Enterprises", "ADANIENT"),
+    ("Adani Ports", "ADANIPORTS"),
+    ("Apollo Hospitals", "APOLLOHOSP"),
+    ("Asian Paints", "ASIANPAINT"),
+    ("Axis Bank", "AXISBANK"),
+    ("BSE", "BSE"),
+    ("Bajaj Auto", "BAJAJ-AUTO"),
+    ("Bajaj Finance", "BAJFINANCE"),
+    ("Bajaj Finserv", "BAJAJFINSV"),
+    ("Bharat Electronics", "BEL"),
+    ("Bharti Airtel", "BHARTIARTL"),
+    ("Cipla", "CIPLA"),
+    ("Coal India", "COALINDIA"),
+    ("Dr. Reddy's Laboratories", "DRREDDY"),
+    ("Eicher Motors", "EICHERMOT"),
+    ("Eternal", "ETERNAL"),
+    ("Grasim Industries", "GRASIM"),
+    ("HCL Technologies", "HCLTECH"),
+    ("HDFC Bank", "HDFCBANK"),
+    ("HDFC Life", "HDFCLIFE"),
+    ("Hindalco", "HINDALCO"),
+    ("Hindustan Unilever", "HINDUNILVR"),
+    ("ICICI Bank", "ICICIBANK"),
+    ("ITC", "ITC"),
+    ("Infosys", "INFY"),
+    ("InterGlobe Aviation", "INDIGO"),
+    ("JSW Steel", "JSWSTEEL"),
+    ("Jio Financial Services", "JIOFIN"),
+    ("Kotak Mahindra Bank", "KOTAKBANK"),
+    ("Larsen & Toubro", "LT"),
+    ("Mahindra & Mahindra", "M&M"),
+    ("Maruti Suzuki", "MARUTI"),
+    ("Max Healthcare", "MAXHEALTH"),
+    ("NTPC", "NTPC"),
+    ("Nestle India", "NESTLEIND"),
+    ("ONGC", "ONGC"),
+    ("Power Grid", "POWERGRID"),
+    ("Reliance Industries", "RELIANCE"),
+    ("SBI Life Insurance", "SBILIFE"),
+    ("Shriram Finance", "SHRIRAMFIN"),
+    ("State Bank of India", "SBIN"),
+    ("Sun Pharma", "SUNPHARMA"),
+    ("Tata Consultancy Services", "TCS"),
+    ("Tata Consumer Products", "TATACONSUM"),
+    ("Tata Motors Passenger Vehicles", "TMPV"),
+    ("Tata Steel", "TATASTEEL"),
+    ("Tech Mahindra", "TECHM"),
+    ("Titan", "TITAN"),
+    ("Trent", "TRENT"),
+    ("UltraTech Cement", "ULTRACEMCO"),
 ]
 
-
-def next_weekday(day: date, weekday: int) -> date:
-    delta = (weekday - day.weekday()) % 7
-    return day + timedelta(days=delta or 7)
+IST = ZoneInfo("Asia/Kolkata")
 
 
-def last_weekday_of_month(day: date, weekday: int) -> date:
-    if day.month == 12:
-        first_next = date(day.year + 1, 1, 1)
-    else:
-        first_next = date(day.year, day.month + 1, 1)
-    last = first_next - timedelta(days=1)
-    return last - timedelta(days=(last.weekday() - weekday) % 7)
-
-
-def expiry_for(index: dict, today: date) -> date:
-    rule = index["expiry"]
-    if rule == "weekly_tuesday":
-        return next_weekday(today, 1)
-    if rule == "weekly_thursday":
-        return next_weekday(today, 3)
-    weekday = 1 if rule == "monthly_tuesday" else 3
-    candidate = last_weekday_of_month(today, weekday)
-    if candidate < today:
-        if today.month == 12:
-            nxt = date(today.year + 1, 1, 1)
-        else:
-            nxt = date(today.year, today.month + 1, 1)
-        candidate = last_weekday_of_month(nxt, weekday)
-    return candidate
-
-
-@st.cache_data(ttl=300, show_spinner=False)
-def get_history(ticker: str) -> pd.DataFrame:
-    frame = yf.Ticker(ticker).history(period="3mo", interval="1d", auto_adjust=False)
+def completed_daily_candles(frame: pd.DataFrame) -> pd.DataFrame:
+    """Keep completed daily candles; avoid using today's unfinished candle."""
     if frame is None or frame.empty:
         return pd.DataFrame()
     frame = frame.copy()
     if isinstance(frame.index, pd.DatetimeIndex) and frame.index.tz is not None:
-        frame.index = frame.index.tz_convert("Asia/Kolkata").tz_localize(None)
+        frame.index = frame.index.tz_convert(IST).tz_localize(None)
     frame.index = pd.to_datetime(frame.index).normalize()
     required = ["Open", "High", "Low", "Close"]
     if not set(required).issubset(frame.columns):
         return pd.DataFrame()
-    return frame[required].apply(pd.to_numeric, errors="coerce").dropna().sort_index()
+    frame = frame[required].apply(pd.to_numeric, errors="coerce").dropna()
+    now = datetime.now(IST)
+    if now.time() < time(15, 35) and len(frame) and frame.index[-1].date() == now.date():
+        frame = frame.iloc[:-1]
+    return frame.sort_index()
 
 
-def analyse(index: dict, frame: pd.DataFrame, today: date) -> dict:
-    if frame.empty or len(frame) < 3:
-        return {"Index": index["name"], "Data": "Unavailable", "Signal": "NO DATA"}
-    latest_day = frame.index[-1].date()
-    candle = frame.iloc[-1]
-    previous = frame.iloc[-2]
-    week_start = latest_day - timedelta(days=latest_day.weekday())
-    week = frame.loc[frame.index.date >= week_start]
-    if week.empty:
-        return {"Index": index["name"], "Data": "Unavailable", "Signal": "NO DATA"}
-
-    weekly_open = float(week.iloc[0]["Open"])
-    weekly_high = float(week["High"].max())
-    weekly_low = float(week["Low"].min())
-    close = float(candle["Close"])
-    opn = float(candle["Open"])
-    prev_high = float(previous["High"])
-    prev_low = float(previous["Low"])
-    weekly_change = (close / weekly_open - 1) * 100 if weekly_open else 0.0
-
-    expiry = expiry_for(index, today)
-    pre_expiry_session = expiry - timedelta(days=1)
-    is_pre_expiry = today == pre_expiry_session and latest_day == today
-
-    if not is_pre_expiry:
-        signal = "WAIT"
-        reason = "Signal only evaluated on the session before scheduled expiry"
-    elif close > weekly_open and close > prev_high and close > opn:
-        signal = "CALL SETUP"
-        reason = "Weekly strength + close above previous session high"
-    elif close < weekly_open and close < prev_low and close < opn:
-        signal = "PUT SETUP"
-        reason = "Weekly weakness + close below previous session low"
-    else:
-        signal = "NO TRADE"
-        reason = "No confirmed end-of-day breakout in the weekly direction"
-
-    return {
-        "Index": index["name"],
-        "Exchange": index["exchange"],
-        "Expiry Cycle": index["expiry_label"],
-        "Next Expiry*": expiry.isoformat(),
-        "Latest Candle": latest_day.isoformat(),
-        "LTP / Close": round(close, 2),
-        "Weekly Open": round(weekly_open, 2),
-        "Week High": round(weekly_high, 2),
-        "Week Low": round(weekly_low, 2),
-        "Week Change %": round(weekly_change, 2),
-        "Previous High": round(prev_high, 2),
-        "Previous Low": round(prev_low, 2),
-        "Signal": signal,
-        "Reason": reason,
-        "Data": "Yahoo daily candle",
-    }
+@st.cache_data(ttl=300, show_spinner=False)
+def load_history(symbol: str) -> pd.DataFrame:
+    ticker = yf.Ticker(f"{symbol}.NS")
+    raw = ticker.history(period="3mo", interval="1d", auto_adjust=False)
+    return completed_daily_candles(raw)
 
 
-st.title("📊 TradeMind India")
-st.subheader("Multi-index weekly options BTST scanner")
-st.caption("Analyses Nifty, Bank Nifty, Sensex and other index underlyings independently.")
+def scan_stock(name: str, symbol: str) -> dict:
+    try:
+        candles = load_history(symbol)
+        if len(candles) < 2:
+            return {
+                "Stock": name, "Symbol": symbol, "Signal": "NO DATA",
+                "Candle Date": "—", "Entry": None, "SL": None,
+                "Target (1:2)": None, "LTP": None,
+                "Reason": "Not enough completed daily candles",
+            }
 
-with st.sidebar:
-    st.header("Controls")
-    st.caption("Yahoo Finance daily candle data · cached for 5 minutes")
-    if st.button("Refresh market data", use_container_width=True):
-        get_history.clear()
-        st.rerun()
+        first = candles.iloc[-2]
+        second = candles.iloc[-1]
+        first_date = candles.index[-2].date()
+        second_date = candles.index[-1].date()
 
-today = datetime.now(ZoneInfo("Asia/Kolkata")).date()
-st.write(f"**Analysis date:** {today.strftime('%d %b %Y')}")
-st.info("BTST means entering near the close before the contract expiry and carrying overnight. The scanner waits for a confirmed weekly-direction breakout; it does not force a trade.")
+        o1, h1, l1, c1 = map(float, (first["Open"], first["High"], first["Low"], first["Close"]))
+        o2, h2, l2, c2 = map(float, (second["Open"], second["High"], second["Low"], second["Close"]))
 
-rows = []
-with st.spinner("Loading index candles and analysing the trading week…"):
-    for item in INDEXES:
-        try:
-            rows.append(analyse(item, get_history(item["ticker"]), today))
-        except Exception as exc:
-            rows.append({
-                "Index": item["name"],
-                "Exchange": item["exchange"],
-                "Expiry Cycle": item["expiry_label"],
-                "Signal": "NO DATA",
-                "Reason": f"Yahoo feed unavailable ({type(exc).__name__})",
-                "Data": "Unavailable",
-            })
+        # Real-body engulfing: second candle body fully covers first candle body.
+        bullish = c1 < o1 and c2 > o2 and o2 <= c1 and c2 >= o1
+        bearish = c1 > o1 and c2 < o2 and o2 >= c1 and c2 <= o1
 
-result = pd.DataFrame(rows)
-if not result.empty:
-    def signal_style(value: str) -> str:
-        if value == "CALL SETUP":
-            return "background-color: #d9f2e3; color: #075c2b; font-weight: bold"
-        if value == "PUT SETUP":
-            return "background-color: #f8dddd; color: #8b1717; font-weight: bold"
-        return "color: #777777"
+        signal = "NO SIGNAL"
+        entry = sl = target = None
+        reason = "Latest two completed candles do not form an engulfing pattern"
 
-    st.dataframe(
-        result.style.map(signal_style, subset=["Signal"]),
-        use_container_width=True,
-        hide_index=True,
-    )
+        if bullish:
+            signal = "BUY"
+            entry = c2
+            sl = min(l1, l2)
+            risk = entry - sl
+            if risk > 0:
+                target = entry + (2 * risk)
+                reason = "Bullish engulfing: bullish body engulfs previous bearish body"
+            else:
+                signal = "INVALID SETUP"
+                entry = sl = target = None
+                reason = "Entry is not above the two-candle low"
+        elif bearish:
+            signal = "SELL"
+            entry = c2
+            sl = max(h1, h2)
+            risk = sl - entry
+            if risk > 0:
+                target = entry - (2 * risk)
+                reason = "Bearish engulfing: bearish body engulfs previous bullish body"
+            else:
+                signal = "INVALID SETUP"
+                entry = sl = target = None
+                reason = "Entry is not below the two-candle high"
 
-st.subheader("How the BTST signal works")
+        return {
+            "Stock": name,
+            "Symbol": symbol,
+            "Signal": signal,
+            "Candle Date": second_date.isoformat(),
+            "Entry": round(entry, 2) if entry is not None else None,
+            "SL": round(sl, 2) if sl is not None else None,
+            "Target (1:2)": round(target, 2) if target is not None else None,
+            "LTP": round(c2, 2),
+            "Reason": reason,
+        }
+    except Exception as exc:
+        return {
+            "Stock": name, "Symbol": symbol, "Signal": "NO DATA",
+            "Candle Date": "—", "Entry": None, "SL": None,
+            "Target (1:2)": None, "LTP": None,
+            "Reason": f"Yahoo Finance data unavailable ({type(exc).__name__})",
+        }
+
+
 st.markdown(
     """
-- **CALL SETUP:** On the session before expiry, the index must close above the week's opening price, above the previous session's high, and above its own open.
-- **PUT SETUP:** On the session before expiry, the index must close below the week's opening price, below the previous session's low, and below its own open.
-- **NO TRADE / WAIT:** If the conditions are not met, no overnight direction is suggested.
-"""
+    <style>
+    @keyframes pulse-buy {
+        0%, 100% { opacity: 1; transform: scale(1); }
+        50% { opacity: .45; transform: scale(1.035); }
+    }
+    @keyframes pulse-sell {
+        0%, 100% { opacity: 1; transform: scale(1); }
+        50% { opacity: .4; transform: scale(1.035); }
+    }
+    .signal-buy {
+        color: #087a3d; background: #e4f7ec; border: 1px solid #25a45e;
+        border-radius: 10px; padding: 12px 16px; font-size: 20px;
+        font-weight: 800; text-align: center; animation: pulse-buy 1s infinite;
+    }
+    .signal-sell {
+        color: #b42318; background: #fde9e7; border: 1px solid #e0524d;
+        border-radius: 10px; padding: 12px 16px; font-size: 20px;
+        font-weight: 800; text-align: center; animation: pulse-sell 1s infinite;
+    }
+    </style>
+    """,
+    unsafe_allow_html=True,
 )
 
+st.title("📈 Nifty 50 Bullish / Bearish Engulfing Scanner")
+st.caption("Daily-candle scanner · Entry, two-candle stop-loss and 1:2 target")
+
+with st.sidebar:
+    st.header("Scanner controls")
+    st.caption("Data: Yahoo Finance · NSE symbols")
+    refresh_seconds = st.selectbox("Auto-refresh", [60, 180, 300, 600], index=2,
+                                   format_func=lambda x: f"Every {x // 60} minute(s)" if x >= 60 else f"Every {x} seconds")
+    if st.button("🔄 Refresh now", use_container_width=True):
+        load_history.clear()
+        st.rerun()
+    st.caption("Only completed daily candles are evaluated.")
+
+st_autorefresh(interval=refresh_seconds * 1000, key="nifty50_engulfing_refresh")
+now = datetime.now(IST)
+st.write(f"**Scanner time (IST):** {now.strftime('%d %b %Y, %I:%M:%S %p')}")
+
+rows = []
+progress = st.progress(0, text="Scanning Nifty 50 stocks…")
+for i, (name, symbol) in enumerate(STOCKS, start=1):
+    rows.append(scan_stock(name, symbol))
+    progress.progress(i / len(STOCKS), text=f"Scanned {i} of {len(STOCKS)} stocks")
+progress.empty()
+
+result = pd.DataFrame(rows)
+buys = result[result["Signal"] == "BUY"]
+sells = result[result["Signal"] == "SELL"]
+no_data = result[result["Signal"] == "NO DATA"]
+
+m1, m2, m3, m4 = st.columns(4)
+m1.metric("Nifty 50 stocks", len(STOCKS))
+m2.metric("BUY signals", len(buys))
+m3.metric("SELL signals", len(sells))
+m4.metric("No data", len(no_data))
+
+if not buys.empty or not sells.empty:
+    st.subheader("🔔 Live pattern alerts")
+    alert_cols = st.columns(2)
+    with alert_cols[0]:
+        if buys.empty:
+            st.info("No BUY signal")
+        else:
+            for _, row in buys.iterrows():
+                st.markdown(f'<div class="signal-buy">🟢 BUY · {row["Stock"]}</div>', unsafe_allow_html=True)
+                st.caption(f'Entry ₹{row["Entry"]:.2f}  |  SL ₹{row["SL"]:.2f}  |  Target ₹{row["Target (1:2)"]:.2f}')
+    with alert_cols[1]:
+        if sells.empty:
+            st.info("No SELL signal")
+        else:
+            for _, row in sells.iterrows():
+                st.markdown(f'<div class="signal-sell">🔴 SELL · {row["Stock"]}</div>', unsafe_allow_html=True)
+                st.caption(f'Entry ₹{row["Entry"]:.2f}  |  SL ₹{row["SL"]:.2f}  |  Target ₹{row["Target (1:2)"]:.2f}')
+else:
+    st.info("No bullish or bearish engulfing signals on the latest completed daily candles.")
+
+st.subheader("All Nifty 50 stocks")
+show = st.selectbox("Show stocks", ["All", "BUY", "SELL", "NO SIGNAL", "NO DATA", "INVALID SETUP"])
+view = result if show == "All" else result[result["Signal"] == show]
+st.dataframe(
+    view[["Stock", "Symbol", "Signal", "Candle Date", "LTP", "Entry", "SL", "Target (1:2)", "Reason"]],
+    use_container_width=True,
+    hide_index=True,
+)
+
+with st.expander("Signal rules"):
+    st.markdown(
+        """
+        **BUY — Bullish Engulfing**
+        - Previous candle is bearish; latest completed candle is bullish.
+        - Latest candle's real body engulfs the previous candle's real body.
+        - Entry = latest (second) candle close.
+        - Stop-loss = the lower of the two candle lows.
+        - Target = Entry + 2 × (Entry − SL).
+
+        **SELL — Bearish Engulfing**
+        - Previous candle is bullish; latest completed candle is bearish.
+        - Latest candle's real body engulfs the previous candle's real body.
+        - Entry = latest (second) candle close.
+        - Stop-loss = the higher of the two candle highs.
+        - Target = Entry − 2 × (SL − Entry).
+        """
+    )
+
 st.warning(
-    "Important data limitation: this version uses Yahoo Finance daily index candles only. "
-    "It does not read live NSE/BSE option chains, strike-wise OI, PCR, IV, bid/ask or option premiums. "
-    "Therefore it shows an underlying-index direction setup only; it does not generate an option strike, entry premium, stop-loss or target. "
-    "Yahoo data may be delayed or incomplete."
+    "This scanner uses daily candles from Yahoo Finance, which may be delayed, incomplete or unavailable. "
+    "Signals are evaluated only after a completed daily candle; verify prices with your broker before acting. "
+    "The 1:2 target is a calculated level, not a guaranteed outcome. This is a technical screening tool, not investment advice."
 )
-st.caption(
-    "*Expiry dates are calculated from the regular weekday cycle. Exchange holidays can move expiry to an earlier session. "
-    "Confirm the exact listed contract expiry with NSE/BSE or your broker before trading. "
-    "Weekly index options are available for Nifty 50 on NSE and Sensex on BSE; Bank Nifty, Fin Nifty, Midcap Select and Bankex are monthly contracts."
-)
+st.caption("Nifty 50 constituent snapshot used in this version: 28 Oct 2026. Index membership can change at NSE reviews.")
