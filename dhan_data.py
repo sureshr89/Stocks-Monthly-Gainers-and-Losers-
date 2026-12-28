@@ -207,3 +207,42 @@ def get_mcx_live_quotes():
         except (TypeError, ValueError) as exc:
             errors.append(f'{contract["Instrument"]} ({contract["Contract"]}): {exc}')
     return pd.DataFrame(rows), errors
+
+def get_nifty_index_quote():
+    """Fetch the Nifty 50 index snapshot from Dhan's index market-feed segment."""
+    frame = _instrument_master().copy()
+    frame["exchange"] = frame["SEM_EXM_EXCH_ID"].astype(str).str.upper().str.strip()
+    frame["instrument"] = frame["SEM_INSTRUMENT_NAME"].astype(str).str.upper().str.strip()
+    frame["symbol"] = frame["SEM_TRADING_SYMBOL"].astype(str).str.upper().str.strip()
+    custom = "SEM_CUSTOM_SYMBOL" if "SEM_CUSTOM_SYMBOL" in frame.columns else "SEM_TRADING_SYMBOL"
+    frame["display"] = frame[custom].fillna(frame["SEM_TRADING_SYMBOL"]).astype(str).str.upper().str.strip()
+    matches = frame[
+        (frame["exchange"] == "NSE")
+        & (frame["instrument"] == "INDEX")
+        & (
+            frame["symbol"].isin(["NIFTY", "NIFTY 50"])
+            | frame["display"].isin(["NIFTY", "NIFTY 50", "NIFTY 50 INDEX"])
+        )
+    ]
+    if len(matches) != 1:
+        raise RuntimeError(f"Expected one Nifty 50 index instrument in Dhan master; found {len(matches)}")
+    security_id = int(matches.iloc[0]["SEM_SMST_SECURITY_ID"])
+    response = _post("/marketfeed/quote", {"IDX_I": [security_id]})
+    data = response.get("data", response)
+    segment = data.get("IDX_I", {}) if isinstance(data, dict) else {}
+    quote = segment.get(str(security_id), segment.get(security_id, {})) if isinstance(segment, dict) else {}
+    if not isinstance(quote, dict) or not quote:
+        raise RuntimeError("Dhan did not return a Nifty 50 index quote")
+    ohlc = quote.get("ohlc") or {}
+    ltp = float(quote.get("last_price", quote.get("ltp")))
+    day_open = float(ohlc["open"])
+    previous_close = float(ohlc["close"])
+    if day_open <= 0 or previous_close <= 0 or ltp <= 0:
+        raise RuntimeError("Dhan Nifty quote contains invalid LTP/open/previous-close values")
+    return {
+        "ltp": ltp,
+        "open": day_open,
+        "previous_close": previous_close,
+        "open_change_pct": (ltp - day_open) / day_open * 100,
+        "previous_close_change_pct": (ltp - previous_close) / previous_close * 100,
+    }
