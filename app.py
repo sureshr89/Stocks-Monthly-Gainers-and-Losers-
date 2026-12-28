@@ -20,7 +20,7 @@ st.set_page_config(
 
 # Official NSE Indices Nifty 50 constituent CSV; cached for 24 hours.
 NIFTY50_CONSTITUENTS_URL = "https://www.niftyindices.com/IndexConstituent/ind_nifty50list.csv"
-MIN_BREADTH_COVERAGE = 40  # 80% of 50 constituents, synchronized to one completed 5-minute bar.
+MIN_BREADTH_COVERAGE = 50  # Require all 50 constituents on one common completed 5-minute bar.
 
 
 @st.cache_data(ttl=24 * 60 * 60, show_spinner=False)
@@ -141,7 +141,7 @@ def get_nifty_breadth() -> dict:
     missing = 0
 
     # A single Yahoo Finance request failure must not abort the entire breadth scan.
-    # Each failed constituent is represented as missing data; the 40-of-50
+    # Each failed constituent is represented as missing data; all 50 are required
     # synchronized-coverage requirement below remains unchanged.
     with ThreadPoolExecutor(max_workers=8) as executor:
         constituent_data = list(executor.map(
@@ -547,7 +547,7 @@ with st.expander("Signal rules"):
         - EMA 9 and VWAP are not used as filters.
         - BUY breakout close must be above this stock's own first completed candle open; SELL breakout close must be below it.
         - Breakout candle volume must be strictly greater than each of the five immediately preceding completed 5-minute candles. Missing volume fails closed.
-        - Nifty breadth: advances > declines permits BUY only; declines > advances permits SELL only. Equal, stale or fewer than 40 synchronized constituents blocks both.
+        - Nifty breadth: advances > declines permits BUY only; declines > advances permits SELL only. Equal, stale or fewer than 50 synchronized constituents blocks both.
 
         **Trade plan**
         - Entry: breakout candle close.
