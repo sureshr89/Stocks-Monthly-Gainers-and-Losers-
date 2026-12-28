@@ -4,15 +4,16 @@ from datetime import datetime, time
 from concurrent.futures import ThreadPoolExecutor
 from zoneinfo import ZoneInfo
 
+import json
+
 import pandas as pd
 import requests
 import streamlit as st
 import streamlit.components.v1 as components
-import json
 from streamlit_autorefresh import st_autorefresh
 from dhan_data import get_dhan_client, get_dhan_history, get_mcx_live_quotes, get_mcx_front_contracts, get_mcx_history, get_nifty_index_quote
 
-from scanner_logic import (detect_reversal_setup, confirm_immediate_breakout, fetch_constituent_safely, parse_constituents_csv, latest_common_timestamp, valid_stop_for_direction, confirm_pattern_volume, validate_ohlcv, has_consecutive_bars, classify_breadth)
+from scanner_logic import (detect_reversal_setup, confirm_immediate_breakout, fetch_constituent_safely, parse_constituents_csv, latest_common_timestamp, valid_stop_for_direction, confirm_pattern_volume, confirm_breakout_volume, validate_ohlcv, has_consecutive_bars, classify_breadth, breakout_volume_ratio)
 
 st.set_page_config(
     page_title="NSE + MCX Trading Signals",
@@ -249,24 +250,11 @@ def scan_stock(name: str, symbol: str, nifty_direction: str, breadth_reference_t
         # Breakout volume must be at least 1.75x the average of the five completed candles immediately before it.
         prior_volumes = pd.to_numeric(candles["Volume"].iloc[-6:-1], errors="coerce")
         breakout_volume = pd.to_numeric(pd.Series([breakout.get("Volume")]), errors="coerce").iloc[0]
-        volume_baseline = (
-            float(prior_volumes.mean())
-            if len(prior_volumes) == 5 and prior_volumes.notna().all()
-            else None
-        )
-        volume_multiple = (
-            float(breakout_volume) / volume_baseline
-            if volume_baseline is not None and volume_baseline > 0 and pd.notna(breakout_volume)
-            else None
-        )
+        volume_ok, volume_multiple = confirm_breakout_volume(prior_volumes, breakout_volume)
         base["Volume vs avg prior 5x"] = round(volume_multiple, 2) if volume_multiple is not None else None
-        volume_ok = (
-            len(prior_volumes) == 5 and prior_volumes.notna().all()
-            and pd.notna(breakout_volume) and breakout_volume >= 1.75 * prior_volumes.mean()
-        )
         if not volume_ok:
             base["Signal"] = "FILTERED"
-            base["Reason"] = f"{pattern} breakout rejected: breakout volume must exceed each of the previous five completed candles"
+            base["Reason"] = f"{pattern} breakout rejected: breakout volume must be at least 1.75x the average of the previous five completed candles"
             return base
 
         allowed_direction = "BULLISH" if direction == "BUY" else "BEARISH"
@@ -646,7 +634,8 @@ def scan_mcx_contract(contract: dict) -> dict:
             return result
         prior_volumes = pd.to_numeric(candles["Volume"].iloc[-6:-1], errors="coerce")
         breakout_volume = pd.to_numeric(pd.Series([breakout.get("Volume")]), errors="coerce").iloc[0]
-        if len(prior_volumes) != 5 or prior_volumes.isna().any() or pd.isna(breakout_volume) or breakout_volume < 1.75 * prior_volumes.mean():
+        volume_ok, volume_multiple = confirm_breakout_volume(prior_volumes, breakout_volume)
+        if not volume_ok:
             result.update({"Signal": "FILTERED", "Reason": "Breakout volume must be at least 1.75x the average of the previous five completed candles"})
             return result
         if not valid_stop_for_direction(direction, close, stop):
@@ -659,7 +648,7 @@ def scan_mcx_contract(contract: dict) -> dict:
         result.update({
             "Signal": direction, "Entry": round(close, 2), "Stop Loss": round(float(stop), 2),
             "Target": round(close + 2 * risk if direction == "BUY" else close - 2 * risk, 2),
-            "Volume vs avg prior 5x": round(float(breakout_volume) / float(prior_volumes.mean()), 2),
+            "Volume vs avg prior 5x": round(volume_multiple, 2),
             "Reason": reason,
         })
         return result
