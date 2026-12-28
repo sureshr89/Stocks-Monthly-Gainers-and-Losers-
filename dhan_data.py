@@ -112,8 +112,16 @@ def get_mcx_front_contracts():
     chosen = []
     for label, root, variant in definitions:
         candidates = frame[(frame["symbol"] + " " + frame["display"]).str.contains(root, regex=False)].copy()
-        mini = candidates["symbol"].str.contains("MINI", na=False) | candidates["display"].str.contains("MINI", na=False)
-        micro = candidates["symbol"].str.contains("MICRO", na=False) | candidates["display"].str.contains("MICRO", na=False)
+        mini = (
+            candidates["symbol"].str.contains("MINI", na=False)
+            | candidates["display"].str.contains("MINI", na=False)
+            | candidates["symbol"].str.contains(r"^(?:CRUDEOIL|GOLD|SILVER|NATURALGAS)M(?:$|[-_0-9])", regex=True, na=False)
+        )
+        micro = (
+            candidates["symbol"].str.contains("MICRO", na=False)
+            | candidates["display"].str.contains("MICRO", na=False)
+            | candidates["symbol"].str.contains(r"^SILVERMIC(?:$|[-_0-9])", regex=True, na=False)
+        )
         if variant == "standard":
             candidates = candidates[~mini & ~micro]
         elif variant == "mini":
