@@ -71,7 +71,7 @@ def completed_intraday_candles(frame: pd.DataFrame) -> pd.DataFrame:
     return frame[(frame.index + pd.Timedelta('5min')) <= now]
 
 
-@st.cache_data(ttl=120, show_spinner=False)
+@st.cache_data(ttl=60, show_spinner=False)
 def load_history(symbol: str) -> pd.DataFrame:
     return completed_intraday_candles(get_dhan_history(symbol, days=5))
 
@@ -83,7 +83,7 @@ def _session_date(index_value) -> object:
     return ts.date()
 
 
-@st.cache_data(ttl=300, show_spinner=False)
+@st.cache_data(ttl=60, show_spinner=False)
 def load_previous_close(symbol: str):
     """Use the latest Dhan candle close strictly before today's IST date."""
     candles = load_history(symbol)
@@ -93,7 +93,7 @@ def load_previous_close(symbol: str):
     return float(values.iloc[-1]) if len(values) else None
 
 
-@st.cache_data(ttl=30, show_spinner=False)
+@st.cache_data(ttl=60, show_spinner=False)
 def get_nifty_breadth() -> dict:
     """Calculate breadth at the latest timestamp shared by all 50 constituents."""
     with ThreadPoolExecutor(max_workers=8) as executor:
@@ -331,7 +331,7 @@ st.markdown(
 st.markdown('<h1 class="brand-title">MARKET PULSE <span style="color:#38bdf8">·</span> NSE + MCX</h1>', unsafe_allow_html=True)
 st.caption("Dhan market data · 5-minute timeframe")
 
-st_autorefresh(interval=30_000, key="nifty50_reversal_refresh")
+st_autorefresh(interval=60_000, key="nifty50_reversal_refresh")
 now = datetime.now(IST)
 st.caption(f"Updated {now.strftime('%I:%M:%S %p')} IST")
 
@@ -343,7 +343,7 @@ except Exception as exc:
     st.stop()
 
 nifty = get_market_direction(get_nifty_breadth())
-@st.cache_data(ttl=15, show_spinner=False)
+@st.cache_data(ttl=60, show_spinner=False)
 def load_nifty_index_quote():
     return get_nifty_index_quote()
 
@@ -476,7 +476,7 @@ else:
         )
 
 st.subheader("🟠 MCX · COMMODITIES")
-@st.cache_data(ttl=15, show_spinner=False)
+@st.cache_data(ttl=60, show_spinner=False)
 def load_mcx_quotes():
     return get_mcx_live_quotes()
 
