@@ -232,9 +232,18 @@ def scan_stock(name: str, symbol: str, nifty_direction: str, breadth_reference_t
     }
     try:
         candles = load_history(symbol)
+        if breadth_reference_time is not None:
+            # Evaluate the stock on the exact same completed 5-minute bar used
+            # for Nifty breadth, even if Yahoo has newer bars for this symbol.
+            reference_bar = pd.Timestamp(breadth_reference_time)
+            candles = candles.loc[candles.index <= reference_bar]
+            if candles.empty or candles.index[-1] != reference_bar:
+                base["Signal"] = "FILTERED"
+                base["Reason"] = "No stock candle at the synchronized Nifty breadth timestamp"
+                return base
         if len(candles) < 6:
             base["Signal"] = "NO DATA"
-            base["Reason"] = "Need at least six completed 5-minute candles for the volume comparison"
+            base["Reason"] = "Need at least six completed 5-minute candles through the synchronized breadth candle"
             return base
         a, b, current, last = [candles.iloc[i] for i in (-4, -3, -2, -1)]
         stamp = candles.index[-1] + pd.Timedelta(minutes=5)
@@ -325,12 +334,6 @@ def scan_stock(name: str, symbol: str, nifty_direction: str, breadth_reference_t
         if setup is None:
             return base
         pattern, direction, stop, reason = setup
-        if breadth_reference_time is None or candles.index[-1] != pd.Timestamp(breadth_reference_time):
-            base["Signal"] = "FILTERED"
-            base["Signal Name"] = pattern
-            base["Reason"] = "Filtered: stock signal candle does not match the synchronized Nifty breadth candle"
-            return base
-
         # The signal candle's volume must exceed each of the five immediately
         # preceding completed 5-minute candles. Missing volume fails closed.
         previous_five_volumes = pd.to_numeric(candles["Volume"].iloc[-6:-1], errors="coerce")
@@ -421,7 +424,7 @@ with st.sidebar:
     if st.button("🔄 Refresh now", use_container_width=True):
         load_history.clear()
         st.rerun()
-    st.caption("Three reversal patterns are scanned on fully closed 5-minute candles and require signal-candle volume to exceed each of the previous five candles. Nifty 50 advance/decline breadth alone determines market direction before any signal is allowed. Only the top three fresh, Nifty-aligned signals by relative volume are displayed and blink. Yahoo Finance may be delayed.")
+    st.caption("BUY = bullish reversal for long entry. SELL = bearish reversal for short-selling consideration. Signals are evaluated on the same completed 5-minute candle as Nifty A/D breadth. Volume must exceed each of the prior five candles. Yahoo Finance may be delayed.")
 
 st_autorefresh(interval=refresh_seconds * 1000, key="nifty50_engulfing_refresh")
 now = datetime.now(IST)
