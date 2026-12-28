@@ -204,7 +204,7 @@ def scan_stock(name: str, symbol: str, nifty_direction: str, breadth_reference_t
             return base
 
         # Do not construct a reversal or breakout from bars carried over from
-        # the prior session. All five bars used by the widest pattern/trend
+        # the prior session. All six bars used by the prior-five volume, pattern/trend
         # lookback and its immediate breakout must belong to today's IST session.
         today = datetime.now(IST).date()
         required_session_bars = candles.iloc[-6:]
@@ -395,8 +395,8 @@ cols[0].metric("Market direction", nifty["direction"])
 cols[1].metric("Advances / Declines", f'{breadth["advances"]} / {breadth["declines"]}')
 cols[2].metric("Nifty 50 A/D ratio", ratio_text)
 cols[3].metric("Unchanged / Missing", f'{breadth["unchanged"]} / {breadth["missing"]}')
-st.caption(f'Market rule: {nifty["reason"]}. Breadth uses the same completed 5-minute candle across at least {MIN_BREADTH_COVERAGE} constituents and is blocked if that candle is over 15 minutes old. Each stock is compared with its most recent completed daily close strictly before today (IST). A/D ratio = advances ÷ declines. Reference candle: {breadth.get("reference_time") or "unavailable"}.')
-st.info(f"Market direction is determined only by synchronized Nifty 50 Advance/Decline breadth. Advances > declines: BUY · LONG setups only. Declines > advances: SELL · SHORT setups only. Mixed, stale, or fewer than {MIN_BREADTH_COVERAGE} synchronized constituents blocks both and clears retained signals. Index percentage changes versus previous close/today’s open are display-only context.")
+st.caption(f'Market rule: {nifty["reason"]}. Breadth uses the same completed 5-minute candle across all {MIN_BREADTH_COVERAGE} constituents and is blocked if that candle is over 15 minutes old. Each stock is compared with its most recent completed daily close strictly before today (IST). A/D ratio = advances ÷ declines. Reference candle: {breadth.get("reference_time") or "unavailable"}.')
+st.info(f"Market direction is determined only by synchronized Nifty 50 Advance/Decline breadth. Advances > declines: BUY · LONG setups only. Declines > advances: SELL · SHORT setups only. Mixed, stale, or any missing or unsynchronized constituent blocks both and clears retained signals. Index percentage changes versus previous close/today’s open are display-only context.")
 
 
 # Scan stocks concurrently with bounded workers; breadth requests are also bounded.
@@ -489,12 +489,11 @@ else:
         css_class = "signal-buy" if is_buy else "signal-sell"
         display_signal = "BUY · LONG" if is_buy else "SELL · SHORT"
         st.markdown(
-            f'<div class="{css_class}">'
-            f'<div style="font-size:22px">#{rank} &nbsp; {signal["Stock"]} ({signal["Symbol"]})</div>'
-            f'<div style="font-size:18px;margin:5px 0">{display_signal} &nbsp;|&nbsp; {signal["Signal Name"]}</div>'
-            f'<div style="font-size:17px">ENTRY ₹{signal["Entry"]:,.2f} &nbsp; · &nbsp; STOP ₹{signal["Stop Loss"]:,.2f} &nbsp; · &nbsp; TARGET ₹{signal["Exit / Target (1:2)"]:,.2f}</div>'
-            f'<div style="font-size:17px;margin-top:5px">QTY {int(signal["Position Size (shares)"])} shares &nbsp; · &nbsp; Planned risk ₹{signal["Planned Risk (₹)"]:,.0f}</div>'
-            f'<div style="font-size:13px;margin-top:4px">Volume {signal["Volume vs prior 5x"]:.2f}× prior-five maximum &nbsp; · &nbsp; Candle {signal["Signal Time (IST)"]}</div>'
+            f'<div class="{css_class}" style="border-radius:8px;padding:9px 11px;margin:4px 0;font-size:12px">'
+            f'<div style="font-size:13px;font-weight:700">#{rank} · {signal["Stock"]} ({signal["Symbol"]}) <span style="float:right">{display_signal}</span></div>'
+            f'<div style="font-size:11px;opacity:.78;margin:3px 0">{signal["Signal Name"]} · {signal["Signal Time (IST)"]}</div>'
+            f'<div style="font-size:12px;font-weight:650">ENTRY ₹{signal["Entry"]:,.2f} · STOP ₹{signal["Stop Loss"]:,.2f} · TARGET ₹{signal["Exit / Target (1:2)"]:,.2f}</div>'
+            f'<div style="font-size:11px;margin-top:3px">QTY {int(signal["Position Size (shares)"])} shares · Planned risk ₹{signal["Planned Risk (₹)"]:,.0f} · Volume {signal["Volume vs prior 5x"]:.2f}×</div>'
             f'</div>',
             unsafe_allow_html=True,
         )
