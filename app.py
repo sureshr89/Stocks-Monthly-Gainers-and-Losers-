@@ -313,10 +313,6 @@ st.markdown(
     h3 { font-size: .96rem !important; }
     p, li, label, [data-testid="stCaptionContainer"] { font-size: .79rem; line-height: 1.42; }
     [data-testid="stAlert"] { padding: .55rem .75rem; }
-    section[data-testid="stSidebar"] { min-width: 245px; }
-    section[data-testid="stSidebar"] .block-container { padding: 1rem .85rem; }
-    .dashboard-kicker { color: #6b8fc8; font-size: .68rem; font-weight: 750; letter-spacing: .12em; text-transform: uppercase; margin-bottom: .15rem; }
-    .dashboard-subtitle { color: var(--text-color); opacity: .68; font-size: .78rem; margin-top: -.15rem; }
     .signal-buy, .signal-sell { border-radius: 9px; padding: 9px 11px; font-size: .82rem; font-weight: 700; margin: 5px 0; box-shadow: 0 0 0 1px rgba(255,255,255,.04); }
     @keyframes buyPulse { 0%,100% { box-shadow: 0 0 0 1px rgba(34,197,94,.35), 0 0 8px rgba(34,197,94,.12); } 50% { box-shadow: 0 0 0 2px rgba(34,197,94,.9), 0 0 19px rgba(34,197,94,.55); } }
     @keyframes sellPulse { 0%,100% { box-shadow: 0 0 0 1px rgba(239,68,68,.35), 0 0 8px rgba(239,68,68,.12); } 50% { box-shadow: 0 0 0 2px rgba(239,68,68,.9), 0 0 19px rgba(239,68,68,.55); } }
@@ -366,7 +362,6 @@ result = pd.DataFrame(rows)
 
 # Retain only signals whose actual candle-close age is within the 10-minute
 # freshness window. Re-rank retained and newly detected candidates together.
-no_data = result[result["Signal"] == "NO DATA"]
 eligible = result[
     (result["Signal"].isin(["BUY", "SELL"]))
     & (result["Freshness"] == "FRESH")
@@ -453,11 +448,11 @@ with st.expander("Strategy rules", expanded=True):
     st.markdown(
         """
         **1. Reversal pattern — penultimate completed 5-minute candle**
-        - Engulfing: reversal candle engulfs the prior candle's full range.
-        - Hammer / Shooting Star: small body, dominant reversal wick, and preceding trend.
-        - Morning / Evening Star: directional first candle, small middle candle, reversal close beyond first-candle midpoint.
-        - Piercing / Dark Cloud: opens beyond prior range and closes through its midpoint.
-        - Tweezer: opposite-colour candles with matching highs/lows (0.05% tolerance).
+        - Engulfing: opposite-colour reversal candle engulfs the prior full high-low range and real body; its body is larger.
+        - Hammer / Shooting Star: body ≤35% of range; reversal wick ≥2× body; opposite wick ≤ body; preceding trend required.
+        - Morning / Evening Star: directional first candle, middle body ≤50% of first body, then a larger reversal candle closing beyond the first-candle midpoint.
+        - Piercing / Dark Cloud: opens beyond the prior candle range and closes through its midpoint.
+        - Tweezer: opposite-colour candles with matching lows/highs within 0.05% (minimum ₹0.01).
 
         **2. Pattern volume**
         - Key reversal candle volume must exceed the preceding pattern candle's volume.
