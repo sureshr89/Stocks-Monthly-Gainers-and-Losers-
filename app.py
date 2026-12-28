@@ -332,7 +332,7 @@ st.markdown(
     unsafe_allow_html=True,
 )
 st.markdown('<h1 class="brand-title">MARKET PULSE <span style="color:#38bdf8">·</span> NSE + MCX</h1>', unsafe_allow_html=True)
-st.caption("Dhan market data · NSE 5-minute candles · MCX 15-minute candles")
+st.caption("Dhan market data · NSE + MCX 5-minute candles")
 
 st_autorefresh(interval=60_000, key="nifty50_reversal_refresh")
 now = datetime.now(IST)
@@ -479,7 +479,7 @@ else:
         )
 
 def completed_mcx_candles(frame: pd.DataFrame) -> pd.DataFrame:
-    """Return fully closed 15-minute MCX candles in IST."""
+    """Return fully closed 5-minute MCX candles in IST."""
     if frame is None or frame.empty or not isinstance(frame.index, pd.DatetimeIndex):
         return pd.DataFrame()
     frame = frame.copy()
@@ -492,7 +492,7 @@ def completed_mcx_candles(frame: pd.DataFrame) -> pd.DataFrame:
     frame = frame[required + ["Volume"]].apply(pd.to_numeric, errors="coerce").dropna(subset=required).sort_index()
     if not validate_ohlcv(frame):
         return pd.DataFrame()
-    return frame[(frame.index + pd.Timedelta("15min")) <= pd.Timestamp.now(tz=IST)]
+    return frame[(frame.index + pd.Timedelta("5min")) <= pd.Timestamp.now(tz=IST)]
 
 
 @st.cache_data(ttl=60, show_spinner=False)
@@ -502,7 +502,7 @@ def load_mcx_contracts():
 
 @st.cache_data(ttl=60, show_spinner=False)
 def load_mcx_history(security_id: str):
-    return completed_mcx_candles(get_mcx_history(security_id, interval="15", days=5))
+    return completed_mcx_candles(get_mcx_history(security_id, interval="5", days=5))
 
 
 def scan_mcx_contract(contract: dict) -> dict:
@@ -510,14 +510,14 @@ def scan_mcx_contract(contract: dict) -> dict:
     result = {
         "Instrument": contract["Instrument"], "Contract": contract["Contract"],
         "Expiry": str(contract["Expiry"]), "Signal": "NO SIGNAL", "Pattern": "—",
-        "Timeframe": "15m", "Entry": None, "Stop Loss": None, "Target": None,
+        "Timeframe": "5m", "Entry": None, "Stop Loss": None, "Target": None,
         "Signal Age (min)": None, "Volume vs prior 5x": None,
         "Reason": "No completed reversal pattern and immediate breakout",
     }
     try:
         candles = load_mcx_history(str(contract["Security ID"]))
         if len(candles) < 6:
-            result.update({"Signal": "NO DATA", "Reason": "Need six completed 15-minute candles"})
+            result.update({"Signal": "NO DATA", "Reason": "Need six completed 5-minute candles"})
             return result
         today = now.date()
         recent = candles.iloc[-6:]
@@ -525,19 +525,19 @@ def scan_mcx_contract(contract: dict) -> dict:
             result.update({"Signal": "FILTERED", "Reason": "All setup and breakout candles must belong to today's MCX session"})
             return result
         if not has_consecutive_bars(recent.index, 15):
-            result.update({"Signal": "FILTERED", "Reason": "A 15-minute candle is missing inside the setup/breakout sequence"})
+            result.update({"Signal": "FILTERED", "Reason": "A 5-minute candle is missing inside the setup/breakout sequence"})
             return result
         today_candles = candles[[ts.date() == today for ts in candles.index]]
-        if today_candles.empty or today_candles.index[0].time().replace(tzinfo=None) != time(9, 0):
-            result.update({"Signal": "FILTERED", "Reason": "MCX 09:00 opening candle unavailable; daily-open alignment cannot be verified"})
+        if today_candles.empty or today_candles.index[0].time().replace(tzinfo=None) != time(9, 15):
+            result.update({"Signal": "FILTERED", "Reason": "MCX 09:15 opening candle unavailable; daily-open alignment cannot be verified"})
             return result
         commodity_open = float(today_candles["Open"].iloc[0])
         p3, p2, p1, pattern_bar, breakout = [candles.iloc[i] for i in (-5, -4, -3, -2, -1)]
-        signal_time = candles.index[-1] + pd.Timedelta("15min")
+        signal_time = candles.index[-1] + pd.Timedelta("5min")
         age = max(0.0, (pd.Timestamp.now(tz=IST) - signal_time).total_seconds() / 60)
         result["Signal Age (min)"] = round(age, 1)
-        if age > 30:
-            result.update({"Signal": "STALE", "Reason": "Latest completed 15-minute breakout candle is older than 30 minutes"})
+        if age > 10:
+            result.update({"Signal": "STALE", "Reason": "Latest completed 5-minute breakout candle is older than 10 minutes"})
             return result
         setup = detect_reversal_setup(p3, p2, p1, pattern_bar)
         if setup is None:
@@ -549,7 +549,7 @@ def scan_mcx_contract(contract: dict) -> dict:
             return result
         close = float(breakout["Close"])
         if not confirm_immediate_breakout(direction, close, float(pattern_bar["High"]), float(pattern_bar["Low"])):
-            result.update({"Signal": "FILTERED", "Reason": "Immediate next 15-minute candle did not close beyond the pattern high/low"})
+            result.update({"Signal": "FILTERED", "Reason": "Immediate next 5-minute candle did not close beyond the pattern high/low"})
             return result
         if direction == "BUY" and close <= commodity_open:
             result.update({"Signal": "FILTERED", "Reason": "BUY blocked: completed breakout close is not above this contract's today's open"})
@@ -582,7 +582,7 @@ def scan_mcx_contract(contract: dict) -> dict:
 
 
 st.subheader("🟠 MCX · COMMODITIES")
-st.caption("15-minute completed-candle signals · BUY only above each contract's daily open · SELL only below it")
+st.caption("5-minute completed-candle signals · BUY only above each contract's daily open · SELL only below it")
 @st.cache_data(ttl=60, show_spinner=False)
 def load_mcx_quotes():
     return get_mcx_live_quotes()
@@ -592,17 +592,17 @@ try:
     contracts = load_mcx_contracts().to_dict("records")
     with ThreadPoolExecutor(max_workers=4) as executor:
         mcx_rows = list(executor.map(scan_mcx_contract, contracts))
-    mcx_signals = [row for row in mcx_rows if row["Signal"] in ("BUY", "SELL") and row["Signal Age (min)"] is not None and row["Signal Age (min)"] <= 30]
+    mcx_signals = [row for row in mcx_rows if row["Signal"] in ("BUY", "SELL") and row["Signal Age (min)"] is not None and row["Signal Age (min)"] <= 10]
     mcx_signals = sorted(mcx_signals, key=lambda row: (-(row["Volume vs prior 5x"] or 0), row["Signal Age (min)"]))[:10]
     st.markdown("#### MCX BUY / SELL SIGNALS")
     if not mcx_signals:
-        st.info("No qualified MCX 15-minute signals right now.")
+        st.info("No qualified MCX 5-minute signals right now.")
     else:
         for rank, signal in enumerate(mcx_signals, start=1):
             css_class = "signal-buy" if signal["Signal"] == "BUY" else "signal-sell"
             st.markdown(
                 f'<div class="{css_class}"><div style="display:flex;justify-content:space-between;gap:8px"><b>#{rank} · {signal["Instrument"]} ({signal["Contract"]})</b><b>{signal["Signal"]}</b></div>'
-                f'<div style="font-size:11px;opacity:.78;margin:4px 0">{signal["Pattern"]} · 15m · Age {signal["Signal Age (min)"]:.1f} min</div>'
+                f'<div style="font-size:11px;opacity:.78;margin:4px 0">{signal["Pattern"]} · 5m · Age {signal["Signal Age (min)"]:.1f} min</div>'
                 f'<div style="display:flex;flex-wrap:wrap;gap:14px"><b>ENTRY ₹{signal["Entry"]:,.2f}</b><b>SL ₹{signal["Stop Loss"]:,.2f}</b><b>TARGET ₹{signal["Target"]:,.2f}</b></div>'
                 f'<div style="font-size:11px;margin-top:4px">Volume {signal["Volume vs prior 5x"]:.2f}× · Daily-open filter passed</div></div>',
                 unsafe_allow_html=True,
