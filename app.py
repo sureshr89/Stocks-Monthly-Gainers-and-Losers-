@@ -349,7 +349,14 @@ st.markdown(
     .signal-buy, .signal-sell { border-radius: 9px; padding: 9px 11px; font-size: .82rem; font-weight: 650; margin: 5px 0; animation: none; box-shadow: none; }
     .signal-buy { border: 1px solid #239b6a; background: rgba(35,155,106,.09); color: var(--text-color); }
     .signal-sell { border: 1px solid #d65c5c; background: rgba(214,92,92,.09); color: var(--text-color); }
-    hr { margin: .55rem 0 !important; }
+    hr { margin: .4rem 0 !important; }
+    @media (max-width: 640px) {
+      .block-container { padding: .55rem .65rem .8rem; }
+      h1 { font-size: 1.25rem !important; }
+      [data-testid="stMetric"] { padding: 7px 8px; }
+      [data-testid="stMetricValue"] { font-size: 1rem; }
+      .signal-buy, .signal-sell { padding: 8px; overflow-wrap: anywhere; }
+    }
     </style>
     <div class="dashboard-kicker">Market intelligence · India equities</div>
     """,
@@ -361,10 +368,12 @@ st.markdown('<div class="dashboard-subtitle">5-minute price action · Confirmed 
 with st.sidebar:
     st.header("Controls")
     st.caption("Data: Yahoo Finance · NSE symbols")
-    refresh_seconds = st.selectbox("Auto-refresh", [15, 30, 60], index=1,
+    refresh_seconds = st.selectbox("Auto-refresh", [30, 60], index=0,
                                    format_func=lambda x: f"Every {x // 60} minute(s)" if x >= 60 else f"Every {x} seconds")
     if st.button("🔄 Refresh now", use_container_width=True):
         load_history.clear()
+        load_previous_close.clear()
+        get_nifty_breadth.clear()
         st.rerun()
     st.caption("BUY = bullish reversal for long entry. SELL = bearish reversal for short-selling consideration. Signals are evaluated on the same completed 5-minute candle as Nifty A/D breadth. Volume must exceed each of the prior five candles. Yahoo Finance may be delayed.")
 
