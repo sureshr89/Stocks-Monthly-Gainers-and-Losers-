@@ -334,26 +334,13 @@ st.markdown(
       .signal-buy, .signal-sell { padding: 8px; overflow-wrap: anywhere; }
     }
     </style>
-    <div class="dashboard-kicker">Market intelligence · India equities</div>
     """,
     unsafe_allow_html=True,
 )
 st.title("Nifty 50 Reversal Scanner")
-st.markdown('<div class="dashboard-subtitle">5-minute price action · Confirmed breakouts · Synchronized advance/decline breadth</div>', unsafe_allow_html=True)
+st.caption("NSE Nifty 50 · Yahoo Finance · Completed 5-minute candles only")
 
-with st.sidebar:
-    st.header("Controls")
-    st.caption("Data: Yahoo Finance · NSE symbols")
-    refresh_seconds = st.selectbox("Auto-refresh", [30, 60], index=0,
-                                   format_func=lambda x: f"Every {x // 60} minute(s)" if x >= 60 else f"Every {x} seconds")
-    if st.button("🔄 Refresh now", use_container_width=True):
-        load_history.clear()
-        load_previous_close.clear()
-        get_nifty_breadth.clear()
-        st.rerun()
-    st.caption("Completed 5-minute candles only. Confirm all prices with your broker; Yahoo Finance may be delayed.")
-
-st_autorefresh(interval=refresh_seconds * 1000, key="nifty50_reversal_refresh")
+st_autorefresh(interval=30_000, key="nifty50_reversal_refresh")
 now = datetime.now(IST)
 st.caption(f"Last scan: {now.strftime('%d %b %Y, %I:%M:%S %p')} IST · 5-minute candles")
 
@@ -362,14 +349,11 @@ st.subheader("Market breadth")
 breadth = nifty["breadth"]
 ratio = breadth["ratio"]
 ratio_text = f"{ratio:.2f}" if ratio is not None and ratio != float("inf") else ("∞" if ratio == float("inf") else "—")
-left, right = st.columns(2)
-left.metric("Market direction", nifty["direction"])
-right.metric("Advances / declines", f'{breadth["advances"]} / {breadth["declines"]}')
-left.metric("A/D ratio", ratio_text)
-right.metric("Synchronized stocks", f'{breadth["coverage"]} / 50')
-st.caption(
-    f'{nifty["reason"]}. Breadth must be synchronized across all 50 stocks and no older than 15 minutes.'
-)
+b1, b2, b3 = st.columns(3)
+b1.metric("Nifty direction", nifty["direction"])
+b2.metric("Advances / declines", f'{breadth["advances"]} / {breadth["declines"]}')
+b3.metric("A/D ratio", ratio_text)
+st.caption(f'{breadth["coverage"]}/50 stocks synchronized · {nifty["reason"]}')
 
 
 # Scan stocks concurrently with bounded workers; breadth requests are also bounded.
@@ -446,12 +430,6 @@ for idx, row in result.iterrows():
         result.at[idx, "Signal"] = "FILTERED"
         result.at[idx, "Reason"] = "Not added to the retained three-signal panel"
 
-m1, m2, m3, m4 = st.columns(4)
-m1.metric("Nifty 50 stocks", len(STOCKS))
-m2.metric("Top BUY signals", int((top_signals["Signal"] == "BUY").sum()))
-m3.metric("Top SELL signals", int((top_signals["Signal"] == "SELL").sum()))
-m4.metric("No data", len(no_data))
-
 st.subheader("Top 3 qualified setups")
 st.caption("Text alerts only · Up to three fresh signals are ranked by relative volume (then recency). Cards expire after 10 minutes and clear if Nifty A/D turns mixed, unavailable, or reverses.")
 if top_signals.empty:
@@ -471,47 +449,32 @@ else:
             unsafe_allow_html=True,
         )
 
-with st.expander("Why other stocks did not qualify"):
-    filtered = result[result["Signal"].isin(["FILTERED", "NO DATA", "NO SIGNAL", "STALE", "INVALID SETUP", "POSITION SIZE TOO SMALL"])]
-    if filtered.empty:
-        st.write("No additional exclusions in this scan.")
-    else:
-        for _, item in filtered.iterrows():
-            st.write(f'• {item["Stock"]} ({item["Symbol"]}): {item["Reason"]}')
-
-with st.expander("Signal rules"):
+with st.expander("Strategy rules", expanded=True):
     st.markdown(
         """
-        **Five reversal pattern families (completed 5-minute candles only)**
-        - Bullish / Bearish Engulfing: reversal candle must engulf the previous real body and full high/low range, with a larger real body.
-        - Hammer / Shooting Star: body at most 35% of range; reversal wick at least 2× body; opposite wick no longer than body; preceding closes must show the relevant trend.
-        - Morning / Evening Star: directional first candle, small middle candle, then a larger reversal candle closing beyond the first candle's midpoint.
-        - Piercing Line / Dark Cloud Cover: second candle reverses through the first candle's midpoint after opening beyond its prior range.
-        - Tweezer Bottom / Tweezer Top: two opposite-colour candles with lows or highs within 0.05% (minimum ₹0.01).
+        **1. Reversal pattern — penultimate completed 5-minute candle**
+        - Engulfing: reversal candle engulfs the prior candle's full range.
+        - Hammer / Shooting Star: small body, dominant reversal wick, and preceding trend.
+        - Morning / Evening Star: directional first candle, small middle candle, reversal close beyond first-candle midpoint.
+        - Piercing / Dark Cloud: opens beyond prior range and closes through its midpoint.
+        - Tweezer: opposite-colour candles with matching highs/lows (0.05% tolerance).
 
-        **Pattern-candle volume (mandatory)**\n        - Engulfing, Hammer/Shooting Star, Piercing/Dark Cloud and Tweezer: second/key reversal candle volume must exceed the first candle volume.\n        - Morning/Evening Star: third candle volume must exceed the second (middle) candle volume.\n\n        **Mandatory next-candle breakout**
-        - Pattern must form on the penultimate completed candle; the immediately following completed candle is the breakout candle.
-        - BUY only if breakout candle closes strictly above pattern high. SELL only if it closes strictly below pattern low. No breakout means no signal.
+        **2. Pattern volume**
+        - Key reversal candle volume must exceed the preceding pattern candle's volume.
 
-        **Breakout filters (all mandatory)**
-        - The exact 09:15 IST opening candle must be available; otherwise the stock is excluded.
-        - All six bars used for the prior-five volume comparison and setup must belong to the current IST session.
-        - BUY breakout close must be above this stock's own first completed candle open; SELL breakout close must be below it.
-        - Breakout candle volume must be strictly greater than each of the five immediately preceding completed 5-minute candles. Missing volume fails closed.
-        - Nifty breadth: advances > declines permits BUY only; declines > advances permits SELL only. All 50 constituents must share the same completed candle timestamp. Equal, stale or incomplete breadth blocks both.
+        **3. Immediate breakout — next completed candle only**
+        - BUY: close above pattern high. SELL: close below pattern low.
+        - Breakout volume must exceed each of the previous five completed candles.
 
-        **Trade plan**
-        - Entry: breakout candle close.
-        - Stop loss: pattern candle low for BUY / pattern candle high for SELL; Morning / Evening Star uses the full three-candle pattern range.
-        - Target: 1:2 risk/reward.
-        - Position size: floor(₹2,000 divided by absolute entry-to-stop distance), whole cash-equity shares.
-        - Up to three fresh signals are retained; the list clears if Nifty direction changes, becomes mixed or unavailable.
+        **4. Market and session filters**
+        - All six bars must be from today's session; the 09:15 opening candle must be present.
+        - BUY above the stock's open; SELL below it.
+        - All 50 Nifty constituents need a common, recent candle. Advances greater than declines allow BUY; declines greater than advances allow SELL. Mixed, stale or incomplete breadth blocks signals.
+
+        **5. Trade levels**
+        - Entry: breakout close. Stop: pattern low/high (full three-candle range for Star patterns).
+        - Target: 1:2 risk/reward. Quantity: floor(₹2,000 divided by entry-to-stop risk), whole shares.
         """
     )
 
-st.warning(
-    "This scanner uses Yahoo Finance 5-minute intraday candles, which may be delayed, revised or unavailable and are not an exchange-grade real-time feed. "
-    "Signals appear only after a 5-minute candle closes; auto-refresh checks for new data but cannot make the data feed real-time. Verify prices with your broker before acting. "
-    "The 1:2 target is a calculated level, not a guaranteed outcome. This is a technical screening tool, not investment advice."
-)
-st.caption("Position size is cash-equity shares: floor(₹2,000 ÷ absolute Entry–SL distance). Planned risk excludes brokerage, taxes, slippage and gap risk. Derivatives require lot-size-aware sizing.")
+st.caption("Yahoo Finance data may be delayed or incomplete. Confirm entry, stop and quantity with your broker. Targets are estimates; planned risk excludes gaps, slippage, fees and taxes. Cash-equity sizing only.")
