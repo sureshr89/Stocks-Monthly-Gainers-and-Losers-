@@ -15,6 +15,8 @@ from scanner_logic import (
     valid_stop_for_direction,
     has_consecutive_bars,
     classify_breadth,
+    calculate_mcx_position_size,
+    MCX_RUPEES_PER_POINT_PER_LOT,
 )
 
 
