@@ -787,3 +787,19 @@ sound_html = f"""
 components.html(sound_html, height=55)
 
 st.caption("Verify every setup with your broker before trading. Risk can exceed the planned amount due to gaps, slippage and charges.")
+
+st.markdown(
+    """
+    <div style="text-align:center; padding:30px 12px 42px; margin-top:12px;">
+      <div style="font-size:30px; line-height:1.5;">🙏 🪷</div>
+      <div style="font-size:17px; font-weight:600; color:#F2C66D; margin-top:8px;">
+        “May Lord Ganesha remove every obstacle and bless you with wisdom,
+        patience and success.”
+      </div>
+      <div style="font-size:14px; color:#A8A8A8; margin-top:10px;">
+        शुभ लाभ • गणपति बप्पा मोरया 🙏
+      </div>
+    </div>
+    """,
+    unsafe_allow_html=True,
+)
