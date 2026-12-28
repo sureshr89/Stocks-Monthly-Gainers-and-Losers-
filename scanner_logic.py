@@ -77,15 +77,8 @@ def detect_reversal_setup(p3, p2, p1, pattern_bar):
 
 def confirm_pattern_volume(p2, p1, pattern_bar, pattern_name):
     """Require the key reversal candle to out-volume its preceding pattern candle."""
-    if pattern_name in ("Morning Star", "Evening Star"):
-        key_volume = pattern_bar.get("Volume")
-        comparison_volume = p1.get("Volume")
-    elif pattern_name in ("Hammer", "Shooting Star"):
-        key_volume = pattern_bar.get("Volume")
-        comparison_volume = p1.get("Volume")
-    else:
-        key_volume = pattern_bar.get("Volume")
-        comparison_volume = p1.get("Volume")
+    key_volume = pattern_bar.get("Volume")
+    comparison_volume = p1.get("Volume")
     try:
         key_volume, comparison_volume = float(key_volume), float(comparison_volume)
     except (TypeError, ValueError):
@@ -147,6 +140,26 @@ def latest_common_timestamp(frames):
             return None
     return max(common)
 
+
+
+def validate_ohlcv(frame):
+    """Reject malformed OHLCV bars before signal detection."""
+    required = ("Open", "High", "Low", "Close", "Volume")
+    if frame is None or frame.empty or any(c not in frame.columns for c in required):
+        return False
+    data = frame.loc[:, required].apply(pd.to_numeric, errors="coerce")
+    if data.isna().any().any() or not data.index.is_unique:
+        return False
+    prices = data[["Open", "High", "Low", "Close"]]
+    if (prices <= 0).any().any() or (data["Volume"] < 0).any():
+        return False
+    if (data["High"] < data["Low"]).any():
+        return False
+    if (data["High"] < prices[["Open", "Close"]].max(axis=1)).any():
+        return False
+    if (data["Low"] > prices[["Open", "Close"]].min(axis=1)).any():
+        return False
+    return True
 
 
 def valid_stop_for_direction(direction, entry, stop):
