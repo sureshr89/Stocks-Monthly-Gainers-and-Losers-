@@ -3,7 +3,9 @@ import unittest
 import pandas as pd
 
 from scanner_logic import (
-    confirm_immediate_breakout,\n    confirm_pattern_volume,
+    confirm_immediate_breakout,
+    confirm_pattern_volume,
+    validate_ohlcv,
     detect_reversal_setup,
     fetch_constituent_safely,
     parse_constituents_csv,
@@ -153,6 +155,18 @@ class BreadthTimestampTests(unittest.TestCase):
 if __name__ == "__main__":
     unittest.main()
 
+
+
+class OhlcvValidationTests(unittest.TestCase):
+    def test_valid_ohlcv_passes(self):
+        frame = pd.DataFrame({"Open":[10.0], "High":[12.0], "Low":[9.0], "Close":[11.0], "Volume":[100]})
+        self.assertTrue(validate_ohlcv(frame))
+
+    def test_invalid_ohlc_and_negative_volume_fail(self):
+        bad = pd.DataFrame({"Open":[10.0], "High":[8.0], "Low":[9.0], "Close":[10.0], "Volume":[100]})
+        negative = pd.DataFrame({"Open":[10.0], "High":[12.0], "Low":[9.0], "Close":[11.0], "Volume":[-1]})
+        self.assertFalse(validate_ohlcv(bad))
+        self.assertFalse(validate_ohlcv(negative))
 
 
 class StopDirectionTests(unittest.TestCase):
