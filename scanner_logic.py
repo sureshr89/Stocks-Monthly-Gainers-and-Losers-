@@ -96,19 +96,22 @@ def confirm_immediate_breakout(direction, breakout_close, pattern_high, pattern_
 
 
 def fetch_constituent_safely(item, previous_close_loader, history_loader, empty_frame_factory):
-    """Fetch one constituent without allowing a provider error to abort breadth."""
+    """Fetch one constituent and retain a safe, concise provider diagnostic."""
     _, symbol = item
+    errors = []
     try:
         previous_close = previous_close_loader(symbol)
-    except Exception:
+    except Exception as exc:
         previous_close = None
+        errors.append(f"previous close: {type(exc).__name__}: {str(exc)[:140]}")
     try:
         candles = history_loader(symbol)
         if candles is None:
             candles = empty_frame_factory()
-    except Exception:
+    except Exception as exc:
         candles = empty_frame_factory()
-    return symbol, previous_close, candles
+        errors.append(f"candles: {type(exc).__name__}: {str(exc)[:140]}")
+    return symbol, previous_close, candles, "; ".join(errors) or None
 
 def parse_constituents_csv(csv_text):
     """Parse NSE Indices constituent CSV into (company name, symbol) pairs."""
