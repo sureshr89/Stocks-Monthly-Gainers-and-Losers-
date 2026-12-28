@@ -5,7 +5,7 @@ A compact Streamlit dashboard for monitoring ten bullish/bearish price-action re
 ## Dashboard
 - Nifty direction and synchronized advance/decline breadth.
 - Up to 10 fresh Nifty-aligned reversal signal cards, ranked by breakout relative volume and then recency.
-- Separate NSE and MCX sections. NSE uses Yahoo Finance; MCX requires Groww market-data credentials, selected contracts and an agreed MCX strategy before signals can be enabled.
+- Separate NSE and MCX sections. NSE uses Groww historical 5-minute candles. MCX remains disabled until its data-feed availability, contracts and strategy are verified.
 - Refresh runs automatically every 30 seconds.
 
 ## Strategy rules
@@ -34,9 +34,20 @@ A compact Streamlit dashboard for monitoring ten bullish/bearish price-action re
 
 ## Data limitations
 - Constituents are loaded from the official NSE Indices Nifty 50 CSV and cached for 24 hours. The app stops if it cannot validate exactly 50 unique symbols.
-- Intraday and daily price history comes from Yahoo Finance using .NS symbols and ^NSEI. Yahoo Finance is unofficial and may delay, omit, revise or rate-limit data. Refresh frequency does not guarantee a new quote.
+- NSE intraday history comes from the Groww Trading API using NSE cash-segment symbols. Configure GROWW_ACCESS_TOKEN in Streamlit Secrets; never commit credentials. Groww historical 5-minute data has provider request limits and may be unavailable outside the subscribed API plan.
 - A 50-of-50 synchronized breadth requirement is deliberately conservative and may make the dashboard unavailable when even one constituent feed is missing.
 - Confirm prices, liquidity and market status with your broker. Stops, targets and planned risk do not account for gaps, slippage, brokerage, taxes or execution quality. A 1:2 target is not guaranteed.
+
+## Groww API setup
+1. Activate a Groww Trading API subscription with live/historical market-data access.
+2. Generate an access token from Groww Trading APIs.
+3. In Streamlit Cloud, open **App settings → Secrets** and add:
+
+   `GROWW_ACCESS_TOKEN = "your_access_token"`
+
+4. Save and reboot the app. The app will stop with a clear message if the token is missing or invalid. Do not paste the token into chat or commit it to GitHub.
+
+Groww's current documentation describes historical candles for NSE cash instruments. Its Python SDK and cURL documentation differ on MCX availability, so MCX is intentionally not enabled until a real account feed is verified.
 
 ## Run locally
 Python 3.10+ recommended.
