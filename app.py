@@ -10,7 +10,7 @@ import streamlit as st
 import yfinance as yf
 from streamlit_autorefresh import st_autorefresh
 
-from scanner_logic import (detect_reversal_setup, confirm_immediate_breakout, fetch_constituent_safely, parse_constituents_csv, latest_common_timestamp, valid_stop_for_direction, confirm_pattern_volume)
+from scanner_logic import (detect_reversal_setup, confirm_immediate_breakout, fetch_constituent_safely, parse_constituents_csv, latest_common_timestamp, valid_stop_for_direction, confirm_pattern_volume, validate_ohlcv)
 
 st.set_page_config(
     page_title="Nifty 50 Reversal Scanner",
@@ -64,6 +64,8 @@ def completed_intraday_candles(frame: pd.DataFrame) -> pd.DataFrame:
         frame["Volume"] = float("nan")
     frame = frame[required + ["Volume"]].apply(pd.to_numeric, errors="coerce")
     frame = frame.dropna(subset=required).sort_index()
+    if not validate_ohlcv(frame):
+        return pd.DataFrame()
     now = pd.Timestamp.now(tz=IST)
     # Yahoo timestamps 5-minute bars at their opening time; exclude an unfinished bar.
     return frame[(frame.index + pd.Timedelta(minutes=5)) <= now]
@@ -189,9 +191,6 @@ def scan_stock(name: str, symbol: str, nifty_direction: str, breadth_reference_t
         base["Signal Time (IST)"] = signal_time.strftime("%d %b %Y %H:%M:%S")
         base["Signal Age (min)"] = round(age, 1)
         base["Freshness"] = "FRESH" if age <= 10 else "STALE"
-
-        def ohlc(row):
-            return tuple(map(float, (row["Open"], row["High"], row["Low"], row["Close"])))
 
         setup = detect_reversal_setup(p3, p2, p1, pattern_bar)
 
@@ -369,8 +368,7 @@ right.metric("Advances / declines", f'{breadth["advances"]} / {breadth["declines
 left.metric("A/D ratio", ratio_text)
 right.metric("Synchronized stocks", f'{breadth["coverage"]} / 50')
 st.caption(
-    f'{nifty["reason"]}. All 50 constituents must share one completed 5-minute candle; '
-    f'breadth older than 15 minutes is blocked. Reference: {breadth.get("reference_time") or "unavailable"}.'
+    f'{nifty["reason"]}. Breadth must be synchronized across all 50 stocks and no older than 15 minutes.'
 )
 
 
@@ -496,7 +494,6 @@ with st.expander("Signal rules"):
         - BUY only if breakout candle closes strictly above pattern high. SELL only if it closes strictly below pattern low. No breakout means no signal.
 
         **Breakout filters (all mandatory)**
-        - EMA 9 and VWAP are not used as filters.
         - The exact 09:15 IST opening candle must be available; otherwise the stock is excluded.
         - All six bars used for the prior-five volume comparison and setup must belong to the current IST session.
         - BUY breakout close must be above this stock's own first completed candle open; SELL breakout close must be below it.
