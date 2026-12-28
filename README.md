@@ -3,10 +3,10 @@
 A compact Streamlit dashboard for monitoring six price-action reversal patterns across the current Nifty 50 constituents. The scanner uses completed 5-minute candles, immediate breakout confirmation, synchronized Nifty 50 advance/decline breadth, and explicit risk levels.
 
 ## Dashboard
-- Nifty 50 index snapshot and market breadth.
-- Top three fresh, Nifty-aligned setups, ranked by relative breakout volume and then recency.
+- Compact Nifty 50 advance/decline breadth panel with synchronized coverage.
+- Top three fresh, Nifty-aligned setups, ranked by relative breakout volume and then recency. Redundant index snapshot tiles have been removed; breadth is the market-direction gate.
 - Per-stock exclusion reasons and the complete strategy rule summary.
-- Compact responsive layout with reduced typography and spacing.
+- Compact responsive layout with consistent typography, reduced spacing and mobile-friendly signal cards.
 - Auto-refresh controls and manual refresh.
 
 ## Strategy rules
@@ -26,7 +26,7 @@ A compact Streamlit dashboard for monitoring six price-action reversal patterns 
 
 ### Trade plan
 - Entry: breakout candle close.
-- Stop: pattern low for BUY / pattern high for SELL; star patterns use the full three-candle range.
+- Stop: pattern low for BUY / pattern high for SELL; star patterns use the full three-candle range. A setup is rejected if its stop is on the wrong side of entry.
 - Target: 1:2 risk/reward.
 - Quantity: floor(₹2,000 / absolute entry-to-stop distance), whole cash-equity shares.
 - Up to three fresh signals are retained for 10 minutes and cleared when breadth is mixed, unavailable or reverses.
