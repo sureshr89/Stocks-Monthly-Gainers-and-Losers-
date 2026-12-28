@@ -145,6 +145,15 @@ def get_market_direction(breadth: dict) -> dict:
 
 def scan_stock(name: str, symbol: str, nifty_direction: str, breadth_reference_time: str | None = None) -> dict:
     detected_at = datetime.now(IST)
+    if not (time(9, 0) <= detected_at.time().replace(tzinfo=None) < time(16, 0)):
+        return {
+            "Stock": name, "Symbol": symbol, "Signal Name": "—", "Signal": "OUTSIDE SESSION",
+            "Nifty Direction": nifty_direction, "Reversal": "—", "Freshness": "—",
+            "Signal Time (IST)": "—", "Detected At (IST)": detected_at.strftime("%d %b %Y %H:%M:%S"),
+            "Signal Age (min)": None, "Entry": None, "Stop Loss": None, "Exit / Target (1:2)": None,
+            "Position Size (shares)": 0, "Planned Risk (₹)": 0.0, "Volume vs prior 5x": None, "LTP": None,
+            "Reason": "NSE scanner window is 09:00–16:00 IST",
+        }
     base = {
         "Stock": name, "Symbol": symbol, "Signal Name": "—", "Signal": "NO SIGNAL",
         "Nifty Direction": nifty_direction, "Reversal": "—", "Freshness": "—",
@@ -347,28 +356,44 @@ except Exception as exc:
     st.info("Add DHAN_CLIENT_ID and DHAN_ACCESS_TOKEN to Streamlit Secrets, then restart the app. Never share the token in chat or commit it to GitHub.")
     st.stop()
 
-nifty = get_market_direction(get_nifty_breadth())
+nse_session_active = time(9, 0) <= now.time().replace(tzinfo=None) < time(16, 0)
+mcx_session_active = time(9, 0) <= now.time().replace(tzinfo=None) < time(21, 30)
+
+if nse_session_active:
+    nifty = get_market_direction(get_nifty_breadth())
+else:
+    empty_breadth = {
+        "advances": 0, "declines": 0, "unchanged": 0, "missing": 50,
+        "ratio": None, "coverage": 0, "reference_time": None,
+        "failures": [], "no_prior_close": [], "no_candles": [],
+    }
+    nifty = {"direction": "OUTSIDE SESSION", "breadth": empty_breadth,
+             "reason": "NSE scanner window is 09:00–16:00 IST"}
+
 @st.cache_data(ttl=60, show_spinner=False)
 def load_nifty_index_quote():
     return get_nifty_index_quote()
 
 
 st.subheader("NIFTY 50 · PRICE PERFORMANCE")
-try:
-    index_quote = load_nifty_index_quote()
-    p1, p2 = st.columns(2)
-    p1.metric(
-        "Nifty open → LTP",
-        f'{index_quote["open_change_pct"]:+.2f}%',
-        f'LTP ₹{index_quote["ltp"]:,.2f} · Open ₹{index_quote["open"]:,.2f}',
-    )
-    p2.metric(
-        "Previous close → LTP",
-        f'{index_quote["previous_close_change_pct"]:+.2f}%',
-        f'LTP ₹{index_quote["ltp"]:,.2f} · Prev close ₹{index_quote["previous_close"]:,.2f}',
-    )
-except Exception as exc:
-    st.warning(f"Nifty index quote unavailable: {type(exc).__name__}: {str(exc)[:180]}")
+if nse_session_active:
+    try:
+        index_quote = load_nifty_index_quote()
+        p1, p2 = st.columns(2)
+        p1.metric(
+            "Nifty open → LTP",
+            f'{index_quote["open_change_pct"]:+.2f}%',
+            f'LTP ₹{index_quote["ltp"]:,.2f} · Open ₹{index_quote["open"]:,.2f}',
+        )
+        p2.metric(
+            "Previous close → LTP",
+            f'{index_quote["previous_close_change_pct"]:+.2f}%',
+            f'LTP ₹{index_quote["ltp"]:,.2f} · Prev close ₹{index_quote["previous_close"]:,.2f}',
+        )
+    except Exception as exc:
+        st.warning(f"Nifty index quote unavailable: {type(exc).__name__}: {str(exc)[:180]}")
+else:
+    st.info("NSE scanner is outside its 09:00–16:00 IST operating window.")
 
 st.subheader("NIFTY MARKET BIAS")
 breadth = nifty["breadth"]
@@ -590,29 +615,33 @@ def load_mcx_quotes():
     return get_mcx_live_quotes()
 
 
-try:
-    contracts = load_mcx_contracts().to_dict("records")
-    with ThreadPoolExecutor(max_workers=4) as executor:
-        mcx_rows = list(executor.map(scan_mcx_contract, contracts))
-    mcx_signals = [row for row in mcx_rows if row["Signal"] in ("BUY", "SELL") and row["Signal Age (min)"] is not None and row["Signal Age (min)"] <= 10]
-    mcx_signals = sorted(mcx_signals, key=lambda row: (-(row["Volume vs prior 5x"] or 0), row["Signal Age (min)"]))[:10]
+if mcx_session_active:
+    try:
+        contracts = load_mcx_contracts().to_dict("records")
+        with ThreadPoolExecutor(max_workers=4) as executor:
+            mcx_rows = list(executor.map(scan_mcx_contract, contracts))
+        mcx_signals = [row for row in mcx_rows if row["Signal"] in ("BUY", "SELL") and row["Signal Age (min)"] is not None and row["Signal Age (min)"] <= 10]
+        mcx_signals = sorted(mcx_signals, key=lambda row: (-(row["Volume vs prior 5x"] or 0), row["Signal Age (min)"]))[:10]
+        st.markdown("#### MCX BUY / SELL SIGNALS")
+        if not mcx_signals:
+            st.info("No qualified MCX 5-minute signals right now.")
+        else:
+            for rank, signal in enumerate(mcx_signals, start=1):
+                css_class = "signal-buy" if signal["Signal"] == "BUY" else "signal-sell"
+                st.markdown(
+                    f'<div class="{css_class}"><div style="display:flex;justify-content:space-between;gap:8px"><b>#{rank} · {signal["Instrument"]} ({signal["Contract"]})</b><b>{signal["Signal"]}</b></div>'
+                    f'<div style="font-size:11px;opacity:.78;margin:4px 0">{signal["Pattern"]} · 5m · Age {signal["Signal Age (min)"]:.1f} min</div>'
+                    f'<div style="display:flex;flex-wrap:wrap;gap:14px"><b>ENTRY ₹{signal["Entry"]:,.2f}</b><b>SL ₹{signal["Stop Loss"]:,.2f}</b><b>TARGET ₹{signal["Target"]:,.2f}</b></div>'
+                    f'<div style="font-size:11px;margin-top:4px">Volume {signal["Volume vs prior 5x"]:.2f}× · Daily-open filter passed</div></div>',
+                    unsafe_allow_html=True,
+                )
+    except Exception as exc:
+        st.error(f"Dhan MCX live data unavailable: {type(exc).__name__}: {str(exc)[:220]}")
+        st.caption("The MCX panel retries automatically. NSE scanning continues independently.")
+else:
+    mcx_signals = []
     st.markdown("#### MCX BUY / SELL SIGNALS")
-    if not mcx_signals:
-        st.info("No qualified MCX 5-minute signals right now.")
-    else:
-        for rank, signal in enumerate(mcx_signals, start=1):
-            css_class = "signal-buy" if signal["Signal"] == "BUY" else "signal-sell"
-            st.markdown(
-                f'<div class="{css_class}"><div style="display:flex;justify-content:space-between;gap:8px"><b>#{rank} · {signal["Instrument"]} ({signal["Contract"]})</b><b>{signal["Signal"]}</b></div>'
-                f'<div style="font-size:11px;opacity:.78;margin:4px 0">{signal["Pattern"]} · 5m · Age {signal["Signal Age (min)"]:.1f} min</div>'
-                f'<div style="display:flex;flex-wrap:wrap;gap:14px"><b>ENTRY ₹{signal["Entry"]:,.2f}</b><b>SL ₹{signal["Stop Loss"]:,.2f}</b><b>TARGET ₹{signal["Target"]:,.2f}</b></div>'
-                f'<div style="font-size:11px;margin-top:4px">Volume {signal["Volume vs prior 5x"]:.2f}× · Daily-open filter passed</div></div>',
-                unsafe_allow_html=True,
-            )
-
-except Exception as exc:
-    st.error(f"Dhan MCX live data unavailable: {type(exc).__name__}: {str(exc)[:220]}")
-    st.caption("The MCX panel retries automatically. NSE scanning continues independently.")
+    st.info("MCX scanner is outside its 09:00–21:30 IST operating window.")
 
 
 # Optional browser sound alert when a genuinely new qualified NSE or MCX signal appears.
