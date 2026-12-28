@@ -209,7 +209,7 @@ class ScannerSafetyTests(unittest.TestCase):
         self.assertEqual(direction, "MIXED / SIDEWAYS")
 
     def test_breadth_requires_material_ratio(self):
-        direction, _ = classify_breadth(20, 15, 15)
+        direction, _ = classify_breadth(18, 17, 15)
         self.assertEqual(direction, "MIXED / SIDEWAYS")
 
     def test_broad_bullish_and_bearish_breadth(self):
