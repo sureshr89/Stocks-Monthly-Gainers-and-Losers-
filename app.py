@@ -174,8 +174,23 @@ def scan_stock(name: str, symbol: str, nifty_direction: str) -> dict:
         o2, h2, l2, c2 = ohlc(last)
         oa, ha, la, ca = ohlc(b)
         body1, body2 = abs(c1-o1), abs(c2-o2)
-        bullish_engulf = c1 < o1 and c2 > o2 and o2 <= c1 and c2 >= o1
-        bearish_engulf = c1 > o1 and c2 < o2 and o2 >= c1 and c2 <= o1
+        # Strict full-range engulfing: candle 2 must engulf candle 1's body AND wick range.
+        # Bullish: previous red, current green; current body covers previous body,
+        # current low <= previous low, and current high >= previous high.
+        bullish_engulf = (
+            c1 < o1 and c2 > o2
+            and o2 <= c1 and c2 >= o1
+            and l2 <= l1 and h2 >= h1
+            and body2 > body1
+        )
+        # Bearish: previous green, current red; current body covers previous body,
+        # current low <= previous low, and current high >= previous high.
+        bearish_engulf = (
+            c1 > o1 and c2 < o2
+            and o2 >= c1 and c2 <= o1
+            and l2 <= l1 and h2 >= h1
+            and body2 > body1
+        )
         first_body = abs(ca-oa)
         morning_star = ca < oa and first_body > 0 and body1 <= 0.5*first_body and c2 > o2 and c2 > (oa+ca)/2
         evening_star = ca > oa and first_body > 0 and body1 <= 0.5*first_body and c2 < o2 and c2 < (oa+ca)/2
@@ -365,7 +380,7 @@ with st.expander("Signal rules"):
     st.markdown(
         """
         **Three reversal patterns in one scanner**
-        - Engulfing: latest candle's real body engulfs the previous candle's real body.
+        - Engulfing: latest candle's real body engulfs the previous body, its Low is at or below the previous Low, its High is at or above the previous High, and its real body is larger.
         - Hammer / Shooting Star: small body with a long lower / upper wick, plus a short-term prior-price-direction check.
         - Morning / Evening Star: three candles; small middle body and third candle closes beyond the first candle's midpoint.
 
