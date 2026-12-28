@@ -10,7 +10,7 @@ import streamlit as st
 import yfinance as yf
 from streamlit_autorefresh import st_autorefresh
 
-from scanner_logic import (detect_reversal_setup, confirm_immediate_breakout, fetch_constituent_safely, parse_constituents_csv, latest_common_timestamp, valid_stop_for_direction)
+from scanner_logic import (detect_reversal_setup, confirm_immediate_breakout, fetch_constituent_safely, parse_constituents_csv, latest_common_timestamp, valid_stop_for_direction, confirm_pattern_volume)
 
 st.set_page_config(
     page_title="Nifty 50 Reversal Scanner",
@@ -201,6 +201,11 @@ def scan_stock(name: str, symbol: str, nifty_direction: str, breadth_reference_t
             return base
 
         pattern, direction, stop, reason = setup
+        if not confirm_pattern_volume(p2, p1, pattern_bar, pattern):
+            base["Signal"] = "FILTERED"
+            base["Reason"] = f"{pattern} rejected: key reversal candle volume must exceed the preceding pattern candle"
+            return base
+
         base["Signal Name"] = pattern
         base["Reversal"] = "Bullish reversal" if direction == "BUY" else "Bearish reversal"
 
@@ -313,7 +318,12 @@ st.markdown(
     section[data-testid="stSidebar"] .block-container { padding: 1rem .85rem; }
     .dashboard-kicker { color: #6b8fc8; font-size: .68rem; font-weight: 750; letter-spacing: .12em; text-transform: uppercase; margin-bottom: .15rem; }
     .dashboard-subtitle { color: var(--text-color); opacity: .68; font-size: .78rem; margin-top: -.15rem; }
-    .signal-buy, .signal-sell { border-radius: 9px; padding: 9px 11px; font-size: .82rem; font-weight: 650; margin: 5px 0; animation: none; box-shadow: none; }
+    .signal-buy, .signal-sell { border-radius: 9px; padding: 9px 11px; font-size: .82rem; font-weight: 700; margin: 5px 0; box-shadow: 0 0 0 1px rgba(255,255,255,.04); }
+    @keyframes buyPulse { 0%,100% { box-shadow: 0 0 0 1px rgba(34,197,94,.35), 0 0 8px rgba(34,197,94,.12); } 50% { box-shadow: 0 0 0 2px rgba(34,197,94,.9), 0 0 19px rgba(34,197,94,.55); } }
+    @keyframes sellPulse { 0%,100% { box-shadow: 0 0 0 1px rgba(239,68,68,.35), 0 0 8px rgba(239,68,68,.12); } 50% { box-shadow: 0 0 0 2px rgba(239,68,68,.9), 0 0 19px rgba(239,68,68,.55); } }
+    .signal-buy { animation: buyPulse 1.35s ease-in-out infinite; }
+    .signal-sell { animation: sellPulse 1.35s ease-in-out infinite; }
+    @media (prefers-reduced-motion: reduce) { .signal-buy, .signal-sell { animation: none; } }
     .signal-buy { border: 1px solid #239b6a; background: rgba(35,155,106,.09); color: var(--text-color); }
     .signal-sell { border: 1px solid #d65c5c; background: rgba(214,92,92,.09); color: var(--text-color); }
     hr { margin: .4rem 0 !important; }
@@ -474,12 +484,14 @@ with st.expander("Why other stocks did not qualify"):
 with st.expander("Signal rules"):
     st.markdown(
         """
-        **Pattern detection (completed 5-minute candles only)**
+        **Five reversal pattern families (completed 5-minute candles only)**
         - Bullish / Bearish Engulfing: reversal candle must engulf the previous real body and full high/low range, with a larger real body.
         - Hammer / Shooting Star: body at most 35% of range; reversal wick at least 2× body; opposite wick no longer than body; preceding closes must show the relevant trend.
-        - Morning / Evening Star: directional first candle, middle body no more than half the first body, then a larger reversal candle closing beyond the first candle's midpoint.
+        - Morning / Evening Star: directional first candle, small middle candle, then a larger reversal candle closing beyond the first candle's midpoint.
+        - Piercing Line / Dark Cloud Cover: second candle reverses through the first candle's midpoint after opening beyond its prior range.
+        - Tweezer Bottom / Tweezer Top: two opposite-colour candles with lows or highs within 0.05% (minimum ₹0.01).
 
-        **Mandatory next-candle breakout**
+        **Pattern-candle volume (mandatory)**\n        - Engulfing, Hammer/Shooting Star, Piercing/Dark Cloud and Tweezer: second/key reversal candle volume must exceed the first candle volume.\n        - Morning/Evening Star: third candle volume must exceed the second (middle) candle volume.\n\n        **Mandatory next-candle breakout**
         - Pattern must form on the penultimate completed candle; the immediately following completed candle is the breakout candle.
         - BUY only if breakout candle closes strictly above pattern high. SELL only if it closes strictly below pattern low. No breakout means no signal.
 
