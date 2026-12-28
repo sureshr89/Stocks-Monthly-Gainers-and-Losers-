@@ -333,8 +333,8 @@ st.markdown(
     """,
     unsafe_allow_html=True,
 )
-st.title("Nifty 50 Reversal Scanner")
-st.caption("NSE Nifty 50 · Yahoo Finance · Completed 5-minute candles only")
+st.title("Trading Signals")
+st.caption("NSE Nifty 50 · Yahoo Finance · Completed 5-minute candles")
 
 st_autorefresh(interval=30_000, key="nifty50_reversal_refresh")
 now = datetime.now(IST)
@@ -411,7 +411,7 @@ ranked_signals = sorted(
         float(item.get("Signal Age (min)") or 0),
     ),
 )
-st.session_state.retained_signals = ranked_signals[:3]
+st.session_state.retained_signals = ranked_signals[:10]
 
 top_signals = pd.DataFrame(st.session_state.retained_signals)
 if top_signals.empty:
@@ -425,24 +425,25 @@ for idx, row in result.iterrows():
         result.at[idx, "Signal"] = "FILTERED"
         result.at[idx, "Reason"] = "Not added to the retained three-signal panel"
 
-st.subheader("Top 3 qualified setups")
-st.caption("Text alerts only · Up to three fresh signals are ranked by relative volume (then recency). Cards expire after 10 minutes and clear if Nifty A/D turns mixed, unavailable, or reverses.")
+st.subheader("NSE · Nifty 50")
+st.caption("Up to 10 fresh signals · Completed 5-minute candles")
 if top_signals.empty:
-    st.info("Waiting for a fresh reversal that matches Nifty A/D direction and volume confirmation.")
+    st.info("No qualified NSE signals right now.")
 else:
     for rank, (_, signal) in enumerate(top_signals.iterrows(), start=1):
         is_buy = signal["Signal"] == "BUY"
         css_class = "signal-buy" if is_buy else "signal-sell"
-        display_signal = "BUY · LONG" if is_buy else "SELL · SHORT"
+        display_signal = "BUY" if is_buy else "SELL"
         st.markdown(
-            f'<div class="{css_class}" style="border-radius:8px;padding:9px 11px;margin:4px 0;font-size:12px">'
-            f'<div style="font-size:13px;font-weight:700">#{rank} · {signal["Stock"]} ({signal["Symbol"]}) <span style="float:right">{display_signal}</span></div>'
-            f'<div style="font-size:11px;opacity:.78;margin:3px 0">{signal["Signal Name"]} · {signal["Signal Time (IST)"]}</div>'
-            f'<div style="font-size:12px;font-weight:650">ENTRY ₹{signal["Entry"]:,.2f} · STOP ₹{signal["Stop Loss"]:,.2f} · TARGET ₹{signal["Exit / Target (1:2)"]:,.2f}</div>'
-            f'<div style="font-size:11px;margin-top:3px">QTY {int(signal["Position Size (shares)"])} shares · Planned risk ₹{signal["Planned Risk (₹)"]:,.0f} · Volume {signal["Volume vs prior 5x"]:.2f}×</div>'
-            f'</div>',
+            f'<div class="{css_class}"><div style="display:flex;justify-content:space-between;gap:8px"><b>#{rank} · {signal["Stock"]} ({signal["Symbol"]})</b><b>{display_signal}</b></div>'
+            f'<div style="font-size:11px;opacity:.78;margin:4px 0">{signal["Signal Name"]} · {signal["Signal Time (IST)"]}</div>'
+            f'<div style="display:flex;flex-wrap:wrap;gap:14px"><b>ENTRY ₹{signal["Entry"]:,.2f}</b><b>SL ₹{signal["Stop Loss"]:,.2f}</b><b>TARGET ₹{signal["Exit / Target (1:2)"]:,.2f}</b></div>'
+            f'<div style="font-size:11px;margin-top:4px">QTY {int(signal["Position Size (shares)"])} shares · Vol {signal["Volume vs prior 5x"]:.2f}× · Age {signal["Signal Age (min)"]:.1f} min</div></div>',
             unsafe_allow_html=True,
         )
+
+st.subheader("MCX · Groww")
+st.info("MCX signals will show here after Groww market-data access, the MCX contract list and MCX entry/exit rules are configured. No MCX prices or signals are simulated.")
 
 with st.expander("Strategy rules", expanded=True):
     st.markdown(
