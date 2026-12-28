@@ -47,12 +47,17 @@ def get_groww_history(symbol: str, days: int = 5) -> pd.DataFrame:
         end_time=now.strftime("%Y-%m-%d %H:%M:%S"),
         candle_interval=groww.CANDLE_INTERVAL_MIN_5,
     )
-    rows = response.get("candles", []) if isinstance(response, dict) else []
+    if isinstance(response, dict):
+        rows = response.get("candles", [])
+    elif isinstance(response, (list, tuple)):
+        rows = response
+    else:
+        raise RuntimeError(f"Unexpected Groww candle response type: {type(response).__name__}")
     if not rows:
         return pd.DataFrame(columns=["Open", "High", "Low", "Close", "Volume"])
     frame = pd.DataFrame(rows)
     if frame.shape[1] < 6:
-        return pd.DataFrame(columns=["Open", "High", "Low", "Close", "Volume"])
+        raise RuntimeError(f"Groww returned {frame.shape[1]} candle columns; expected 6")
     frame = frame.iloc[:, :6]
     frame.columns = ["Timestamp", "Open", "High", "Low", "Close", "Volume"]
     # Groww historical candles return Unix epoch seconds. Also accept ISO strings
@@ -69,6 +74,8 @@ def get_groww_history(symbol: str, days: int = 5) -> pd.DataFrame:
             timestamps = timestamps.dt.tz_convert(IST)
     frame["Timestamp"] = timestamps
     frame = frame.dropna(subset=["Timestamp"]).set_index("Timestamp")
+    if frame.empty:
+        raise RuntimeError("Groww returned no parseable candle timestamps")
     for col in ["Open", "High", "Low", "Close", "Volume"]:
         frame[col] = pd.to_numeric(frame[col], errors="coerce")
     return frame[["Open", "High", "Low", "Close", "Volume"]].sort_index()
