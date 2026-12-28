@@ -589,7 +589,6 @@ def load_mcx_quotes():
 
 
 try:
-    mcx_quotes, mcx_errors = load_mcx_quotes()
     contracts = load_mcx_contracts().to_dict("records")
     with ThreadPoolExecutor(max_workers=4) as executor:
         mcx_rows = list(executor.map(scan_mcx_contract, contracts))
@@ -608,6 +607,7 @@ try:
                 f'<div style="font-size:11px;margin-top:4px">Volume {signal["Volume vs prior 5x"]:.2f}× · Daily-open filter passed</div></div>',
                 unsafe_allow_html=True,
             )
+    mcx_quotes, mcx_errors = load_mcx_quotes()
     if not mcx_quotes.empty:
         st.caption("Live Dhan MCX futures · nearest active expiry · prices in ₹")
         display = mcx_quotes.copy()
