@@ -151,7 +151,7 @@ def scan_stock(name: str, symbol: str, nifty_direction: str, breadth_reference_t
             "Nifty Direction": nifty_direction, "Reversal": "—", "Freshness": "—",
             "Signal Time (IST)": "—", "Detected At (IST)": detected_at.strftime("%d %b %Y %H:%M:%S"),
             "Signal Age (min)": None, "Entry": None, "Stop Loss": None, "Exit / Target (1:2)": None,
-            "Position Size (shares)": 0, "Planned Risk (₹)": 0.0, "Volume vs prior 5x": None, "LTP": None,
+            "Position Size (shares)": 0, "Planned Risk (₹)": 0.0, "Volume vs avg prior 5x": None, "LTP": None,
             "Reason": "NSE scanner window is 09:00–16:00 IST",
         }
     base = {
@@ -159,7 +159,7 @@ def scan_stock(name: str, symbol: str, nifty_direction: str, breadth_reference_t
         "Nifty Direction": nifty_direction, "Reversal": "—", "Freshness": "—",
         "Signal Time (IST)": "—", "Detected At (IST)": detected_at.strftime("%d %b %Y %H:%M:%S"),
         "Signal Age (min)": None, "Entry": None, "Stop Loss": None, "Exit / Target (1:2)": None,
-        "Position Size (shares)": 0, "Planned Risk (₹)": 0.0, "Volume vs prior 5x": None, "LTP": None,
+        "Position Size (shares)": 0, "Planned Risk (₹)": 0.0, "Volume vs avg prior 5x": None, "LTP": None,
         "Reason": "No reversal pattern followed by a confirmed next-candle breakout",
     }
     try:
@@ -246,11 +246,11 @@ def scan_stock(name: str, symbol: str, nifty_direction: str, breadth_reference_t
             base["Reason"] = f"{pattern} breakout rejected: close is not {'above' if direction == 'BUY' else 'below'} this stock's today's open"
             return base
 
-        # Breakout volume must exceed each of the five candles immediately before it.
+        # Breakout volume must be at least 1.75x the average of the five completed candles immediately before it.
         prior_volumes = pd.to_numeric(candles["Volume"].iloc[-6:-1], errors="coerce")
         breakout_volume = pd.to_numeric(pd.Series([breakout.get("Volume")]), errors="coerce").iloc[0]
         volume_baseline = (
-            float(prior_volumes.max())
+            float(prior_volumes.mean())
             if len(prior_volumes) == 5 and prior_volumes.notna().all()
             else None
         )
@@ -259,10 +259,10 @@ def scan_stock(name: str, symbol: str, nifty_direction: str, breadth_reference_t
             if volume_baseline is not None and volume_baseline > 0 and pd.notna(breakout_volume)
             else None
         )
-        base["Volume vs prior 5x"] = round(volume_multiple, 2) if volume_multiple is not None else None
+        base["Volume vs avg prior 5x"] = round(volume_multiple, 2) if volume_multiple is not None else None
         volume_ok = (
             len(prior_volumes) == 5 and prior_volumes.notna().all()
-            and pd.notna(breakout_volume) and breakout_volume > prior_volumes.max()
+            and pd.notna(breakout_volume) and breakout_volume >= 1.75 * prior_volumes.mean()
         )
         if not volume_ok:
             base["Signal"] = "FILTERED"
@@ -429,7 +429,7 @@ eligible = result[
     (result["Signal"].isin(["BUY", "SELL"]))
     & (result["Freshness"] == "FRESH")
 ].copy()
-eligible = eligible.dropna(subset=["Volume vs prior 5x"])
+eligible = eligible.dropna(subset=["Volume vs avg prior 5x"])
 
 if "retained_signals" not in st.session_state:
     st.session_state.retained_signals = []
@@ -470,7 +470,7 @@ for _, candidate in eligible.iterrows():
 ranked_signals = sorted(
     retained_by_key.values(),
     key=lambda item: (
-        -(float(item.get("Volume vs prior 5x") or 0)),
+        -(float(item.get("Volume vs avg prior 5x") or 0)),
         float(item.get("Signal Age (min)") or 0),
     ),
 )
@@ -507,7 +507,7 @@ def filter_category(row: dict) -> str:
     if "preceding pattern candle" in reason:
         return "Reversal-candle volume not confirmed"
     if "breakout" in reason and "volume" in reason:
-        return "Breakout volume below previous five candles"
+        return "Breakout volume below 1.75x five-candle average"
     if "immediate" in reason and "breakout" in reason or "next completed candle did not close" in reason:
         return "Immediate breakout not confirmed"
     if "today's open" in reason or "daily open" in reason:
@@ -555,7 +555,7 @@ else:
             f'<div class="{css_class}"><div style="display:flex;justify-content:space-between;gap:8px"><b>#{rank} · {signal["Stock"]} ({signal["Symbol"]})</b><b>{display_signal}</b></div>'
             f'<div style="font-size:11px;opacity:.78;margin:4px 0">{signal["Signal Name"]} · {signal["Signal Time (IST)"]}</div>'
             f'<div style="display:flex;flex-wrap:wrap;gap:14px"><b>ENTRY ₹{signal["Entry"]:,.2f}</b><b>SL ₹{signal["Stop Loss"]:,.2f}</b><b>TARGET ₹{signal["Exit / Target (1:2)"]:,.2f}</b></div>'
-            f'<div style="font-size:11px;margin-top:4px">QTY {int(signal["Position Size (shares)"])} shares · Vol {signal["Volume vs prior 5x"]:.2f}× · Age {signal["Signal Age (min)"]:.1f} min</div></div>',
+            f'<div style="font-size:11px;margin-top:4px">QTY {int(signal["Position Size (shares)"])} shares · Vol {signal["Volume vs avg prior 5x"]:.2f}× · Age {signal["Signal Age (min)"]:.1f} min</div></div>',
             unsafe_allow_html=True,
         )
 
@@ -592,7 +592,7 @@ def scan_mcx_contract(contract: dict) -> dict:
         "Instrument": contract["Instrument"], "Contract": contract["Contract"],
         "Expiry": str(contract["Expiry"]), "Signal": "NO SIGNAL", "Pattern": "—",
         "Timeframe": "5m", "Entry": None, "Stop Loss": None, "Target": None,
-        "Signal Age (min)": None, "Volume vs prior 5x": None,
+        "Signal Age (min)": None, "Volume vs avg prior 5x": None,
         "Feed Status": "NO DATA", "Latest Completed Candle (IST)": None,
         "Reason": "No completed reversal pattern and immediate breakout",
     }
@@ -646,8 +646,8 @@ def scan_mcx_contract(contract: dict) -> dict:
             return result
         prior_volumes = pd.to_numeric(candles["Volume"].iloc[-6:-1], errors="coerce")
         breakout_volume = pd.to_numeric(pd.Series([breakout.get("Volume")]), errors="coerce").iloc[0]
-        if len(prior_volumes) != 5 or prior_volumes.isna().any() or pd.isna(breakout_volume) or breakout_volume <= prior_volumes.max():
-            result.update({"Signal": "FILTERED", "Reason": "Breakout volume must exceed each of the previous five completed candles"})
+        if len(prior_volumes) != 5 or prior_volumes.isna().any() or pd.isna(breakout_volume) or breakout_volume < 1.75 * prior_volumes.mean():
+            result.update({"Signal": "FILTERED", "Reason": "Breakout volume must be at least 1.75x the average of the previous five completed candles"})
             return result
         if not valid_stop_for_direction(direction, close, stop):
             result.update({"Signal": "INVALID SETUP", "Reason": "Pattern stop-loss is on the wrong side of entry"})
@@ -659,7 +659,7 @@ def scan_mcx_contract(contract: dict) -> dict:
         result.update({
             "Signal": direction, "Entry": round(close, 2), "Stop Loss": round(float(stop), 2),
             "Target": round(close + 2 * risk if direction == "BUY" else close - 2 * risk, 2),
-            "Volume vs prior 5x": round(float(breakout_volume) / float(prior_volumes.max()), 2),
+            "Volume vs avg prior 5x": round(float(breakout_volume) / float(prior_volumes.mean()), 2),
             "Reason": reason,
         })
         return result
@@ -708,7 +708,7 @@ if mcx_session_active:
             examples = [row["Reason"] for row in mcx_rows if row.get("Feed Status") == "ERROR"][:2]
             st.caption("Feed error: " + " · ".join(examples))
         mcx_signals = [row for row in mcx_rows if row["Signal"] in ("BUY", "SELL") and row["Signal Age (min)"] is not None and row["Signal Age (min)"] <= 10]
-        mcx_signals = sorted(mcx_signals, key=lambda row: (-(row["Volume vs prior 5x"] or 0), row["Signal Age (min)"]))[:10]
+        mcx_signals = sorted(mcx_signals, key=lambda row: (-(row["Volume vs avg prior 5x"] or 0), row["Signal Age (min)"]))[:10]
         st.markdown("#### MCX BUY / SELL SIGNALS")
         if not mcx_signals:
             st.info("No qualified MCX 5-minute signals right now.")
@@ -721,7 +721,7 @@ if mcx_session_active:
                     f'<div class="{css_class}"><div style="display:flex;justify-content:space-between;gap:8px"><b>#{rank} · {signal["Instrument"]} ({signal["Contract"]})</b><b>{signal["Signal"]}</b></div>'
                     f'<div style="font-size:11px;opacity:.78;margin:4px 0">{signal["Pattern"]} · 5m · Age {signal["Signal Age (min)"]:.1f} min</div>'
                     f'<div style="display:flex;flex-wrap:wrap;gap:14px"><b>ENTRY ₹{signal["Entry"]:,.2f}</b><b>SL ₹{signal["Stop Loss"]:,.2f}</b><b>TARGET ₹{signal["Target"]:,.2f}</b></div>'
-                    f'<div style="font-size:11px;margin-top:4px">Volume {signal["Volume vs prior 5x"]:.2f}× · Daily-open filter passed</div></div>',
+                    f'<div style="font-size:11px;margin-top:4px">Volume {signal["Volume vs avg prior 5x"]:.2f}× · Daily-open filter passed</div></div>',
                     unsafe_allow_html=True,
                 )
     except Exception as exc:
