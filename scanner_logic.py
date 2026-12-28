@@ -132,3 +132,14 @@ def latest_common_timestamp(frames):
         if not common:
             return None
     return max(common)
+
+
+
+def valid_stop_for_direction(direction, entry, stop):
+    """A long stop must be below entry; a short stop must be above entry."""
+    entry, stop = float(entry), float(stop)
+    if direction == "BUY":
+        return stop < entry
+    if direction == "SELL":
+        return stop > entry
+    return False
