@@ -5,7 +5,7 @@ A compact Streamlit dashboard for monitoring ten bullish/bearish price-action re
 ## Dashboard
 - Nifty direction and synchronized advance/decline breadth.
 - Up to 10 fresh Nifty-aligned reversal signal cards, ranked by breakout relative volume and then recency.
-- Separate NSE and MCX sections. NSE uses Groww historical 5-minute candles. MCX remains disabled until its data-feed availability, contracts and strategy are verified.
+- Separate NSE and MCX sections. NSE uses Groww historical 5-minute candles. MCX displays live Groww quotes for the nearest active Crude Oil, Gold, Silver and Natural Gas futures contracts, including Mini/Micro variants when listed.
 - Refresh runs automatically every 30 seconds.
 
 ## Strategy rules
@@ -47,7 +47,7 @@ A compact Streamlit dashboard for monitoring ten bullish/bearish price-action re
 
 4. Save and reboot the app. The app will stop with a clear message if the token is missing or invalid. Do not paste the token into chat or commit it to GitHub.
 
-Groww's current documentation describes historical candles for NSE cash instruments. Its Python SDK and cURL documentation differ on MCX availability, so MCX is intentionally not enabled until a real account feed is verified.
+MCX live quotes are requested from Groww using its instrument master and quote endpoint. Groww's quote response provides last price and session volume/OHLC; its published historical-candle examples do not establish MCX 5-minute history. The MCX panel therefore shows live quotes only and does not create candlestick signals from incomplete or fabricated bars. MCX signal generation requires verified MCX 5-minute OHLCV data.
 
 ## Run locally
 Python 3.10+ recommended.
