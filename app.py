@@ -9,7 +9,7 @@ import yfinance as yf
 from streamlit_autorefresh import st_autorefresh
 
 st.set_page_config(
-    page_title="Nifty 50 Live Engulfing Scanner",
+    page_title="Nifty 50 Reversal Scanner",
     page_icon="📈",
     layout="wide",
 )
@@ -129,71 +129,94 @@ def get_nifty_direction() -> dict:
 def scan_stock(name: str, symbol: str, nifty_direction: str) -> dict:
     detected_at = datetime.now(IST)
     base = {
-        "Stock": name, "Symbol": symbol, "Signal": "NO SIGNAL", "Nifty Direction": nifty_direction,
-        "Freshness": "—", "Signal Candle Time (IST)": "—",
-        "Detected At (IST)": detected_at.strftime("%d %b %Y %H:%M:%S"),
-        "Signal Age (min)": None, "Entry": None, "SL": None,
-        "Target (1:2)": None, "Risk/Share": None, "Quantity (₹2k risk)": 0, "Planned Risk (₹)": 0.0, "LTP": None,
-        "Reason": "Latest two completed 5-minute candles do not form an engulfing pattern",
+        "Stock": name, "Symbol": symbol, "Signal Name": "—", "Signal": "NO SIGNAL",
+        "Nifty Direction": nifty_direction, "Reversal": "—", "Freshness": "—",
+        "Signal Time (IST)": "—", "Detected At (IST)": detected_at.strftime("%d %b %Y %H:%M:%S"),
+        "Signal Age (min)": None, "Entry": None, "Stop Loss": None, "Exit / Target (1:2)": None,
+        "Position Size (shares)": 0, "Planned Risk (₹)": 0.0, "LTP": None,
+        "Reason": "No confirmed reversal pattern on the latest completed 5-minute candles",
     }
     try:
         candles = load_history(symbol)
-        if len(candles) < 2:
+        if len(candles) < 4:
             base["Signal"] = "NO DATA"
-            base["Reason"] = "Fewer than two completed 5-minute candles returned by Yahoo Finance"
+            base["Reason"] = "Not enough completed 5-minute candles"
             return base
+        a, b, current, last = [candles.iloc[i] for i in (-4, -3, -2, -1)]
+        stamp = candles.index[-1] + pd.Timedelta(minutes=5)
+        age = max(0.0, (pd.Timestamp.now(tz=IST) - stamp).total_seconds() / 60)
+        base["Signal Time (IST)"] = stamp.strftime("%d %b %Y %H:%M:%S")
+        base["Signal Age (min)"] = round(age, 1)
+        base["Freshness"] = "FRESH" if age <= 10 else "STALE"
 
-        first, second = candles.iloc[-2], candles.iloc[-1]
-        bar_close_time = candles.index[-1] + pd.Timedelta(minutes=5)
-        age_minutes = max(0.0, (pd.Timestamp.now(tz=IST) - bar_close_time).total_seconds() / 60)
-        base["Signal Candle Time (IST)"] = bar_close_time.strftime("%d %b %Y %H:%M:%S")
-        base["Signal Age (min)"] = round(age_minutes, 1)
-        base["Freshness"] = "FRESH" if age_minutes <= 10 else "STALE"
+        def ohlc(row):
+            return tuple(map(float, (row["Open"], row["High"], row["Low"], row["Close"])))
 
-        o1, h1, l1, c1 = map(float, (first["Open"], first["High"], first["Low"], first["Close"]))
-        o2, h2, l2, c2 = map(float, (second["Open"], second["High"], second["Low"], second["Close"]))
-        bullish = c1 < o1 and c2 > o2 and o2 <= c1 and c2 >= o1
-        bearish = c1 > o1 and c2 < o2 and o2 >= c1 and c2 <= o1
+        o1, h1, l1, c1 = ohlc(current)
+        o2, h2, l2, c2 = ohlc(last)
+        oa, ha, la, ca = ohlc(b)
+        body1, body2 = abs(c1-o1), abs(c2-o2)
+        bullish_engulf = c1 < o1 and c2 > o2 and o2 <= c1 and c2 >= o1
+        bearish_engulf = c1 > o1 and c2 < o2 and o2 >= c1 and c2 <= o1
+        first_body = abs(ca-oa)
+        morning_star = ca < oa and first_body > 0 and body1 <= 0.5*first_body and c2 > o2 and c2 > (oa+ca)/2
+        evening_star = ca > oa and first_body > 0 and body1 <= 0.5*first_body and c2 < o2 and c2 < (oa+ca)/2
+        candle_range = max(h2-l2, 0.000001)
+        upper_wick = h2-max(o2,c2)
+        lower_wick = min(o2,c2)-l2
+        small_body = body2 <= 0.35*candle_range
+        hammer = small_body and lower_wick >= 2*max(body2,0.000001) and upper_wick <= max(body2,0.000001) and last["Close"] < a["Close"]
+        shooting_star = small_body and upper_wick >= 2*max(body2,0.000001) and lower_wick <= max(body2,0.000001) and last["Close"] > a["Close"]
 
-        if bullish and nifty_direction != "BULLISH":
-            base["Signal"] = "FILTERED"
-            base["Reason"] = f"Bullish engulfing ignored: Nifty direction is {nifty_direction}, not BULLISH"
-        elif bearish and nifty_direction != "BEARISH":
-            base["Signal"] = "FILTERED"
-            base["Reason"] = f"Bearish engulfing ignored: Nifty direction is {nifty_direction}, not BEARISH"
-
-        elif bullish:
-            entry, sl = c2, min(l1, l2)
-            risk = entry - sl
-            if risk > 0:
-                qty = int(2000 // risk)
-                base.update({"Signal": "BUY", "Entry": round(entry, 2), "SL": round(sl, 2),
-                             "Target (1:2)": round(entry + 2 * risk, 2),
-                             "Risk/Share": round(risk, 2), "Quantity (₹2k risk)": qty,
-                             "Planned Risk (₹)": round(qty * risk, 2),
-                             "Reason": "Confirmed bullish engulfing on two closed 5-minute candles"})
-            else:
-                base.update({"Signal": "INVALID SETUP", "Reason": "Entry is not above the two-candle low"})
-        elif bearish:
-            entry, sl = c2, max(h1, h2)
-            risk = sl - entry
-            if risk > 0:
-                qty = int(2000 // risk)
-                base.update({"Signal": "SELL", "Entry": round(entry, 2), "SL": round(sl, 2),
-                             "Target (1:2)": round(entry - 2 * risk, 2),
-                             "Risk/Share": round(risk, 2), "Quantity (₹2k risk)": qty,
-                             "Planned Risk (₹)": round(qty * risk, 2),
-                             "Reason": "Confirmed bearish engulfing on two closed 5-minute candles"})
-            else:
-                base.update({"Signal": "INVALID SETUP", "Reason": "Entry is not below the two-candle high"})
+        setup = None
+        if bullish_engulf:
+            setup = ("Bullish Engulfing", "BUY", min(l1,l2), "Two-candle bullish engulfing reversal")
+        elif bearish_engulf:
+            setup = ("Bearish Engulfing", "SELL", max(h1,h2), "Two-candle bearish engulfing reversal")
+        elif morning_star:
+            setup = ("Morning Star", "BUY", min(la,l1,l2), "Three-candle bullish reversal")
+        elif evening_star:
+            setup = ("Evening Star", "SELL", max(ha,h1,h2), "Three-candle bearish reversal")
+        elif hammer:
+            setup = ("Hammer", "BUY", l2, "Hammer after a short-term decline")
+        elif shooting_star:
+            setup = ("Shooting Star", "SELL", h2, "Shooting star after a short-term rise")
 
         base["LTP"] = round(c2, 2)
+        if setup is None:
+            return base
+        pattern, direction, stop, reason = setup
+        base["Signal Name"] = pattern
+        base["Reversal"] = "Bullish reversal" if direction == "BUY" else "Bearish reversal"
+        allowed = "BULLISH" if direction == "BUY" else "BEARISH"
+        if nifty_direction != allowed:
+            base["Signal"] = "FILTERED"
+            base["Reason"] = f"{pattern} filtered: Nifty is {nifty_direction}; only {allowed} aligned signals are allowed"
+            return base
+        entry = c2
+        risk = abs(entry-stop)
+        if risk <= 0:
+            base["Signal"] = "INVALID SETUP"
+            base["Reason"] = "Entry and pattern stop-loss are at the same price"
+            return base
+        qty = int(2000 // risk)
+        if qty < 1:
+            base["Signal"] = "POSITION SIZE TOO SMALL"
+            base["Entry"] = round(entry,2)
+            base["Stop Loss"] = round(stop,2)
+            base["Reason"] = "One share would exceed the ₹2,000 planned-risk limit"
+            return base
+        target = entry + 2*risk if direction == "BUY" else entry - 2*risk
+        base.update({
+            "Signal": direction, "Entry": round(entry,2), "Stop Loss": round(stop,2),
+            "Exit / Target (1:2)": round(target,2), "Position Size (shares)": qty,
+            "Planned Risk (₹)": round(qty*risk,2), "Reason": reason,
+        })
         return base
     except Exception as exc:
         base["Signal"] = "NO DATA"
         base["Reason"] = f"Yahoo Finance intraday data unavailable ({type(exc).__name__})"
         return base
-
 
 st.markdown(
     """
@@ -221,8 +244,8 @@ st.markdown(
     unsafe_allow_html=True,
 )
 
-st.title("📈 Nifty 50 Live 5-Minute Engulfing Scanner")
-st.caption("Intraday signals confirmed on closed 5-minute candles · Entry, two-candle stop-loss and 1:2 target")
+st.title("📈 Nifty 50 Live 5-Minute Reversal Scanner")
+st.caption("Engulfing · Hammer / Shooting Star · Morning / Evening Star | Closed 5-minute candles")
 
 with st.sidebar:
     st.header("Scanner controls")
@@ -232,7 +255,7 @@ with st.sidebar:
     if st.button("🔄 Refresh now", use_container_width=True):
         load_history.clear()
         st.rerun()
-    st.caption("Only fully closed 5-minute candles are evaluated. Confirmed signals stay visible for 10 minutes after first detection. Yahoo Finance may be delayed.")
+    st.caption("Three reversal patterns are scanned on fully closed 5-minute candles. Nifty bullish allows BUY only; Nifty bearish allows SELL only. Confirmed signals stay visible for 10 minutes after first detection. Yahoo Finance may be delayed.")
 
 st_autorefresh(interval=refresh_seconds * 1000, key="nifty50_engulfing_refresh")
 now = datetime.now(IST)
@@ -264,7 +287,7 @@ active_alerts = st.session_state["active_signal_alerts"]
 now_ist = datetime.now(IST)
 for row in rows:
     if row["Signal"] in ("BUY", "SELL"):
-        alert_key = (row["Symbol"], row["Signal Candle Time (IST)"], row["Signal"])
+        alert_key = (row["Symbol"], row["Signal Time (IST)"], row["Signal Name"], row["Signal"])
         if alert_key not in active_alerts:
             alert_row = dict(row)
             alert_row["Detected At (IST)"] = now_ist.strftime("%d %b %Y %H:%M:%S")
@@ -296,32 +319,21 @@ m4.metric("No data", len(no_data))
 st.caption(f"Alerts remain on screen for 10 minutes from first detection, then expire automatically. Older pattern matches: {len(stale_signals)}.")
 
 if not fresh_buys.empty or not fresh_sells.empty:
-    st.subheader("🔔 Active signals · 10-minute hold")
-    alert_cols = st.columns(2)
-    with alert_cols[0]:
-        if fresh_buys.empty:
-            st.info("No active BUY signal")
-        else:
-            for _, row in fresh_buys.iterrows():
-                st.markdown(f'<div class="signal-buy">🟢 BUY · {row["Stock"]}</div>', unsafe_allow_html=True)
-                st.caption(f'Entry ₹{row["Entry"]:.2f}  |  SL ₹{row["SL"]:.2f}  |  Target ₹{row["Target (1:2)"]:.2f}')
-                st.caption(f'Candle closed: {row["Signal Candle Time (IST)"]} · First detected: {row["Detected At (IST)"]}')
-    with alert_cols[1]:
-        if fresh_sells.empty:
-            st.info("No active SELL signal")
-        else:
-            for _, row in fresh_sells.iterrows():
-                st.markdown(f'<div class="signal-sell">🔴 SELL · {row["Stock"]}</div>', unsafe_allow_html=True)
-                st.caption(f'Entry ₹{row["Entry"]:.2f}  |  SL ₹{row["SL"]:.2f}  |  Target ₹{row["Target (1:2)"]:.2f}')
-                st.caption(f'Candle closed: {row["Signal Candle Time (IST)"]} · First detected: {row["Detected At (IST)"]}')
+    st.subheader("🔔 Active reversal signals · 10-minute hold")
+    active_display = pd.concat([fresh_buys, fresh_sells], ignore_index=True)
+    st.dataframe(
+        active_display[["Stock", "Signal Name", "Signal", "Signal Time (IST)", "Detected At (IST)", "Entry", "Stop Loss", "Exit / Target (1:2)", "Position Size (shares)", "Planned Risk (₹)"]],
+        use_container_width=True,
+        hide_index=True,
+    )
 else:
-    st.info("No active signals. A new Nifty-aligned engulfing signal will remain visible for 10 minutes after detection.")
+    st.info("No active reversal signals. Confirmed Nifty-aligned signals will remain visible for 10 minutes after detection.")
 
 st.subheader("All Nifty 50 stocks")
-show = st.selectbox("Show stocks", ["All", "BUY", "SELL", "FILTERED", "NO SIGNAL", "NO DATA", "INVALID SETUP"])
+show = st.selectbox("Show stocks", ["All", "BUY", "SELL", "FILTERED", "NO SIGNAL", "NO DATA", "INVALID SETUP", "POSITION SIZE TOO SMALL"])
 view = result if show == "All" else result[result["Signal"] == show]
 st.dataframe(
-    view[["Stock", "Symbol", "Signal", "Nifty Direction", "Freshness", "Signal Candle Time (IST)", "Detected At (IST)", "Signal Age (min)", "LTP", "Entry", "SL", "Risk/Share", "Quantity (₹2k risk)", "Planned Risk (₹)", "Target (1:2)", "Reason"]],
+    view[["Stock", "Symbol", "Signal Name", "Signal", "Reversal", "Nifty Direction", "Signal Time (IST)", "Detected At (IST)", "Freshness", "Entry", "Stop Loss", "Exit / Target (1:2)", "Position Size (shares)", "Planned Risk (₹)", "Reason"]],
     use_container_width=True,
     hide_index=True,
 )
@@ -329,19 +341,22 @@ st.dataframe(
 with st.expander("Signal rules"):
     st.markdown(
         """
-        **Nifty direction filter**\n        - Nifty 5-minute close above EMA 20 and EMA 20 above EMA 50 = BULLISH; only BUY setups are allowed.\n        - Nifty 5-minute close below EMA 20 and EMA 20 below EMA 50 = BEARISH; only SELL setups are allowed.\n        - Otherwise direction is SIDEWAYS; both sides are filtered out. If index data is unavailable, no trade direction is approved.\n\n        **BUY — Bullish Engulfing (5-minute)**
-        - Previous closed 5-minute candle is bearish; latest closed 5-minute candle is bullish.
-        - Latest candle's real body engulfs the previous candle's real body.
-        - Entry = latest (second) candle close.
-        - Stop-loss = the lower of the two candle lows.
-        - Target = Entry + 2 × (Entry − SL).
+        **Three reversal patterns in one scanner**
+        - Engulfing: latest candle's real body engulfs the previous candle's real body.
+        - Hammer / Shooting Star: small body with a long lower / upper wick, plus a short-term prior-price-direction check.
+        - Morning / Evening Star: three candles; small middle body and third candle closes beyond the first candle's midpoint.
 
-        **SELL — Bearish Engulfing (5-minute)**
-        - Previous closed 5-minute candle is bullish; latest closed 5-minute candle is bearish.
-        - Latest candle's real body engulfs the previous candle's real body.
-        - Entry = latest (second) candle close.
-        - Stop-loss = the higher of the two candle highs.
-        - Target = Entry − 2 × (SL − Entry).
+        **Nifty direction filter**
+        - Nifty BULLISH (5-minute close above EMA 20 and EMA 20 above EMA 50): BUY signals only.
+        - Nifty BEARISH (5-minute close below EMA 20 and EMA 20 below EMA 50): SELL signals only.
+        - SIDEWAYS or UNAVAILABLE: no trades are approved.
+
+        **Trade plan**
+        - Entry: close of the completed pattern candle.
+        - Stop loss: pattern low for BUY or pattern high for SELL.
+        - Exit / target: 1:2 risk/reward.
+        - Position size: floor(₹2,000 divided by entry-to-stop distance), cash-equity shares.
+        - Confirmed alerts remain visible for 10 minutes after first detection.
         """
     )
 
@@ -350,4 +365,4 @@ st.warning(
     "Signals appear only after a 5-minute candle closes; auto-refresh checks for new data but cannot make the data feed real-time. Verify prices with your broker before acting. "
     "The 1:2 target is a calculated level, not a guaranteed outcome. This is a technical screening tool, not investment advice."
 )
-st.caption("Position size is for cash-equity shares: floor(₹2,000 ÷ absolute Entry–SL distance). Planned risk is rounded down to stay within ₹2,000, before brokerage, taxes, slippage or gap risk. Derivatives require lot-size-aware sizing.")
+st.caption("Position size is cash-equity shares: floor(₹2,000 ÷ absolute Entry–SL distance). Planned risk excludes brokerage, taxes, slippage and gap risk. Derivatives require lot-size-aware sizing.")
