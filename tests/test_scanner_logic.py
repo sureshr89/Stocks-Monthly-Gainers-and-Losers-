@@ -118,6 +118,12 @@ class MCXPositionSizingTests(unittest.TestCase):
         self.assertEqual(result["risk_per_lot"], 100)
         self.assertEqual(result["planned_risk"], 2000)
 
+    def test_one_lot_over_budget_reports_zero_lots_without_blocking_signal(self):
+        result = calculate_mcx_position_size(5500, 5490, 250)
+        self.assertEqual(result["lots"], 0)
+        self.assertEqual(result["planned_risk"], 0)
+        self.assertEqual(result["risk_per_lot"], 2500)
+
     def test_one_lot_over_budget_is_blocked(self):
         result = calculate_mcx_position_size(5500, 5490, 250)
         self.assertEqual(result["lots"], 0)
