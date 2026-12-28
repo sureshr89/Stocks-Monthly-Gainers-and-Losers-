@@ -173,3 +173,25 @@ def valid_stop_for_direction(direction, entry, stop):
     if direction == "SELL":
         return stop > entry
     return False
+
+
+
+def has_consecutive_bars(index, minutes):
+    """True only when timestamps are unique and every adjacent bar is contiguous."""
+    if index is None or len(index) < 2 or not index.is_unique:
+        return False
+    ordered = pd.DatetimeIndex(index).sort_values()
+    expected = pd.Timedelta(minutes=minutes)
+    return all((ordered[i] - ordered[i - 1]) == expected for i in range(1, len(ordered)))
+
+
+def classify_breadth(advances, declines, unchanged, minimum_directional=25, minimum_ratio=1.2):
+    """Avoid assigning a strong market bias from a tiny directional minority."""
+    directional = int(advances) + int(declines)
+    if directional < minimum_directional:
+        return "MIXED / SIDEWAYS", "Too few advancing/declining constituents for a reliable breadth bias"
+    if advances > declines and advances / max(declines, 1) >= minimum_ratio:
+        return "BULLISH", "Broad participation: advances materially exceed declines"
+    if declines > advances and declines / max(advances, 1) >= minimum_ratio:
+        return "BEARISH", "Broad participation: declines materially exceed advances"
+    return "MIXED / SIDEWAYS", "Advances and declines are not sufficiently separated"
