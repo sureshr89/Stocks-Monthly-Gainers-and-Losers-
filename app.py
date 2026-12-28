@@ -644,6 +644,40 @@ if mcx_session_active:
         st.markdown("#### MCX BUY / SELL SIGNALS")
         if not mcx_signals:
             st.info("No qualified MCX 5-minute signals right now.")
+
+            # Compact reason summary helps distinguish normal market conditions
+            # from a data/timestamp gate without exposing a diagnostics table.
+            def mcx_filter_category(row):
+                reason = str(row.get("Reason", "")).lower()
+                signal = str(row.get("Signal", ""))
+                if signal == "NO DATA":
+                    return "Insufficient candle data"
+                if signal == "ERROR":
+                    return "Dhan request error"
+                if "09:00 opening candle" in reason:
+                    return "09:00 opening candle missing"
+                if "missing inside" in reason or "belong to today's" in reason:
+                    return "Incomplete current-session candle sequence"
+                if "older than 10 minutes" in reason:
+                    return "Latest completed candle is stale"
+                if "preceding pattern candle" in reason:
+                    return "Reversal-candle volume not confirmed"
+                if "breakout" in reason and "volume" in reason:
+                    return "Breakout volume below previous five candles"
+                if "immediate next" in reason:
+                    return "Immediate breakout not confirmed"
+                if "today's open" in reason:
+                    return "Price on wrong side of daily open"
+                if signal == "INVALID SETUP":
+                    return "Invalid stop-loss / risk setup"
+                return "No qualifying reversal pattern"
+
+            reason_counts = pd.Series(
+                [mcx_filter_category(row) for row in mcx_rows]
+            ).value_counts()
+            st.caption("Why no signal: " + " · ".join(
+                f"{label}: {count}" for label, count in reason_counts.head(3).items()
+            ))
         else:
             for rank, signal in enumerate(mcx_signals, start=1):
                 css_class = "signal-buy" if signal["Signal"] == "BUY" else "signal-sell"
