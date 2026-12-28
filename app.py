@@ -302,8 +302,9 @@ def scan_stock(name: str, symbol: str, nifty_direction: str, breadth_reference_t
         small_body = 0 < body_pat <= 0.35 * pattern_range
         preceding_close_1 = float(p3["Close"])
         preceding_close_2 = float(p2["Close"])
-        prior_downtrend = preceding_close_1 > preceding_close_2
-        prior_uptrend = preceding_close_1 < preceding_close_2
+        preceding_close_3 = float(p1["Close"])
+        prior_downtrend = preceding_close_1 > preceding_close_2 > preceding_close_3
+        prior_uptrend = preceding_close_1 < preceding_close_2 < preceding_close_3
         hammer = (
             small_body and lower_wick >= 2 * body_pat
             and upper_wick <= body_pat and prior_downtrend
