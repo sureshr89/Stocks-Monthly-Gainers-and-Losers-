@@ -1,6 +1,6 @@
 # Nifty 50 5-Minute Reversal Scanner
 
-A compact Streamlit dashboard for monitoring six price-action reversal patterns across the current Nifty 50 constituents. The scanner uses completed 5-minute candles, immediate breakout confirmation, synchronized Nifty 50 advance/decline breadth, and explicit risk levels.
+A compact Streamlit dashboard for monitoring ten bullish/bearish price-action reversal setups across five pattern families across the current Nifty 50 constituents. The scanner uses completed 5-minute candles, immediate breakout confirmation, synchronized Nifty 50 advance/decline breadth, and explicit risk levels.
 
 ## Dashboard
 - Compact Nifty 50 advance/decline breadth panel with synchronized coverage.
@@ -13,9 +13,11 @@ A compact Streamlit dashboard for monitoring six price-action reversal patterns 
 ### Patterns
 - Bullish and bearish engulfing: the reversal candle engulfs the prior real body and full high/low range, with a larger real body.
 - Hammer and shooting star: body no more than 35% of range; reversal wick at least twice the body; opposite wick no longer than the body; prior closes must show the relevant trend.
-- Morning and evening star: directional first candle, middle body no more than half the first body, and a larger reversal candle closing beyond the first candle midpoint.
+- Morning and evening star: directional first candle, small middle body, and a larger reversal candle closing beyond the first candle midpoint.
+- Piercing Line / Dark Cloud Cover: reversal candle opens beyond the prior range and closes through the prior candle midpoint.
+- Tweezer Bottom / Tweezer Top: opposite-colour candles with matching lows/highs within 0.05% (minimum ₹0.01).
 
-### Confirmation and filters
+### Pattern-candle volume confirmation\n- Engulfing, Hammer/Shooting Star, Piercing/Dark Cloud and Tweezer: the key second/reversal candle volume must exceed the first candle volume.\n- Morning/Evening Star: third candle volume must exceed the middle (second) candle volume.\n\n### Confirmation and filters
 - Pattern candle is the penultimate completed 5-minute candle. Only the immediately following completed candle can confirm it.
 - BUY requires a close strictly above the pattern high; SELL requires a close strictly below the pattern low.
 - All six bars used by the prior-five volume comparison and setup must be from the current IST session.
