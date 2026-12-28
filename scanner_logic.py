@@ -270,3 +270,42 @@ def classify_breadth(advances, declines, unchanged, minimum_directional=25, mini
     if declines > advances and declines / max(advances, 1) >= minimum_ratio:
         return "BEARISH", "Broad participation: declines materially exceed advances"
     return "MIXED / SIDEWAYS", "Advances and declines are not sufficiently separated"
+
+
+# MCX futures P&L multiplier: rupees gained/lost for a ₹1 move in the
+# quoted price for one exchange lot. Based on current MCX contract units
+# and quotation units; review these against the active contract specification.
+MCX_RUPEES_PER_POINT_PER_LOT = {
+    "Crude Oil": 100.0,       # 100 barrels, quoted per barrel
+    "Crude Oil Mini": 10.0,   # 10 barrels, quoted per barrel
+    "Gold": 100.0,            # 1 kg, quoted per 10 grams
+    "Gold Mini": 10.0,        # 100 grams, quoted per 10 grams
+    "Silver": 30.0,           # 30 kg, quoted per kg
+    "Silver Mini": 5.0,       # 5 kg, quoted per kg
+    "Silver Micro": 1.0,      # 1 kg, quoted per kg
+    "Natural Gas": 1250.0,    # 1,250 mmBtu, quoted per mmBtu
+    "Natural Gas Mini": 250.0,# 250 mmBtu, quoted per mmBtu
+}
+
+
+def calculate_mcx_position_size(entry, stop, rupees_per_point_per_lot, max_risk=2000.0):
+    """Return whole MCX lots within planned risk, or zero if one lot is too risky."""
+    try:
+        entry = float(entry)
+        stop = float(stop)
+        multiplier = float(rupees_per_point_per_lot)
+        max_risk = float(max_risk)
+    except (TypeError, ValueError):
+        return {"lots": 0, "risk_per_lot": None, "planned_risk": 0.0}
+    values = (entry, stop, multiplier, max_risk)
+    if not all(math.isfinite(value) for value in values):
+        return {"lots": 0, "risk_per_lot": None, "planned_risk": 0.0}
+    if entry <= 0 or stop <= 0 or multiplier <= 0 or max_risk <= 0 or entry == stop:
+        return {"lots": 0, "risk_per_lot": None, "planned_risk": 0.0}
+    risk_per_lot = abs(entry - stop) * multiplier
+    lots = int(max_risk // risk_per_lot) if risk_per_lot > 0 else 0
+    return {
+        "lots": lots,
+        "risk_per_lot": round(risk_per_lot, 2),
+        "planned_risk": round(lots * risk_per_lot, 2),
+    }
