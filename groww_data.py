@@ -115,3 +115,105 @@ def get_groww_history(symbol: str, days: int = 5) -> pd.DataFrame:
     for col in ["Open", "High", "Low", "Close", "Volume"]:
         frame[col] = pd.to_numeric(frame[col], errors="coerce")
     return frame[["Open", "High", "Low", "Close", "Volume"]].sort_index()
+
+
+def _get_mcx_instruments_frame(groww) -> pd.DataFrame:
+    """Load Groww's live instrument master and retain active MCX futures."""
+    instruments = groww.get_all_instruments()
+    if not isinstance(instruments, pd.DataFrame):
+        instruments = pd.DataFrame(instruments)
+    required = {"exchange", "segment", "trading_symbol", "expiry_date"}
+    missing = required.difference(instruments.columns)
+    if missing:
+        raise RuntimeError("Groww instrument master is missing columns: " + ", ".join(sorted(missing)))
+    frame = instruments.copy()
+    frame["exchange"] = frame["exchange"].astype(str).str.upper()
+    frame["segment"] = frame["segment"].astype(str).str.upper()
+    frame["trading_symbol"] = frame["trading_symbol"].astype(str)
+    frame["expiry_date"] = pd.to_datetime(frame["expiry_date"], errors="coerce").dt.date
+    today = datetime.now(IST).date()
+    frame = frame[
+        (frame["exchange"] == "MCX")
+        & (frame["segment"] == "FNO")
+        & (frame["expiry_date"].notna())
+        & (frame["expiry_date"] >= today)
+        & (frame["trading_symbol"].str.upper().str.endswith("FUT"))
+    ].copy()
+    return frame
+
+
+def get_mcx_front_contracts() -> pd.DataFrame:
+    """Return nearest-expiry active contracts for requested MCX commodity variants."""
+    groww = get_groww_client()
+    frame = _get_mcx_instruments_frame(groww)
+    if frame.empty:
+        raise RuntimeError("Groww instrument master returned no active MCX FNO futures")
+    text_columns = [c for c in ("name", "underlying_symbol", "trading_symbol", "groww_symbol") if c in frame]
+    frame["_search"] = frame[text_columns].fillna("").astype(str).agg(" ".join, axis=1).str.upper()
+    definitions = [
+        ("Crude Oil", ("CRUDEOIL", "CRUDE OIL"), False),
+        ("Crude Oil Mini", ("CRUDEOIL", "CRUDE OIL"), True),
+        ("Gold", ("GOLD",), False),
+        ("Gold Mini", ("GOLD",), True),
+        ("Silver", ("SILVER",), False),
+        ("Silver Mini", ("SILVER",), True),
+        ("Silver Micro", ("SILVER",), True),
+        ("Natural Gas", ("NATURALGAS", "NATURAL GAS"), False),
+        ("Natural Gas Mini", ("NATURALGAS", "NATURAL GAS"), True),
+    ]
+    chosen = []
+    for label, roots, mini in definitions:
+        candidates = frame[frame["_search"].apply(lambda value: any(root in value for root in roots))]
+        candidates = candidates[candidates["_search"].str.contains(r"\\bFUT\\b|FUT$", regex=True)]
+        mini_mask = candidates["_search"].str.contains("MINI|MICRO", regex=True)
+        if label == "Silver Micro":
+            candidates = candidates[mini_mask & candidates["_search"].str.contains("MICRO", regex=True)]
+        elif mini:
+            candidates = candidates[mini_mask & ~candidates["_search"].str.contains("MICRO", regex=True)]
+        else:
+            candidates = candidates[~mini_mask]
+        if candidates.empty:
+            continue
+        candidates = candidates.sort_values("expiry_date")
+        row = candidates.iloc[0].to_dict()
+        row["display_name"] = label
+        chosen.append(row)
+    if not chosen:
+        raise RuntimeError("No active MCX futures matched Crude Oil, Gold, Silver or Natural Gas in Groww's instrument master")
+    return pd.DataFrame(chosen)
+
+
+def get_mcx_live_quotes() -> tuple[pd.DataFrame, list[str]]:
+    """Fetch current MCX futures quotes from Groww; never substitute synthetic prices."""
+    groww = get_groww_client()
+    contracts = get_mcx_front_contracts()
+    rows, errors = [], []
+    for _, contract in contracts.iterrows():
+        symbol = str(contract["trading_symbol"])
+        try:
+            _throttle_groww_request()
+            quote = groww.get_quote(
+                exchange=getattr(groww, "EXCHANGE_MCX", "MCX"),
+                segment=getattr(groww, "SEGMENT_FNO", "FNO"),
+                trading_symbol=symbol,
+            )
+            if isinstance(quote, dict) and "payload" in quote:
+                quote = quote["payload"]
+            if not isinstance(quote, dict):
+                raise RuntimeError("Unexpected quote response: " + type(quote).__name__)
+            price = quote.get("last_price", quote.get("ltp"))
+            if price is None or float(price) <= 0:
+                raise RuntimeError("Groww returned no valid last traded price")
+            rows.append({
+                "Instrument": contract["display_name"],
+                "Contract": symbol,
+                "Expiry": contract["expiry_date"],
+                "LTP": float(price),
+                "Change": quote.get("day_change"),
+                "Change %": quote.get("day_change_perc"),
+                "Volume": quote.get("volume"),
+                "Last Trade": quote.get("last_trade_time"),
+            })
+        except Exception as exc:
+            errors.append(f"{contract['display_name']} ({symbol}): {type(exc).__name__}: {str(exc)[:160]}")
+    return pd.DataFrame(rows), errors
