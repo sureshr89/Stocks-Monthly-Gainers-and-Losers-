@@ -458,7 +458,7 @@ cols[1].metric("Advances / Declines", f'{breadth["advances"]} / {breadth["declin
 cols[2].metric("Nifty 50 A/D ratio", ratio_text)
 cols[3].metric("Unchanged / Missing", f'{breadth["unchanged"]} / {breadth["missing"]}')
 st.caption(f'Market rule: {nifty["reason"]}. Breadth uses the same completed 5-minute candle across at least 40 constituents and is blocked if that candle is over 15 minutes old. Each stock is compared with its most recent completed daily close strictly before today (IST). A/D ratio = advances ÷ declines. Reference candle: {breadth.get("reference_time") or "unavailable"}.')
-st.info("Market direction is determined only by synchronized Nifty 50 Advance/Decline breadth. Advances > declines: BUY signals only. Declines > advances: SELL signals only. Mixed, stale, or insufficient breadth blocks both and clears retained signals. Index percentage changes versus previous close/today’s open are display-only context.")
+st.info("Market direction is determined only by synchronized Nifty 50 Advance/Decline breadth. Advances > declines: BUY · LONG setups only. Declines > advances: SELL · SHORT setups only. Mixed, stale, or insufficient breadth blocks both and clears retained signals. Index percentage changes versus previous close/today’s open are display-only context.")
 
 
 rows = []
@@ -534,8 +534,9 @@ if top_signals.empty:
 else:
     for rank, (_, signal) in enumerate(top_signals.iterrows(), start=1):
         css_class = "signal-buy" if signal["Signal"] == "BUY" else "signal-sell"
+        display_signal = "BUY · LONG" if signal["Signal"] == "BUY" else "SELL · SHORT"
         st.markdown(
-            f'<div class="{css_class}">#{rank} · {signal["Stock"]} · {signal["Signal"]} · {signal["Signal Name"]}<br>'
+            f'<div class="{css_class}">#{rank} · {signal["Stock"]} · {display_signal} · {signal["Signal Name"]}<br>'
             f'Entry ₹{signal["Entry"]:,.2f} | SL ₹{signal["Stop Loss"]:,.2f} | Target ₹{signal["Exit / Target (1:2)"]:,.2f}<br>'
             f'Volume {signal["Volume vs prior 5x"]:.2f}× previous-five maximum</div>',
             unsafe_allow_html=True,
