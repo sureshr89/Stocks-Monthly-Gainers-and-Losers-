@@ -13,7 +13,7 @@ from streamlit_autorefresh import st_autorefresh
 from scanner_logic import (detect_reversal_setup, confirm_immediate_breakout, fetch_constituent_safely, parse_constituents_csv, latest_common_timestamp, valid_stop_for_direction, confirm_pattern_volume, validate_ohlcv)
 
 st.set_page_config(
-    page_title="Nifty 50 Reversal Scanner",
+    page_title="NSE + MCX Trading Signals",
     page_icon="📈",
     layout="wide",
 )
@@ -308,7 +308,8 @@ st.markdown(
     [data-testid="stMetric"] { background: var(--secondary-background-color); border: 1px solid rgba(128,128,128,.16); border-radius: 9px; padding: 9px 11px; }
     [data-testid="stMetricLabel"] { font-size: .72rem; line-height: 1.1; }
     [data-testid="stMetricValue"] { font-size: 1.22rem; line-height: 1.2; }
-    h1 { font-size: 1.55rem !important; letter-spacing: -.035em; padding-bottom: 0 !important; }
+    h1 { font-size: 1.8rem !important; letter-spacing: -.045em; padding-bottom: 0 !important; }
+    .brand-title { font-weight: 850; background: linear-gradient(90deg,#22c55e 0%,#38bdf8 48%,#f59e0b 100%); -webkit-background-clip: text; background-clip: text; color: transparent; }
     h2 { font-size: 1.12rem !important; letter-spacing: -.02em; margin: .45rem 0 .1rem !important; }
     h3 { font-size: .96rem !important; }
     p, li, label, [data-testid="stCaptionContainer"] { font-size: .79rem; line-height: 1.42; }
@@ -333,15 +334,15 @@ st.markdown(
     """,
     unsafe_allow_html=True,
 )
-st.title("Trading Signals")
-st.caption("NSE Nifty 50 · Yahoo Finance · Completed 5-minute candles")
+st.markdown('<h1 class="brand-title">MARKET PULSE <span style="color:#38bdf8">·</span> NSE + MCX</h1>', unsafe_allow_html=True)
+st.caption("Live trading setups · 5-minute timeframe")
 
 st_autorefresh(interval=30_000, key="nifty50_reversal_refresh")
 now = datetime.now(IST)
-st.caption(f"Last scan: {now.strftime('%d %b %Y, %I:%M:%S %p')} IST · 5-minute candles")
+st.caption(f"Updated {now.strftime('%I:%M:%S %p')} IST")
 
 nifty = get_market_direction(get_nifty_breadth())
-st.subheader("Market breadth")
+st.subheader("NIFTY MARKET BIAS")
 breadth = nifty["breadth"]
 ratio = breadth["ratio"]
 ratio_text = f"{ratio:.2f}" if ratio is not None and ratio != float("inf") else ("∞" if ratio == float("inf") else "—")
@@ -349,7 +350,7 @@ b1, b2, b3 = st.columns(3)
 b1.metric("Nifty direction", nifty["direction"])
 b2.metric("Advances / declines", f'{breadth["advances"]} / {breadth["declines"]}')
 b3.metric("A/D ratio", ratio_text)
-st.caption(f'{breadth["coverage"]}/50 stocks synchronized · {nifty["reason"]}')
+st.caption(f'Breadth {breadth["coverage"]}/50 · {nifty["reason"]}')
 
 
 # Scan stocks concurrently with bounded workers; breadth requests are also bounded.
@@ -423,10 +424,10 @@ top_symbols = set(top_signals["Symbol"].tolist()) if not top_signals.empty else 
 for idx, row in result.iterrows():
     if row["Signal"] in ("BUY", "SELL") and row["Symbol"] not in top_symbols:
         result.at[idx, "Signal"] = "FILTERED"
-        result.at[idx, "Reason"] = "Not added to the retained three-signal panel"
+        result.at[idx, "Reason"] = "Outside the top 10 fresh signals"
 
-st.subheader("NSE · Nifty 50")
-st.caption("Up to 10 fresh signals · Completed 5-minute candles")
+st.subheader("🇮🇳 NSE · NIFTY 50")
+st.caption("Up to 10 qualified setups")
 if top_signals.empty:
     st.info("No qualified NSE signals right now.")
 else:
@@ -442,8 +443,8 @@ else:
             unsafe_allow_html=True,
         )
 
-st.subheader("MCX · Groww")
-st.info("MCX signals will show here after Groww market-data access, the MCX contract list and MCX entry/exit rules are configured. No MCX prices or signals are simulated.")
+st.subheader("🟠 MCX · COMMODITIES")
+st.caption("MCX scanner will appear here once the Groww feed, contracts and rules are connected.")
 
 with st.expander("Strategy rules", expanded=True):
     st.markdown(
@@ -473,4 +474,4 @@ with st.expander("Strategy rules", expanded=True):
         """
     )
 
-st.caption("Yahoo Finance data may be delayed or incomplete. Confirm entry, stop and quantity with your broker. Targets are estimates; planned risk excludes gaps, slippage, fees and taxes. Cash-equity sizing only.")
+st.caption("Verify every setup with your broker before trading. Risk can exceed the planned amount due to gaps, slippage and charges.")
