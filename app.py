@@ -96,6 +96,54 @@ def load_history(symbol: str) -> pd.DataFrame:
     return completed_intraday_candles(raw)
 
 
+@st.cache_data(ttl=60, show_spinner=False)
+def load_previous_close(symbol: str):
+    try:
+        daily = yf.Ticker(f"{symbol}.NS").history(period="5d", interval="1d", auto_adjust=False)
+        if daily is None or daily.empty:
+            return None
+        values = pd.to_numeric(daily["Close"], errors="coerce").dropna()
+        return float(values.iloc[-1]) if len(values) else None
+    except Exception:
+        return None
+
+
+@st.cache_data(ttl=30, show_spinner=False)
+def get_nifty_breadth() -> dict:
+    advances = declines = unchanged = missing = 0
+    for _, symbol in STOCKS:
+        previous_close = load_previous_close(symbol)
+        candles = load_history(symbol)
+        if previous_close is None or candles.empty:
+            missing += 1
+            continue
+        ltp = float(candles["Close"].iloc[-1])
+        tolerance = max(previous_close * 0.00005, 0.01)
+        if ltp > previous_close + tolerance:
+            advances += 1
+        elif ltp < previous_close - tolerance:
+            declines += 1
+        else:
+            unchanged += 1
+    ratio = advances / declines if declines else (float("inf") if advances else None)
+    return {"advances": advances, "declines": declines, "unchanged": unchanged,
+            "missing": missing, "ratio": ratio, "coverage": advances + declines + unchanged}
+
+
+def combine_market_direction(ema: dict, breadth: dict) -> dict:
+    ema_bias = ema.get("ema_direction", ema.get("direction", "UNAVAILABLE"))
+    a, d = breadth["advances"], breadth["declines"]
+    if breadth["coverage"] < 40:
+        direction, reason = "UNAVAILABLE", "Insufficient Nifty 50 breadth coverage (need at least 40 constituents)"
+    elif ema_bias == "BULLISH" and a > d:
+        direction, reason = "BULLISH", "EMA trend bullish and Nifty 50 advances exceed declines"
+    elif ema_bias == "BEARISH" and d > a:
+        direction, reason = "BEARISH", "EMA trend bearish and Nifty 50 declines exceed advances"
+    else:
+        direction, reason = "MIXED / SIDEWAYS", "EMA trend and constituent breadth do not confirm the same direction"
+    return {**ema, "ema_direction": ema_bias, "direction": direction, "breadth": breadth, "reason": reason}
+
+
 @st.cache_data(ttl=30, show_spinner=False)
 def get_nifty_direction() -> dict:
     """Classify NIFTY 50 intraday trend from closed 5-minute index candles."""
@@ -118,7 +166,7 @@ def get_nifty_direction() -> dict:
             direction = "BEARISH"
         else:
             direction = "SIDEWAYS"
-        return {"direction": direction, "close": round(last_close, 2),
+        return {"ema_direction": direction, "direction": direction, "close": round(last_close, 2),
                 "ema20": round(float(ema20), 2), "ema50": round(float(ema50), 2),
                 "candle_time": candle_time, "reason": "5-minute close vs EMA 20 and EMA 50"}
     except Exception as exc:
@@ -255,20 +303,26 @@ with st.sidebar:
     if st.button("🔄 Refresh now", use_container_width=True):
         load_history.clear()
         st.rerun()
-    st.caption("Three reversal patterns are scanned on fully closed 5-minute candles. Nifty bullish allows BUY only; Nifty bearish allows SELL only. Confirmed signals stay visible for 10 minutes after first detection. Yahoo Finance may be delayed.")
+    st.caption("Three reversal patterns are scanned on fully closed 5-minute candles. EMA trend and Nifty 50 advance/decline breadth must agree before any signal is allowed. Confirmed signals stay visible for 10 minutes after first detection. Yahoo Finance may be delayed.")
 
 st_autorefresh(interval=refresh_seconds * 1000, key="nifty50_engulfing_refresh")
 now = datetime.now(IST)
 st.write(f"**Last scan time (IST):** {now.strftime('%d %b %Y, %I:%M:%S %p')} · **Signal timeframe:** 5 minutes")
 
-nifty = get_nifty_direction()
-st.subheader("Nifty 50 market-direction filter")
-bias_col1, bias_col2, bias_col3, bias_col4 = st.columns(4)
-bias_col1.metric("Nifty direction", nifty["direction"])
-bias_col2.metric("Nifty 5m close", f'₹{nifty["close"]:.2f}' if nifty["close"] is not None else "—")
-bias_col3.metric("EMA 20", f'{nifty["ema20"]:.2f}' if nifty["ema20"] is not None else "—")
-bias_col4.metric("EMA 50", f'{nifty["ema50"]:.2f}' if nifty["ema50"] is not None else "—")
-st.caption(f'Nifty reference candle closed (IST): {nifty["candle_time"]} · Rule: BUY only when Nifty is BULLISH; SELL only when Nifty is BEARISH. SIDEWAYS or UNAVAILABLE blocks both.')
+nifty = combine_market_direction(get_nifty_direction(), get_nifty_breadth())
+st.subheader("Combined Nifty market direction")
+breadth = nifty["breadth"]
+ratio = breadth["ratio"]
+ratio_text = f"{ratio:.2f}" if ratio is not None and ratio != float("inf") else ("∞" if ratio == float("inf") else "—")
+cols = st.columns(5)
+cols[0].metric("Combined direction", nifty["direction"])
+cols[1].metric("EMA direction", nifty["ema_direction"])
+cols[2].metric("Advances / Declines", f'{breadth["advances"]} / {breadth["declines"]}')
+cols[3].metric("Nifty 50 A/D ratio", ratio_text)
+cols[4].metric("Unchanged / Missing", f'{breadth["unchanged"]} / {breadth["missing"]}')
+st.caption(f'Market rule: {nifty["reason"]}. Breadth compares each constituent LTP with its previous daily close. A/D ratio = advances ÷ declines.')
+st.info("BUY signals are allowed only when EMA trend is bullish AND Nifty 50 advances exceed declines. SELL signals require bearish EMA trend AND more declines than advances. Mixed or insufficient data blocks both.")
+
 
 rows = []
 progress = st.progress(0, text="Scanning Nifty 50 stocks…")
