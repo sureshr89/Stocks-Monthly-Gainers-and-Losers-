@@ -134,12 +134,14 @@ def get_market_direction(breadth: dict) -> dict:
         direction, reason = "UNAVAILABLE", f"Insufficient synchronized Nifty 50 breadth coverage (need at least {MIN_BREADTH_COVERAGE} constituents)"
     elif stale:
         direction, reason = "UNAVAILABLE", "Synchronized breadth candle is older than 15 minutes"
-    elif a > d:
-        direction, reason = "BULLISH", "Nifty 50 advances exceed declines on the same 5-minute candle"
-    elif d > a:
-        direction, reason = "BEARISH", "Nifty 50 declines exceed advances on the same 5-minute candle"
     else:
-        direction, reason = "MIXED / SIDEWAYS", "Nifty 50 advances and declines are equal"
+        ad_ratio = breadth.get("ratio")
+        if ad_ratio == float("inf") or (ad_ratio is not None and ad_ratio > 1):
+            direction, reason = "BULLISH", "A/D ratio above 1.00: advances outnumber declines"
+        elif ad_ratio is not None and ad_ratio < 1:
+            direction, reason = "BEARISH", "A/D ratio below 1.00: declines outnumber advances"
+        else:
+            direction, reason = "MIXED / SIDEWAYS", "A/D ratio is 1.00 or unavailable; advances and declines are balanced"
     return {"direction": direction, "breadth": breadth, "reason": reason}
 
 def scan_stock(name: str, symbol: str, nifty_direction: str, breadth_reference_time: str | None = None) -> dict:
