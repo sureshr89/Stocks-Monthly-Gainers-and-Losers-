@@ -71,7 +71,7 @@ def completed_intraday_candles(frame: pd.DataFrame) -> pd.DataFrame:
     return frame[(frame.index + pd.Timedelta('5min')) <= now]
 
 
-@st.cache_data(ttl=30, show_spinner=False)
+@st.cache_data(ttl=120, show_spinner=False)
 def load_history(symbol: str) -> pd.DataFrame:
     return completed_intraday_candles(get_groww_history(symbol, days=5))
 
