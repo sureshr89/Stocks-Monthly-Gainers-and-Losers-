@@ -86,14 +86,11 @@ def _session_date(index_value) -> object:
 @st.cache_data(ttl=300, show_spinner=False)
 def load_previous_close(symbol: str):
     """Use the latest Groww candle close strictly before today's IST date."""
-    try:
-        candles = load_history(symbol)
-        today = datetime.now(IST).date()
-        prior = candles[[ _session_date(idx) < today for idx in candles.index ]]
-        values = pd.to_numeric(prior["Close"], errors="coerce").dropna()
-        return float(values.iloc[-1]) if len(values) else None
-    except Exception:
-        return None
+    candles = load_history(symbol)
+    today = datetime.now(IST).date()
+    prior = candles[[_session_date(idx) < today for idx in candles.index]]
+    values = pd.to_numeric(prior["Close"], errors="coerce").dropna()
+    return float(values.iloc[-1]) if len(values) else None
 
 
 @st.cache_data(ttl=30, show_spinner=False)
@@ -104,7 +101,10 @@ def get_nifty_breadth() -> dict:
             lambda item: fetch_constituent_safely(item, load_previous_close, load_history, pd.DataFrame),
             STOCKS,
         ))
-    valid = [(symbol, float(previous_close), candles) for symbol, previous_close, candles in constituent_data if previous_close is not None and candles is not None and not candles.empty]
+    valid = [(symbol, float(previous_close), candles) for symbol, previous_close, candles, error in constituent_data if previous_close is not None and candles is not None and not candles.empty]
+    failures = [{"symbol": symbol, "error": error} for symbol, previous_close, candles, error in constituent_data if error]
+    no_prior_close = [symbol for symbol, previous_close, candles, error in constituent_data if not error and previous_close is None]
+    no_candles = [symbol for symbol, previous_close, candles, error in constituent_data if not error and (candles is None or candles.empty)]
     reference_time = latest_common_timestamp([candles for _, _, candles in valid]) if len(valid) == len(STOCKS) else None
     advances = declines = unchanged = 0
     if reference_time is not None:
@@ -120,7 +120,7 @@ def get_nifty_breadth() -> dict:
     coverage = advances + declines + unchanged
     missing = len(STOCKS) - coverage
     ratio = advances / declines if declines else (float("inf") if advances else None)
-    return {"advances": advances, "declines": declines, "unchanged": unchanged, "missing": missing, "ratio": ratio, "coverage": coverage, "reference_time": reference_time.isoformat() if reference_time is not None else None}
+    return {"advances": advances, "declines": declines, "unchanged": unchanged, "missing": missing, "ratio": ratio, "coverage": coverage, "reference_time": reference_time.isoformat() if reference_time is not None else None, "failures": failures[:5], "no_prior_close": no_prior_close[:5], "no_candles": no_candles[:5]}
 
 def get_market_direction(breadth: dict) -> dict:
     """Classify breadth only when its common 5-minute candle is sufficiently recent."""
@@ -289,7 +289,7 @@ def scan_stock(name: str, symbol: str, nifty_direction: str, breadth_reference_t
         return base
     except Exception as exc:
         base["Signal"] = "NO DATA"
-        base["Reason"] = f"Groww intraday data unavailable ({type(exc).__name__})"
+        base["Reason"] = f"Groww intraday data unavailable: {str(exc)[:180]}"
         return base
 
 st.markdown(
@@ -352,6 +352,15 @@ b1.metric("Nifty direction", nifty["direction"])
 b2.metric("Advances / declines", f'{breadth["advances"]} / {breadth["declines"]}')
 b3.metric("A/D ratio", ratio_text)
 st.caption(f'Breadth {breadth["coverage"]}/50 · {nifty["reason"]}')
+if breadth["coverage"] < MIN_BREADTH_COVERAGE:
+    with st.expander("Groww feed diagnostics", expanded=True):
+        if breadth.get("failures"):
+            st.error("Groww request errors: " + " · ".join(f'{x["symbol"]}: {x["error"]}' for x in breadth["failures"]))
+        if breadth.get("no_candles"):
+            st.warning("No valid 5-minute candles: " + ", ".join(breadth["no_candles"]))
+        if breadth.get("no_prior_close"):
+            st.warning("Previous-session close unavailable: " + ", ".join(breadth["no_prior_close"]))
+        st.caption("Only the first five affected symbols are shown. Signals remain blocked until all 50 constituents are synchronized.")
 
 
 # Scan stocks concurrently with bounded workers; breadth requests are also bounded.
