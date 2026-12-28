@@ -9,7 +9,7 @@ import yfinance as yf
 from streamlit_autorefresh import st_autorefresh
 
 st.set_page_config(
-    page_title="Nifty 50 Engulfing Scanner",
+    page_title="Nifty 50 Live Engulfing Scanner",
     page_icon="📈",
     layout="wide",
 )
@@ -72,101 +72,84 @@ STOCKS = [
 IST = ZoneInfo("Asia/Kolkata")
 
 
-def completed_daily_candles(frame: pd.DataFrame) -> pd.DataFrame:
-    """Keep completed daily candles; avoid using today's unfinished candle."""
-    if frame is None or frame.empty:
+def completed_intraday_candles(frame: pd.DataFrame) -> pd.DataFrame:
+    """Return only fully closed 5-minute candles, with timestamps in IST."""
+    if frame is None or frame.empty or not isinstance(frame.index, pd.DatetimeIndex):
         return pd.DataFrame()
     frame = frame.copy()
-    if isinstance(frame.index, pd.DatetimeIndex) and frame.index.tz is not None:
-        frame.index = frame.index.tz_convert(IST).tz_localize(None)
-    frame.index = pd.to_datetime(frame.index).normalize()
+    if frame.index.tz is None:
+        frame.index = frame.index.tz_localize("UTC")
+    frame.index = frame.index.tz_convert(IST)
     required = ["Open", "High", "Low", "Close"]
     if not set(required).issubset(frame.columns):
         return pd.DataFrame()
-    frame = frame[required].apply(pd.to_numeric, errors="coerce").dropna()
-    now = datetime.now(IST)
-    if now.time() < time(15, 35) and len(frame) and frame.index[-1].date() == now.date():
-        frame = frame.iloc[:-1]
-    return frame.sort_index()
+    frame = frame[required].apply(pd.to_numeric, errors="coerce").dropna().sort_index()
+    now = pd.Timestamp.now(tz=IST)
+    # Yahoo timestamps 5-minute bars at their opening time; exclude an unfinished bar.
+    return frame[(frame.index + pd.Timedelta(minutes=5)) <= now]
 
 
-@st.cache_data(ttl=300, show_spinner=False)
+@st.cache_data(ttl=30, show_spinner=False)
 def load_history(symbol: str) -> pd.DataFrame:
     ticker = yf.Ticker(f"{symbol}.NS")
-    raw = ticker.history(period="3mo", interval="1d", auto_adjust=False)
-    return completed_daily_candles(raw)
+    raw = ticker.history(period="5d", interval="5m", auto_adjust=False, prepost=False)
+    return completed_intraday_candles(raw)
 
 
 def scan_stock(name: str, symbol: str) -> dict:
+    detected_at = datetime.now(IST)
+    base = {
+        "Stock": name, "Symbol": symbol, "Signal": "NO SIGNAL",
+        "Freshness": "—", "Signal Candle Time (IST)": "—",
+        "Detected At (IST)": detected_at.strftime("%d %b %Y %H:%M:%S"),
+        "Signal Age (min)": None, "Entry": None, "SL": None,
+        "Target (1:2)": None, "LTP": None,
+        "Reason": "Latest two completed 5-minute candles do not form an engulfing pattern",
+    }
     try:
         candles = load_history(symbol)
         if len(candles) < 2:
-            return {
-                "Stock": name, "Symbol": symbol, "Signal": "NO DATA",
-                "Candle Date": "—", "Entry": None, "SL": None,
-                "Target (1:2)": None, "LTP": None,
-                "Reason": "Not enough completed daily candles",
-            }
+            base["Signal"] = "NO DATA"
+            base["Reason"] = "Fewer than two completed 5-minute candles returned by Yahoo Finance"
+            return base
 
-        first = candles.iloc[-2]
-        second = candles.iloc[-1]
-        first_date = candles.index[-2].date()
-        second_date = candles.index[-1].date()
+        first, second = candles.iloc[-2], candles.iloc[-1]
+        bar_close_time = candles.index[-1] + pd.Timedelta(minutes=5)
+        age_minutes = max(0.0, (pd.Timestamp.now(tz=IST) - bar_close_time).total_seconds() / 60)
+        base["Signal Candle Time (IST)"] = bar_close_time.strftime("%d %b %Y %H:%M:%S")
+        base["Signal Age (min)"] = round(age_minutes, 1)
+        base["Freshness"] = "FRESH" if age_minutes <= 10 else "STALE"
 
         o1, h1, l1, c1 = map(float, (first["Open"], first["High"], first["Low"], first["Close"]))
         o2, h2, l2, c2 = map(float, (second["Open"], second["High"], second["Low"], second["Close"]))
-
-        # Real-body engulfing: second candle body fully covers first candle body.
         bullish = c1 < o1 and c2 > o2 and o2 <= c1 and c2 >= o1
         bearish = c1 > o1 and c2 < o2 and o2 >= c1 and c2 <= o1
 
-        signal = "NO SIGNAL"
-        entry = sl = target = None
-        reason = "Latest two completed candles do not form an engulfing pattern"
-
         if bullish:
-            signal = "BUY"
-            entry = c2
-            sl = min(l1, l2)
+            entry, sl = c2, min(l1, l2)
             risk = entry - sl
             if risk > 0:
-                target = entry + (2 * risk)
-                reason = "Bullish engulfing: bullish body engulfs previous bearish body"
+                base.update({"Signal": "BUY", "Entry": round(entry, 2), "SL": round(sl, 2),
+                             "Target (1:2)": round(entry + 2 * risk, 2),
+                             "Reason": "Confirmed bullish engulfing on two closed 5-minute candles"})
             else:
-                signal = "INVALID SETUP"
-                entry = sl = target = None
-                reason = "Entry is not above the two-candle low"
+                base.update({"Signal": "INVALID SETUP", "Reason": "Entry is not above the two-candle low"})
         elif bearish:
-            signal = "SELL"
-            entry = c2
-            sl = max(h1, h2)
+            entry, sl = c2, max(h1, h2)
             risk = sl - entry
             if risk > 0:
-                target = entry - (2 * risk)
-                reason = "Bearish engulfing: bearish body engulfs previous bullish body"
+                base.update({"Signal": "SELL", "Entry": round(entry, 2), "SL": round(sl, 2),
+                             "Target (1:2)": round(entry - 2 * risk, 2),
+                             "Reason": "Confirmed bearish engulfing on two closed 5-minute candles"})
             else:
-                signal = "INVALID SETUP"
-                entry = sl = target = None
-                reason = "Entry is not below the two-candle high"
+                base.update({"Signal": "INVALID SETUP", "Reason": "Entry is not below the two-candle high"})
 
-        return {
-            "Stock": name,
-            "Symbol": symbol,
-            "Signal": signal,
-            "Candle Date": second_date.isoformat(),
-            "Entry": round(entry, 2) if entry is not None else None,
-            "SL": round(sl, 2) if sl is not None else None,
-            "Target (1:2)": round(target, 2) if target is not None else None,
-            "LTP": round(c2, 2),
-            "Reason": reason,
-        }
+        base["LTP"] = round(c2, 2)
+        return base
     except Exception as exc:
-        return {
-            "Stock": name, "Symbol": symbol, "Signal": "NO DATA",
-            "Candle Date": "—", "Entry": None, "SL": None,
-            "Target (1:2)": None, "LTP": None,
-            "Reason": f"Yahoo Finance data unavailable ({type(exc).__name__})",
-        }
+        base["Signal"] = "NO DATA"
+        base["Reason"] = f"Yahoo Finance intraday data unavailable ({type(exc).__name__})"
+        return base
 
 
 st.markdown(
@@ -195,22 +178,22 @@ st.markdown(
     unsafe_allow_html=True,
 )
 
-st.title("📈 Nifty 50 Bullish / Bearish Engulfing Scanner")
-st.caption("Daily-candle scanner · Entry, two-candle stop-loss and 1:2 target")
+st.title("📈 Nifty 50 Live 5-Minute Engulfing Scanner")
+st.caption("Intraday signals confirmed on closed 5-minute candles · Entry, two-candle stop-loss and 1:2 target")
 
 with st.sidebar:
     st.header("Scanner controls")
     st.caption("Data: Yahoo Finance · NSE symbols")
-    refresh_seconds = st.selectbox("Auto-refresh", [60, 180, 300, 600], index=2,
+    refresh_seconds = st.selectbox("Auto-refresh", [30, 60, 120], index=1,
                                    format_func=lambda x: f"Every {x // 60} minute(s)" if x >= 60 else f"Every {x} seconds")
     if st.button("🔄 Refresh now", use_container_width=True):
         load_history.clear()
         st.rerun()
-    st.caption("Only completed daily candles are evaluated.")
+    st.caption("Only fully closed 5-minute candles are evaluated. Yahoo Finance may be delayed.")
 
 st_autorefresh(interval=refresh_seconds * 1000, key="nifty50_engulfing_refresh")
 now = datetime.now(IST)
-st.write(f"**Scanner time (IST):** {now.strftime('%d %b %Y, %I:%M:%S %p')}")
+st.write(f"**Last scan time (IST):** {now.strftime('%d %b %Y, %I:%M:%S %p')} · **Signal timeframe:** 5 minutes")
 
 rows = []
 progress = st.progress(0, text="Scanning Nifty 50 stocks…")
@@ -223,28 +206,33 @@ result = pd.DataFrame(rows)
 buys = result[result["Signal"] == "BUY"]
 sells = result[result["Signal"] == "SELL"]
 no_data = result[result["Signal"] == "NO DATA"]
+fresh_buys = buys[buys["Freshness"] == "FRESH"]
+fresh_sells = sells[sells["Freshness"] == "FRESH"]
+stale_signals = result[(result["Signal"].isin(["BUY", "SELL"])) & (result["Freshness"] == "STALE")]
 
 m1, m2, m3, m4 = st.columns(4)
 m1.metric("Nifty 50 stocks", len(STOCKS))
-m2.metric("BUY signals", len(buys))
-m3.metric("SELL signals", len(sells))
+m2.metric("Fresh BUY", len(fresh_buys))
+m3.metric("Fresh SELL", len(fresh_sells))
 m4.metric("No data", len(no_data))
+st.caption(f"Stale pattern matches: {len(stale_signals)} · Fresh means the signal candle closed within the last 10 minutes.")
 
-if not buys.empty or not sells.empty:
+if not fresh_buys.empty or not fresh_sells.empty:
     st.subheader("🔔 Live pattern alerts")
     alert_cols = st.columns(2)
     with alert_cols[0]:
-        if buys.empty:
-            st.info("No BUY signal")
+        if fresh_buys.empty:
+            st.info("No fresh BUY signal")
         else:
-            for _, row in buys.iterrows():
+            for _, row in fresh_buys.iterrows():
                 st.markdown(f'<div class="signal-buy">🟢 BUY · {row["Stock"]}</div>', unsafe_allow_html=True)
                 st.caption(f'Entry ₹{row["Entry"]:.2f}  |  SL ₹{row["SL"]:.2f}  |  Target ₹{row["Target (1:2)"]:.2f}')
+                st.caption(f'Candle closed: {row["Signal Candle Time (IST)"]} · Detected: {row["Detected At (IST)"]}')
     with alert_cols[1]:
-        if sells.empty:
-            st.info("No SELL signal")
+        if fresh_sells.empty:
+            st.info("No fresh SELL signal")
         else:
-            for _, row in sells.iterrows():
+            for _, row in fresh_sells.iterrows():
                 st.markdown(f'<div class="signal-sell">🔴 SELL · {row["Stock"]}</div>', unsafe_allow_html=True)
                 st.caption(f'Entry ₹{row["Entry"]:.2f}  |  SL ₹{row["SL"]:.2f}  |  Target ₹{row["Target (1:2)"]:.2f}')
 else:
@@ -254,7 +242,7 @@ st.subheader("All Nifty 50 stocks")
 show = st.selectbox("Show stocks", ["All", "BUY", "SELL", "NO SIGNAL", "NO DATA", "INVALID SETUP"])
 view = result if show == "All" else result[result["Signal"] == show]
 st.dataframe(
-    view[["Stock", "Symbol", "Signal", "Candle Date", "LTP", "Entry", "SL", "Target (1:2)", "Reason"]],
+    view[["Stock", "Symbol", "Signal", "Freshness", "Signal Candle Time (IST)", "Detected At (IST)", "Signal Age (min)", "LTP", "Entry", "SL", "Target (1:2)", "Reason"]],
     use_container_width=True,
     hide_index=True,
 )
@@ -262,15 +250,15 @@ st.dataframe(
 with st.expander("Signal rules"):
     st.markdown(
         """
-        **BUY — Bullish Engulfing**
-        - Previous candle is bearish; latest completed candle is bullish.
+        **BUY — Bullish Engulfing (5-minute)**
+        - Previous closed 5-minute candle is bearish; latest closed 5-minute candle is bullish.
         - Latest candle's real body engulfs the previous candle's real body.
         - Entry = latest (second) candle close.
         - Stop-loss = the lower of the two candle lows.
         - Target = Entry + 2 × (Entry − SL).
 
-        **SELL — Bearish Engulfing**
-        - Previous candle is bullish; latest completed candle is bearish.
+        **SELL — Bearish Engulfing (5-minute)**
+        - Previous closed 5-minute candle is bullish; latest closed 5-minute candle is bearish.
         - Latest candle's real body engulfs the previous candle's real body.
         - Entry = latest (second) candle close.
         - Stop-loss = the higher of the two candle highs.
@@ -279,8 +267,8 @@ with st.expander("Signal rules"):
     )
 
 st.warning(
-    "This scanner uses daily candles from Yahoo Finance, which may be delayed, incomplete or unavailable. "
-    "Signals are evaluated only after a completed daily candle; verify prices with your broker before acting. "
+    "This scanner uses Yahoo Finance 5-minute intraday candles, which may be delayed, revised or unavailable and are not an exchange-grade real-time feed. "
+    "Signals appear only after a 5-minute candle closes; auto-refresh checks for new data but cannot make the data feed real-time. Verify prices with your broker before acting. "
     "The 1:2 target is a calculated level, not a guaranteed outcome. This is a technical screening tool, not investment advice."
 )
-st.caption("Nifty 50 constituent snapshot used in this version: 28 Oct 2026. Index membership can change at NSE reviews.")
+st.caption("Nifty 50 constituent snapshot used in this version: 28 Oct 2026. Intraday candle and detection timestamps are displayed in IST.")
