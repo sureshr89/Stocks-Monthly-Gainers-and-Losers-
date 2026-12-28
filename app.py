@@ -83,7 +83,10 @@ def completed_intraday_candles(frame: pd.DataFrame) -> pd.DataFrame:
     required = ["Open", "High", "Low", "Close"]
     if not set(required).issubset(frame.columns):
         return pd.DataFrame()
-    frame = frame[required].apply(pd.to_numeric, errors="coerce").dropna().sort_index()
+    if "Volume" not in frame.columns:
+        frame["Volume"] = float("nan")
+    frame = frame[required + ["Volume"]].apply(pd.to_numeric, errors="coerce")
+    frame = frame.dropna(subset=required).sort_index()
     now = pd.Timestamp.now(tz=IST)
     # Yahoo timestamps 5-minute bars at their opening time; exclude an unfinished bar.
     return frame[(frame.index + pd.Timedelta(minutes=5)) <= now]
@@ -156,9 +159,9 @@ def scan_stock(name: str, symbol: str, nifty_direction: str) -> dict:
     }
     try:
         candles = load_history(symbol)
-        if len(candles) < 4:
+        if len(candles) < 6:
             base["Signal"] = "NO DATA"
-            base["Reason"] = "Not enough completed 5-minute candles"
+            base["Reason"] = "Need at least six completed 5-minute candles for the volume comparison"
             return base
         a, b, current, last = [candles.iloc[i] for i in (-4, -3, -2, -1)]
         stamp = candles.index[-1] + pd.Timedelta(minutes=5)
@@ -215,8 +218,9 @@ def scan_stock(name: str, symbol: str, nifty_direction: str) -> dict:
         lower_wick = min(o2,c2)-l2
         body_floor = max(body2, 0.000001)
         small_body = 0 < body2 <= 0.35*candle_range
-        downtrend_before_hammer = ca > cb > c1
-        uptrend_before_shooting_star = ca < cb < c1
+        prior_a_close = float(a["Close"])
+        downtrend_before_hammer = prior_a_close > ca > c1
+        uptrend_before_shooting_star = prior_a_close < ca < c1
         hammer = (
             small_body
             and lower_wick >= 2*body_floor
@@ -248,7 +252,26 @@ def scan_stock(name: str, symbol: str, nifty_direction: str) -> dict:
         if setup is None:
             return base
         pattern, direction, stop, reason = setup
+
+        # The signal candle's volume must exceed each of the five immediately
+        # preceding completed 5-minute candles. Missing volume fails closed.
+        previous_five_volumes = pd.to_numeric(candles["Volume"].iloc[-6:-1], errors="coerce")
+        signal_volume = pd.to_numeric(pd.Series([last.get("Volume")]), errors="coerce").iloc[0]
+        volume_confirmed = (
+            len(previous_five_volumes) == 5
+            and previous_five_volumes.notna().all()
+            and pd.notna(signal_volume)
+            and signal_volume > previous_five_volumes.max()
+        )
         base["Signal Name"] = pattern
+        if not volume_confirmed:
+            base["Signal"] = "FILTERED"
+            base["Reason"] = (
+                f"{pattern} filtered: latest candle volume is not greater than "
+                "each of the previous five completed 5-minute candles, or volume data is missing"
+            )
+            base["LTP"] = round(c2, 2)
+            return base
         base["Reversal"] = "Bullish reversal" if direction == "BUY" else "Bearish reversal"
         allowed = "BULLISH" if direction == "BUY" else "BEARISH"
         if nifty_direction != allowed:
@@ -317,7 +340,7 @@ with st.sidebar:
     if st.button("🔄 Refresh now", use_container_width=True):
         load_history.clear()
         st.rerun()
-    st.caption("Three reversal patterns are scanned on fully closed 5-minute candles. Nifty 50 advance/decline breadth alone determines market direction before any signal is allowed. Confirmed signals stay visible for 10 minutes after first detection. Yahoo Finance may be delayed.")
+    st.caption("Three reversal patterns are scanned on fully closed 5-minute candles and require signal-candle volume to exceed each of the previous five candles. Nifty 50 advance/decline breadth alone determines market direction before any signal is allowed. Confirmed signals stay visible for 10 minutes after first detection. Yahoo Finance may be delayed.")
 
 st_autorefresh(interval=refresh_seconds * 1000, key="nifty50_engulfing_refresh")
 now = datetime.now(IST)
@@ -408,6 +431,10 @@ st.dataframe(
 with st.expander("Signal rules"):
     st.markdown(
         """
+        **Volume confirmation (required for every pattern)**
+        - The latest completed 5-minute signal candle's volume must be strictly greater than the volume of each of the five immediately preceding completed 5-minute candles.
+        - If volume is missing or does not exceed all five candles, the pattern is filtered.
+
         **Three reversal patterns in one scanner**
         - Engulfing: latest candle's real body engulfs the previous body, its Low is at or below the previous Low, its High is at or above the previous High, and its real body is larger.
         - Hammer: real body is at most 35% of the candle range, lower wick is at least 2× the body, upper wick is no longer than the body, and the two candles before it show lower closes.
