@@ -178,10 +178,10 @@ def get_mcx_front_contracts():
         raise RuntimeError("No requested active MCX FUTCOM contracts found in Dhan instrument master")
     return pd.DataFrame(chosen)
 
-def get_mcx_history(security_id, interval="15", days=5):
-    """Fetch 15-minute OHLCV for one resolved MCX FUTCOM contract."""
-    if str(interval) not in {"15"}:
-        raise ValueError("MCX scanner supports completed 15-minute candles only")
+def get_mcx_history(security_id, interval="5", days=5):
+    """Fetch 5-minute OHLCV for one resolved MCX FUTCOM contract."""
+    if str(interval) not in {"5"}:
+        raise ValueError("MCX scanner supports completed 5-minute candles only")
     now = datetime.now(IST)
     start = now - timedelta(days=max(2, min(int(days), 30)))
     payload = {
