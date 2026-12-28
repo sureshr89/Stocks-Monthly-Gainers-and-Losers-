@@ -5,122 +5,46 @@ from concurrent.futures import ThreadPoolExecutor
 from zoneinfo import ZoneInfo
 
 import pandas as pd
+import requests
 import streamlit as st
 import yfinance as yf
 from streamlit_autorefresh import st_autorefresh
 
-from scanner_logic import detect_reversal_setup, confirm_immediate_breakout, fetch_constituent_safely
+from scanner_logic import detect_reversal_setup, confirm_immediate_breakout, fetch_constituent_safely, parse_constituents_csv
 
 st.set_page_config(
-    page_title="Nifty 100 Reversal Scanner",
+    page_title="Nifty 50 Reversal Scanner",
     page_icon="📈",
     layout="wide",
 )
 
-# Nifty 100 constituents (source list: 24 Dec 2026; verify membership at each index review).
-# Yahoo Finance symbols use the .NS suffix.
-STOCKS = [
-    ("ABB India", "ABB"),
-    ("Adani Energy Solutions", "ADANIENSOL"),
-    ("Adani Enterprises", "ADANIENT"),
-    ("Adani Green Energy", "ADANIGREEN"),
-    ("Adani Ports", "ADANIPORTS"),
-    ("Adani Power", "ADANIPOWER"),
-    ("Ambuja Cements", "AMBUJACEM"),
-    ("Apollo Hospitals", "APOLLOHOSP"),
-    ("Asian Paints", "ASIANPAINT"),
-    ("Avenue Supermarts", "DMART"),
-    ("Axis Bank", "AXISBANK"),
-    ("Bajaj Auto", "BAJAJ-AUTO"),
-    ("Bajaj Finance", "BAJFINANCE"),
-    ("Bajaj Finserv", "BAJAJFINSV"),
-    ("Bajaj Holdings & Investment", "BAJAJHLDNG"),
-    ("Bank of Baroda", "BANKBARODA"),
-    ("Bharat Electronics", "BEL"),
-    ("Bharat Petroleum", "BPCL"),
-    ("Bharti Airtel", "BHARTIARTL"),
-    ("Bosch", "BOSCHLTD"),
-    ("Britannia Industries", "BRITANNIA"),
-    ("BSE", "BSE"),
-    ("Canara Bank", "CANBK"),
-    ("CG Power", "CGPOWER"),
-    ("Cholamandalam Investment", "CHOLAFIN"),
-    ("Cipla", "CIPLA"),
-    ("Coal India", "COALINDIA"),
-    ("Cummins India", "CUMMINSIND"),
-    ("Divi's Laboratories", "DIVISLAB"),
-    ("DLF", "DLF"),
-    ("Dr. Reddy's Laboratories", "DRREDDY"),
-    ("Eicher Motors", "EICHERMOT"),
-    ("Eternal", "ETERNAL"),
-    ("GAIL", "GAIL"),
-    ("Godrej Consumer Products", "GODREJCP"),
-    ("Grasim Industries", "GRASIM"),
-    ("HCL Technologies", "HCLTECH"),
-    ("HDFC Asset Management", "HDFCAMC"),
-    ("HDFC Bank", "HDFCBANK"),
-    ("HDFC Life", "HDFCLIFE"),
-    ("Hindalco", "HINDALCO"),
-    ("Hindustan Aeronautics", "HAL"),
-    ("Hindustan Unilever", "HINDUNILVR"),
-    ("Hindustan Zinc", "HINDZINC"),
-    ("Hitachi Energy India", "POWERINDIA"),
-    ("Hyundai Motor India", "HYUNDAI"),
-    ("ICICI Bank", "ICICIBANK"),
-    ("Indian Oil Corporation", "IOC"),
-    ("Indian Railway Finance Corporation", "IRFC"),
-    ("Infosys", "INFY"),
-    ("InterGlobe Aviation", "INDIGO"),
-    ("ITC", "ITC"),
-    ("Jindal Steel", "JINDALSTEL"),
-    ("Jio Financial Services", "JIOFIN"),
-    ("JSW Steel", "JSWSTEEL"),
-    ("Kotak Mahindra Bank", "KOTAKBANK"),
-    ("Larsen & Toubro", "LT"),
-    ("LTM", "LTM"),
-    ("Mahindra & Mahindra", "M&M"),
-    ("Maruti Suzuki", "MARUTI"),
-    ("Max Healthcare", "MAXHEALTH"),
-    ("Mazagon Dock Shipbuilders", "MAZDOCK"),
-    ("Muthoot Finance", "MUTHOOTFIN"),
-    ("Nestle India", "NESTLEIND"),
-    ("NTPC", "NTPC"),
-    ("ONGC", "ONGC"),
-    ("Pidilite Industries", "PIDILITIND"),
-    ("Polycab India", "POLYCAB"),
-    ("Power Finance Corporation", "PFC"),
-    ("Power Grid", "POWERGRID"),
-    ("Punjab National Bank", "PNB"),
-    ("Reliance Industries", "RELIANCE"),
-    ("Samvardhana Motherson", "MOTHERSON"),
-    ("SBI Life Insurance", "SBILIFE"),
-    ("Shriram Finance", "SHRIRAMFIN"),
-    ("Siemens Energy India", "ENRIN"),
-    ("Siemens", "SIEMENS"),
-    ("Solar Industries India", "SOLARINDS"),
-    ("State Bank of India", "SBIN"),
-    ("Sun Pharma", "SUNPHARMA"),
-    ("Tata Capital", "TATACAP"),
-    ("Tata Consultancy Services", "TCS"),
-    ("Tata Consumer Products", "TATACONSUM"),
-    ("Tata Motors", "TMCV"),
-    ("Tata Motors Passenger Vehicles", "TMPV"),
-    ("Tata Power", "TATAPOWER"),
-    ("Tata Steel", "TATASTEEL"),
-    ("Tech Mahindra", "TECHM"),
-    ("Titan", "TITAN"),
-    ("Torrent Pharmaceuticals", "TORNTPHARM"),
-    ("Trent", "TRENT"),
-    ("TVS Motor", "TVSMOTOR"),
-    ("UltraTech Cement", "ULTRACEMCO"),
-    ("Union Bank of India", "UNIONBANK"),
-    ("Varun Beverages", "VBL"),
-    ("Vedanta Aluminium Metal", "VAML"),
-    ("Vedanta", "VEDL"),
-    ("Vodafone Idea", "IDEA"),
-    ("Wipro", "WIPRO"),
-    ("Zydus Lifesciences", "ZYDUSLIFE"),
-]
+# Official NSE Indices Nifty 50 constituent CSV; cached for 24 hours.
+NIFTY50_CONSTITUENTS_URL = "https://www.niftyindices.com/IndexConstituent/ind_nifty50list.csv"
+MIN_BREADTH_COVERAGE = 40  # 80% of 50 constituents, synchronized to one completed 5-minute bar.
+
+
+@st.cache_data(ttl=24 * 60 * 60, show_spinner=False)
+def load_nifty50_constituents() -> list[tuple[str, str]]:
+    response = requests.get(
+        NIFTY50_CONSTITUENTS_URL,
+        headers={"User-Agent": "Mozilla/5.0", "Accept": "text/csv,*/*"},
+        timeout=20,
+    )
+    response.raise_for_status()
+    pairs = parse_constituents_csv(response.content.decode("utf-8-sig"))
+    if len(pairs) != 50 or len({symbol for _, symbol in pairs}) != 50:
+        raise ValueError("NSE file must contain exactly 50 unique Nifty 50 symbols")
+    return pairs
+
+
+try:
+    STOCKS = load_nifty50_constituents()
+except Exception as exc:
+    st.error(
+        "Could not verify the Nifty 50 constituent list from NSE Indices. "
+        f"Scanner stopped to avoid scanning a stale or partial stock universe ({type(exc).__name__})."
+    )
+    st.stop()
 
 IST = ZoneInfo("Asia/Kolkata")
 
@@ -176,11 +100,11 @@ def load_previous_close(symbol: str):
 
 @st.cache_data(ttl=30, show_spinner=False)
 def load_nifty_index_snapshot() -> dict:
-    """Fetch Nifty 100's previous close, today's open and latest completed 5m close."""
+    """Fetch Nifty 50's previous close, today's open and latest completed 5m close."""
     empty = {"previous_close": None, "today_open": None, "ltp": None,
              "change_prev_pct": None, "change_open_pct": None}
     try:
-        ticker = yf.Ticker("^CNX100")
+        ticker = yf.Ticker("^NSEI")
         daily = ticker.history(period="10d", interval="1d", auto_adjust=False)
         intraday = completed_intraday_candles(
             ticker.history(period="5d", interval="5m", auto_adjust=False, prepost=False)
@@ -236,7 +160,7 @@ def get_nifty_breadth() -> dict:
         timestamp_counts[bar_time] = timestamp_counts.get(bar_time, 0) + 1
 
     # Never mix constituent prices from different 5-minute intervals.
-    common_times = [ts for ts, count in timestamp_counts.items() if count >= 80]
+    common_times = [ts for ts, count in timestamp_counts.items() if count >= MIN_BREADTH_COVERAGE]
     reference_time = max(common_times) if common_times else None
     advances = declines = unchanged = 0
     if reference_time is not None:
@@ -271,16 +195,16 @@ def get_market_direction(breadth: dict) -> dict:
     if reference_time:
         bar_end = pd.Timestamp(reference_time) + pd.Timedelta(minutes=5)
         stale = (pd.Timestamp.now(tz=IST) - bar_end).total_seconds() > 15 * 60
-    if breadth["coverage"] < 80:
-        direction, reason = "UNAVAILABLE", "Insufficient synchronized Nifty 100 breadth coverage (need at least 80 constituents)"
+    if breadth["coverage"] < MIN_BREADTH_COVERAGE:
+        direction, reason = "UNAVAILABLE", "Insufficient synchronized Nifty 50 breadth coverage (need at least {MIN_BREADTH_COVERAGE} constituents)"
     elif stale:
         direction, reason = "UNAVAILABLE", "Synchronized breadth candle is older than 15 minutes"
     elif a > d:
-        direction, reason = "BULLISH", "Nifty 100 advances exceed declines on the same 5-minute candle"
+        direction, reason = "BULLISH", "Nifty 50 advances exceed declines on the same 5-minute candle"
     elif d > a:
-        direction, reason = "BEARISH", "Nifty 100 declines exceed advances on the same 5-minute candle"
+        direction, reason = "BEARISH", "Nifty 50 declines exceed advances on the same 5-minute candle"
     else:
-        direction, reason = "MIXED / SIDEWAYS", "Nifty 100 advances and declines are equal"
+        direction, reason = "MIXED / SIDEWAYS", "Nifty 50 advances and declines are equal"
     return {"direction": direction, "breadth": breadth, "reason": reason}
 
 def scan_stock(name: str, symbol: str, nifty_direction: str, breadth_reference_time: str | None = None) -> dict:
@@ -451,7 +375,7 @@ st.markdown(
     unsafe_allow_html=True,
 )
 
-st.title("📈 Nifty 100 Live 5-Minute Reversal Scanner")
+st.title("📈 Nifty 50 Live 5-Minute Reversal Scanner")
 st.caption("Engulfing · Hammer / Shooting Star · Morning / Evening Star | Closed 5-minute candles")
 
 with st.sidebar:
@@ -464,13 +388,13 @@ with st.sidebar:
         st.rerun()
     st.caption("BUY = bullish reversal for long entry. SELL = bearish reversal for short-selling consideration. Signals are evaluated on the same completed 5-minute candle as Nifty A/D breadth. Volume must exceed each of the prior five candles. Yahoo Finance may be delayed.")
 
-st_autorefresh(interval=refresh_seconds * 1000, key="nifty100_reversal_refresh")
+st_autorefresh(interval=refresh_seconds * 1000, key="nifty50_reversal_refresh")
 now = datetime.now(IST)
 st.write(f"**Last scan time (IST):** {now.strftime('%d %b %Y, %I:%M:%S %p')} · **Signal timeframe:** 5 minutes")
 
 nifty = get_market_direction(get_nifty_breadth())
 index_snapshot = load_nifty_index_snapshot()
-st.subheader("Nifty 100 index · Price snapshot")
+st.subheader("Nifty 50 index · Price snapshot")
 def metric_text(value, suffix=""):
     return f"{value:,.2f}{suffix}" if value is not None else "—"
 
@@ -484,7 +408,7 @@ price_cols[1].metric("Today's open", metric_text(index_snapshot["today_open"]))
 price_cols[2].metric("Last completed 5-min close*", metric_text(index_snapshot["ltp"]))
 price_cols[3].metric("Change vs prev. close", percent_text(index_snapshot["change_prev_pct"]))
 price_cols[4].metric("Change vs today's open", percent_text(index_snapshot["change_open_pct"]))
-st.caption("*This is the latest completed 5-minute Nifty 100 candle close from Yahoo Finance, not a tick-by-tick live quote. Percentage changes are shown to four decimal places to preserve small differences.")
+st.caption("*This is the latest completed 5-minute Nifty 50 candle close from Yahoo Finance, not a tick-by-tick live quote. Percentage changes are shown to four decimal places to preserve small differences.")
 
 st.subheader("Nifty market direction · Advance/Decline breadth")
 breadth = nifty["breadth"]
@@ -493,10 +417,10 @@ ratio_text = f"{ratio:.2f}" if ratio is not None and ratio != float("inf") else 
 cols = st.columns(4)
 cols[0].metric("Market direction", nifty["direction"])
 cols[1].metric("Advances / Declines", f'{breadth["advances"]} / {breadth["declines"]}')
-cols[2].metric("Nifty 100 A/D ratio", ratio_text)
+cols[2].metric("Nifty 50 A/D ratio", ratio_text)
 cols[3].metric("Unchanged / Missing", f'{breadth["unchanged"]} / {breadth["missing"]}')
-st.caption(f'Market rule: {nifty["reason"]}. Breadth uses the same completed 5-minute candle across at least 80 constituents and is blocked if that candle is over 15 minutes old. Each stock is compared with its most recent completed daily close strictly before today (IST). A/D ratio = advances ÷ declines. Reference candle: {breadth.get("reference_time") or "unavailable"}.')
-st.info("Market direction is determined only by synchronized Nifty 100 Advance/Decline breadth. Advances > declines: BUY · LONG setups only. Declines > advances: SELL · SHORT setups only. Mixed, stale, or insufficient breadth blocks both and clears retained signals. Index percentage changes versus previous close/today’s open are display-only context.")
+st.caption(f'Market rule: {nifty["reason"]}. Breadth uses the same completed 5-minute candle across at least {MIN_BREADTH_COVERAGE} constituents and is blocked if that candle is over 15 minutes old. Each stock is compared with its most recent completed daily close strictly before today (IST). A/D ratio = advances ÷ declines. Reference candle: {breadth.get("reference_time") or "unavailable"}.')
+st.info("Market direction is determined only by synchronized Nifty 50 Advance/Decline breadth. Advances > declines: BUY · LONG setups only. Declines > advances: SELL · SHORT setups only. Mixed, stale, or insufficient breadth blocks both and clears retained signals. Index percentage changes versus previous close/today’s open are display-only context.")
 
 
 # Scan stocks concurrently with bounded workers; breadth requests are also bounded.
@@ -574,7 +498,7 @@ for idx, row in result.iterrows():
         result.at[idx, "Reason"] = "Not added to the retained three-signal panel"
 
 m1, m2, m3, m4 = st.columns(4)
-m1.metric("Nifty 100 stocks", len(STOCKS))
+m1.metric("Nifty 50 stocks", len(STOCKS))
 m2.metric("Top BUY signals", int((top_signals["Signal"] == "BUY").sum()))
 m3.metric("Top SELL signals", int((top_signals["Signal"] == "SELL").sum()))
 m4.metric("No data", len(no_data))
@@ -623,7 +547,7 @@ with st.expander("Signal rules"):
         - EMA 9 and VWAP are not used as filters.
         - BUY breakout close must be above this stock's own first completed candle open; SELL breakout close must be below it.
         - Breakout candle volume must be strictly greater than each of the five immediately preceding completed 5-minute candles. Missing volume fails closed.
-        - Nifty breadth: advances > declines permits BUY only; declines > advances permits SELL only. Equal, stale or fewer than 80 synchronized constituents blocks both.
+        - Nifty breadth: advances > declines permits BUY only; declines > advances permits SELL only. Equal, stale or fewer than {MIN_BREADTH_COVERAGE} synchronized constituents blocks both.
 
         **Trade plan**
         - Entry: breakout candle close.
