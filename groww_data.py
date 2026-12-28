@@ -55,10 +55,20 @@ def get_groww_history(symbol: str, days: int = 5) -> pd.DataFrame:
         return pd.DataFrame(columns=["Open", "High", "Low", "Close", "Volume"])
     frame = frame.iloc[:, :6]
     frame.columns = ["Timestamp", "Open", "High", "Low", "Close", "Volume"]
-    # Groww timestamps are exchange-local wall-clock timestamps (no UTC offset).
-    frame["Timestamp"] = pd.to_datetime(frame["Timestamp"], errors="coerce")
+    # Groww historical candles return Unix epoch seconds. Also accept ISO strings
+    # defensively in case the SDK changes its response representation.
+    raw_timestamps = frame["Timestamp"]
+    numeric_timestamps = pd.to_numeric(raw_timestamps, errors="coerce")
+    if numeric_timestamps.notna().all():
+        timestamps = pd.to_datetime(numeric_timestamps, unit="s", utc=True).dt.tz_convert(IST)
+    else:
+        timestamps = pd.to_datetime(raw_timestamps, errors="coerce")
+        if timestamps.dt.tz is None:
+            timestamps = timestamps.dt.tz_localize(IST)
+        else:
+            timestamps = timestamps.dt.tz_convert(IST)
+    frame["Timestamp"] = timestamps
     frame = frame.dropna(subset=["Timestamp"]).set_index("Timestamp")
-    frame.index = frame.index.tz_localize(IST) if frame.index.tz is None else frame.index.tz_convert(IST)
     for col in ["Open", "High", "Low", "Close", "Volume"]:
         frame[col] = pd.to_numeric(frame[col], errors="coerce")
     return frame[["Open", "High", "Low", "Close", "Volume"]].sort_index()
