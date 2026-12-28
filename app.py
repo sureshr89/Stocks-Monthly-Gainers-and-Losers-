@@ -488,10 +488,64 @@ for idx, row in result.iterrows():
         result.at[idx, "Signal"] = "FILTERED"
         result.at[idx, "Reason"] = "Outside the top 10 fresh signals"
 
+def filter_category(row: dict) -> str:
+    """Map scanner rejection reasons to the same short labels for NSE and MCX."""
+    reason = str(row.get("Reason", "")).lower()
+    signal = str(row.get("Signal", ""))
+    if signal == "NO DATA":
+        return "Insufficient candle data"
+    if signal == "ERROR":
+        return "Data request error"
+    if "09:00 opening candle" in reason:
+        return "09:00 opening candle missing"
+    if "09:15" in reason or "opening candle is missing" in reason:
+        return "NSE opening candle missing"
+    if "missing inside" in reason or "belong to today's" in reason or "must all belong" in reason:
+        return "Incomplete current-session candle sequence"
+    if "older than 10 minutes" in reason:
+        return "Latest completed candle is stale"
+    if "preceding pattern candle" in reason:
+        return "Reversal-candle volume not confirmed"
+    if "breakout" in reason and "volume" in reason:
+        return "Breakout volume below previous five candles"
+    if "immediate" in reason and "breakout" in reason or "next completed candle did not close" in reason:
+        return "Immediate breakout not confirmed"
+    if "today's open" in reason or "daily open" in reason:
+        return "Price on wrong side of daily open"
+    if "breadth" in reason or "nifty is" in reason:
+        return "Nifty breadth alignment blocked"
+    if "synchronized nifty breadth timestamp" in reason:
+        return "No synchronized Nifty breadth candle"
+    if "position size" in reason or signal == "POSITION SIZE TOO SMALL":
+        return "Position-size risk limit"
+    if "stop-loss" in reason or signal == "INVALID SETUP":
+        return "Invalid stop-loss / risk setup"
+    if signal == "OUTSIDE SESSION":
+        return "Outside scanner session"
+    return "No qualifying reversal pattern"
+
+
+def render_filter_summary(rows: list[dict]) -> None:
+    """Show the three most common rejection reasons without a diagnostic table."""
+    if not rows:
+        return
+    counts = pd.Series([filter_category(row) for row in rows]).value_counts()
+    st.caption("Why no signal: " + " · ".join(
+        f"{label}: {count}" for label, count in counts.head(3).items()
+    ))
+
+
 st.subheader("🇮🇳 NSE · NIFTY 50")
 st.caption("Up to 10 qualified setups")
+nse_feed_status = (
+    f"CONNECTED · {breadth['coverage']}/50 constituents synchronized"
+    if breadth["coverage"] == 50 else
+    f"DEGRADED · {breadth['coverage']}/50 constituents synchronized"
+)
+st.caption(f"NSE feed: {nse_feed_status}")
 if top_signals.empty:
-    st.info("No qualified NSE signals right now.")
+    st.info("No qualified NSE 5-minute signals right now.")
+    render_filter_summary(result.to_dict("records"))
 else:
     for rank, (_, signal) in enumerate(top_signals.iterrows(), start=1):
         is_buy = signal["Signal"] == "BUY"
@@ -630,12 +684,14 @@ if mcx_session_active:
         connected_count = sum(row.get("Feed Status") == "CONNECTED" for row in mcx_rows)
         error_count = sum(row.get("Feed Status") == "ERROR" for row in mcx_rows)
         no_data_count = sum(row.get("Feed Status") == "NO DATA" for row in mcx_rows)
-        if connected_count:
-            st.caption(f"MCX feed: CONNECTED · {connected_count}/{len(mcx_rows)} contracts returned usable 5-minute candles")
+        if connected_count == len(mcx_rows):
+            st.caption(f"MCX feed: CONNECTED · {connected_count}/{len(mcx_rows)} contracts synchronized")
+        elif connected_count:
+            st.warning(f"MCX feed: DEGRADED · {connected_count}/{len(mcx_rows)} contracts synchronized")
         elif error_count:
             st.error(f"MCX feed: ERROR · {error_count}/{len(mcx_rows)} contract requests failed")
         else:
-            st.warning(f"MCX feed: NO DATA · no usable 5-minute candles returned across {len(mcx_rows)} contracts")
+            st.warning(f"MCX feed: NO DATA · 0/{len(mcx_rows)} contracts synchronized")
         if error_count and connected_count == 0:
             examples = [row["Reason"] for row in mcx_rows if row.get("Feed Status") == "ERROR"][:2]
             st.caption("Feed error: " + " · ".join(examples))
@@ -645,39 +701,7 @@ if mcx_session_active:
         if not mcx_signals:
             st.info("No qualified MCX 5-minute signals right now.")
 
-            # Compact reason summary helps distinguish normal market conditions
-            # from a data/timestamp gate without exposing a diagnostics table.
-            def mcx_filter_category(row):
-                reason = str(row.get("Reason", "")).lower()
-                signal = str(row.get("Signal", ""))
-                if signal == "NO DATA":
-                    return "Insufficient candle data"
-                if signal == "ERROR":
-                    return "Dhan request error"
-                if "09:00 opening candle" in reason:
-                    return "09:00 opening candle missing"
-                if "missing inside" in reason or "belong to today's" in reason:
-                    return "Incomplete current-session candle sequence"
-                if "older than 10 minutes" in reason:
-                    return "Latest completed candle is stale"
-                if "preceding pattern candle" in reason:
-                    return "Reversal-candle volume not confirmed"
-                if "breakout" in reason and "volume" in reason:
-                    return "Breakout volume below previous five candles"
-                if "immediate next" in reason:
-                    return "Immediate breakout not confirmed"
-                if "today's open" in reason:
-                    return "Price on wrong side of daily open"
-                if signal == "INVALID SETUP":
-                    return "Invalid stop-loss / risk setup"
-                return "No qualifying reversal pattern"
-
-            reason_counts = pd.Series(
-                [mcx_filter_category(row) for row in mcx_rows]
-            ).value_counts()
-            st.caption("Why no signal: " + " · ".join(
-                f"{label}: {count}" for label, count in reason_counts.head(3).items()
-            ))
+            render_filter_summary(mcx_rows)
         else:
             for rank, signal in enumerate(mcx_signals, start=1):
                 css_class = "signal-buy" if signal["Signal"] == "BUY" else "signal-sell"
