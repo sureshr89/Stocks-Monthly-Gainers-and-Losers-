@@ -1,3 +1,5 @@
+import math
+
 import pandas as pd
 from io import StringIO
 
@@ -85,6 +87,31 @@ def confirm_pattern_volume(p2, p1, pattern_bar, pattern_name):
         return False
     return (pd.notna(key_volume) and pd.notna(comparison_volume)
             and key_volume > comparison_volume and comparison_volume >= 0)
+
+
+def breakout_volume_ratio(prior_volumes, breakout_volume):
+    """Return breakout volume divided by the prior-five mean; None when data is invalid."""
+    try:
+        values = pd.to_numeric(pd.Series(prior_volumes), errors="coerce")
+        current = float(breakout_volume)
+    except (TypeError, ValueError):
+        return None
+    if len(values) != 5 or values.isna().any() or not math.isfinite(current):
+        return None
+    numeric = [float(value) for value in values]
+    if any(not math.isfinite(value) or value < 0 for value in numeric):
+        return None
+    average = sum(numeric) / 5
+    if average <= 0 or current < 0:
+        return None
+    return current / average
+
+
+def confirm_breakout_volume(prior_volumes, breakout_volume, minimum_multiple=1.75):
+    """Require breakout volume to reach the configured multiple of the prior-five mean."""
+    ratio = breakout_volume_ratio(prior_volumes, breakout_volume)
+    return ratio is not None and ratio >= minimum_multiple, ratio
+
 
 def confirm_immediate_breakout(direction, breakout_close, pattern_high, pattern_low):
     """Only the candle immediately after the pattern can confirm the setup."""
