@@ -8,7 +8,7 @@ import pandas as pd
 import requests
 import streamlit as st
 from streamlit_autorefresh import st_autorefresh
-from groww_data import get_groww_client, get_groww_history, get_mcx_live_quotes
+from dhan_data import get_dhan_client, get_dhan_history, get_mcx_live_quotes
 
 from scanner_logic import (detect_reversal_setup, confirm_immediate_breakout, fetch_constituent_safely, parse_constituents_csv, latest_common_timestamp, valid_stop_for_direction, confirm_pattern_volume, validate_ohlcv)
 
@@ -50,7 +50,7 @@ IST = ZoneInfo("Asia/Kolkata")
 
 
 def completed_intraday_candles(frame: pd.DataFrame) -> pd.DataFrame:
-    """Return only fully closed Groww 5-minute candles, with timestamps in IST."""
+    """Return only fully closed Dhan 5-minute candles, with timestamps in IST."""
     if frame is None or frame.empty or not isinstance(frame.index, pd.DatetimeIndex):
         return pd.DataFrame()
     frame = frame.copy()
@@ -73,7 +73,7 @@ def completed_intraday_candles(frame: pd.DataFrame) -> pd.DataFrame:
 
 @st.cache_data(ttl=120, show_spinner=False)
 def load_history(symbol: str) -> pd.DataFrame:
-    return completed_intraday_candles(get_groww_history(symbol, days=5))
+    return completed_intraday_candles(get_dhan_history(symbol, days=5))
 
 
 def _session_date(index_value) -> object:
@@ -85,7 +85,7 @@ def _session_date(index_value) -> object:
 
 @st.cache_data(ttl=300, show_spinner=False)
 def load_previous_close(symbol: str):
-    """Use the latest Groww candle close strictly before today's IST date."""
+    """Use the latest Dhan candle close strictly before today's IST date."""
     candles = load_history(symbol)
     today = datetime.now(IST).date()
     prior = candles[[_session_date(idx) < today for idx in candles.index]]
@@ -289,7 +289,7 @@ def scan_stock(name: str, symbol: str, nifty_direction: str, breadth_reference_t
         return base
     except Exception as exc:
         base["Signal"] = "NO DATA"
-        base["Reason"] = f"Groww intraday data unavailable: {str(exc)[:180]}"
+        base["Reason"] = f"Dhan intraday data unavailable: {str(exc)[:180]}"
         return base
 
 st.markdown(
@@ -329,17 +329,17 @@ st.markdown(
     unsafe_allow_html=True,
 )
 st.markdown('<h1 class="brand-title">MARKET PULSE <span style="color:#38bdf8">·</span> NSE + MCX</h1>', unsafe_allow_html=True)
-st.caption("Groww market data · 5-minute timeframe")
+st.caption("Dhan market data · 5-minute timeframe")
 
 st_autorefresh(interval=30_000, key="nifty50_reversal_refresh")
 now = datetime.now(IST)
 st.caption(f"Updated {now.strftime('%I:%M:%S %p')} IST")
 
 try:
-    get_groww_client()
+    get_dhan_client()
 except Exception as exc:
-    st.error(f"Groww connection is not ready: {exc}")
-    st.info("Add GROWW_ACCESS_TOKEN to Streamlit Secrets, then restart the app. Never share the token in chat or commit it to GitHub.")
+    st.error(f"Dhan connection is not ready: {exc}")
+    st.info("Add DHAN_CLIENT_ID and DHAN_ACCESS_TOKEN to Streamlit Secrets, then restart the app. Never share the token in chat or commit it to GitHub.")
     st.stop()
 
 nifty = get_market_direction(get_nifty_breadth())
@@ -353,9 +353,9 @@ b2.metric("Advances / declines", f'{breadth["advances"]} / {breadth["declines"]}
 b3.metric("A/D ratio", ratio_text)
 st.caption(f'Breadth {breadth["coverage"]}/50 · {nifty["reason"]}')
 if breadth["coverage"] < MIN_BREADTH_COVERAGE:
-    with st.expander("Groww feed diagnostics", expanded=True):
+    with st.expander("Dhan feed diagnostics", expanded=True):
         if breadth.get("failures"):
-            st.error("Groww request errors: " + " · ".join(f'{x["symbol"]}: {x["error"]}' for x in breadth["failures"]))
+            st.error("Dhan request errors: " + " · ".join(f'{x["symbol"]}: {x["error"]}' for x in breadth["failures"]))
         if breadth.get("no_candles"):
             st.warning("No valid 5-minute candles: " + ", ".join(breadth["no_candles"]))
         if breadth.get("no_prior_close"):
@@ -462,7 +462,7 @@ def load_mcx_quotes():
 try:
     mcx_quotes, mcx_errors = load_mcx_quotes()
     if not mcx_quotes.empty:
-        st.caption("Live Groww MCX futures · nearest active expiry · prices in ₹")
+        st.caption("Live Dhan MCX futures · nearest active expiry · prices in ₹")
         display = mcx_quotes.copy()
         display["Expiry"] = pd.to_datetime(display["Expiry"]).dt.strftime("%d %b %Y")
         display["LTP"] = display["LTP"].map(lambda value: f"₹{value:,.2f}")
@@ -478,13 +478,13 @@ try:
             hide_index=True, use_container_width=True,
         )
     else:
-        st.warning("Groww returned no live MCX quotes for the active futures contracts.")
+        st.warning("Dhan returned no live MCX quotes for the active futures contracts.")
     if mcx_errors:
         with st.expander("MCX feed diagnostics", expanded=mcx_quotes.empty):
             for error in mcx_errors:
                 st.error(error)
 except Exception as exc:
-    st.error(f"Groww MCX live data unavailable: {type(exc).__name__}: {str(exc)[:220]}")
+    st.error(f"Dhan MCX live data unavailable: {type(exc).__name__}: {str(exc)[:220]}")
     st.caption("The MCX panel retries automatically. NSE scanning continues independently.")
 
 st.caption("Verify every setup with your broker before trading. Risk can exceed the planned amount due to gaps, slippage and charges.")
