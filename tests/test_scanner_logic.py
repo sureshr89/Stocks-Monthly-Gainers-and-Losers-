@@ -121,7 +121,7 @@ class BreadthTimestampTests(unittest.TestCase):
         frames = [
             pd.DataFrame({"Close": [100, 101]}, index=[t1, t2]),
             pd.DataFrame({"Close": [200, 201]}, index=[t1, t3]),
-            pd.DataFrame({"Close": [300, 301]}, index=[t1, t2, t3]),
+            pd.DataFrame({"Close": [300, 301, 302]}, index=[t1, t2, t3]),
         ]
         self.assertEqual(latest_common_timestamp(frames), t1)
 
