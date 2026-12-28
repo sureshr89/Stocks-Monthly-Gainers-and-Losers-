@@ -342,24 +342,26 @@ with st.sidebar:
         load_previous_close.clear()
         get_nifty_breadth.clear()
         st.rerun()
-    st.caption("BUY = bullish reversal for long entry. SELL = bearish reversal for short-selling consideration. Signals are evaluated on the same completed 5-minute candle as Nifty A/D breadth. Volume must exceed each of the prior five candles. Yahoo Finance may be delayed.")
+    st.caption("Completed 5-minute candles only. Confirm all prices with your broker; Yahoo Finance may be delayed.")
 
 st_autorefresh(interval=refresh_seconds * 1000, key="nifty50_reversal_refresh")
 now = datetime.now(IST)
-st.write(f"**Last scan time (IST):** {now.strftime('%d %b %Y, %I:%M:%S %p')} · **Signal timeframe:** 5 minutes")
+st.caption(f"Last scan: {now.strftime('%d %b %Y, %I:%M:%S %p')} IST · 5-minute candles")
 
 nifty = get_market_direction(get_nifty_breadth())
 st.subheader("Market breadth")
 breadth = nifty["breadth"]
 ratio = breadth["ratio"]
 ratio_text = f"{ratio:.2f}" if ratio is not None and ratio != float("inf") else ("∞" if ratio == float("inf") else "—")
-cols = st.columns(4)
-cols[0].metric("Market direction", nifty["direction"])
-cols[1].metric("Advances / Declines", f'{breadth["advances"]} / {breadth["declines"]}')
-cols[2].metric("Nifty 50 A/D ratio", ratio_text)
-cols[3].metric("Unchanged / Missing", f'{breadth["unchanged"]} / {breadth["missing"]}')
-st.caption(f'Market rule: {nifty["reason"]}. Breadth uses the same completed 5-minute candle across all {MIN_BREADTH_COVERAGE} constituents and is blocked if that candle is over 15 minutes old. Each stock is compared with its most recent completed daily close strictly before today (IST). A/D ratio = advances ÷ declines. Reference candle: {breadth.get("reference_time") or "unavailable"}.')
-st.info(f"Market direction is determined only by synchronized Nifty 50 Advance/Decline breadth. Advances > declines: BUY · LONG setups only. Declines > advances: SELL · SHORT setups only. Mixed, stale, or any missing or unsynchronized constituent blocks both and clears retained signals. Index percentage changes versus previous close/today’s open are display-only context.")
+left, right = st.columns(2)
+left.metric("Market direction", nifty["direction"])
+right.metric("Advances / declines", f'{breadth["advances"]} / {breadth["declines"]}')
+left.metric("A/D ratio", ratio_text)
+right.metric("Synchronized stocks", f'{breadth["coverage"]} / 50')
+st.caption(
+    f'{nifty["reason"]}. All 50 constituents must share one completed 5-minute candle; '
+    f'breadth older than 15 minutes is blocked. Reference: {breadth.get("reference_time") or "unavailable"}.'
+)
 
 
 # Scan stocks concurrently with bounded workers; breadth requests are also bounded.
