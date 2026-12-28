@@ -232,7 +232,7 @@ with st.sidebar:
     if st.button("🔄 Refresh now", use_container_width=True):
         load_history.clear()
         st.rerun()
-    st.caption("Only fully closed 5-minute candles are evaluated. Yahoo Finance may be delayed.")
+    st.caption("Only fully closed 5-minute candles are evaluated. Confirmed signals stay visible for 10 minutes after first detection. Yahoo Finance may be delayed.")
 
 st_autorefresh(interval=refresh_seconds * 1000, key="nifty50_engulfing_refresh")
 now = datetime.now(IST)
@@ -255,40 +255,67 @@ for i, (name, symbol) in enumerate(STOCKS, start=1):
 progress.empty()
 
 result = pd.DataFrame(rows)
+
+# Keep each confirmed alert visible for 10 minutes from its first detection,
+# even after a later 5-minute candle replaces the engulfing pattern.
+if "active_signal_alerts" not in st.session_state:
+    st.session_state["active_signal_alerts"] = {}
+active_alerts = st.session_state["active_signal_alerts"]
+now_ist = datetime.now(IST)
+for row in rows:
+    if row["Signal"] in ("BUY", "SELL"):
+        alert_key = (row["Symbol"], row["Signal Candle Time (IST)"], row["Signal"])
+        if alert_key not in active_alerts:
+            alert_row = dict(row)
+            alert_row["Detected At (IST)"] = now_ist.strftime("%d %b %Y %H:%M:%S")
+            active_alerts[alert_key] = {"row": alert_row, "detected_at": now_ist}
+for key, alert in list(active_alerts.items()):
+    if (now_ist - alert["detected_at"]).total_seconds() >= 600:
+        del active_alerts[key]
+
+active_rows = [dict(item["row"]) for item in active_alerts.values()]
+active_result = pd.DataFrame(active_rows)
+if active_result.empty:
+    active_buys = pd.DataFrame()
+    active_sells = pd.DataFrame()
+else:
+    active_buys = active_result[active_result["Signal"] == "BUY"]
+    active_sells = active_result[active_result["Signal"] == "SELL"]
 buys = result[result["Signal"] == "BUY"]
 sells = result[result["Signal"] == "SELL"]
 no_data = result[result["Signal"] == "NO DATA"]
-fresh_buys = buys[buys["Freshness"] == "FRESH"]
-fresh_sells = sells[sells["Freshness"] == "FRESH"]
+fresh_buys = active_buys
+fresh_sells = active_sells
 stale_signals = result[(result["Signal"].isin(["BUY", "SELL"])) & (result["Freshness"] == "STALE")]
 
 m1, m2, m3, m4 = st.columns(4)
 m1.metric("Nifty 50 stocks", len(STOCKS))
-m2.metric("Fresh BUY", len(fresh_buys))
-m3.metric("Fresh SELL", len(fresh_sells))
+m2.metric("Active BUY alerts", len(fresh_buys))
+m3.metric("Active SELL alerts", len(fresh_sells))
 m4.metric("No data", len(no_data))
-st.caption(f"Stale pattern matches: {len(stale_signals)} · Fresh means the signal candle closed within the last 10 minutes.")
+st.caption(f"Alerts remain on screen for 10 minutes from first detection, then expire automatically. Older pattern matches: {len(stale_signals)}.")
 
 if not fresh_buys.empty or not fresh_sells.empty:
-    st.subheader("🔔 Live pattern alerts")
+    st.subheader("🔔 Active signals · 10-minute hold")
     alert_cols = st.columns(2)
     with alert_cols[0]:
         if fresh_buys.empty:
-            st.info("No fresh BUY signal")
+            st.info("No active BUY signal")
         else:
             for _, row in fresh_buys.iterrows():
                 st.markdown(f'<div class="signal-buy">🟢 BUY · {row["Stock"]}</div>', unsafe_allow_html=True)
                 st.caption(f'Entry ₹{row["Entry"]:.2f}  |  SL ₹{row["SL"]:.2f}  |  Target ₹{row["Target (1:2)"]:.2f}')
-                st.caption(f'Candle closed: {row["Signal Candle Time (IST)"]} · Detected: {row["Detected At (IST)"]}')
+                st.caption(f'Candle closed: {row["Signal Candle Time (IST)"]} · First detected: {row["Detected At (IST)"]}')
     with alert_cols[1]:
         if fresh_sells.empty:
-            st.info("No fresh SELL signal")
+            st.info("No active SELL signal")
         else:
             for _, row in fresh_sells.iterrows():
                 st.markdown(f'<div class="signal-sell">🔴 SELL · {row["Stock"]}</div>', unsafe_allow_html=True)
                 st.caption(f'Entry ₹{row["Entry"]:.2f}  |  SL ₹{row["SL"]:.2f}  |  Target ₹{row["Target (1:2)"]:.2f}')
+                st.caption(f'Candle closed: {row["Signal Candle Time (IST)"]} · First detected: {row["Detected At (IST)"]}')
 else:
-    st.info("No fresh Nifty-aligned bullish or bearish engulfing signals on the latest completed 5-minute candles.")
+    st.info("No active signals. A new Nifty-aligned engulfing signal will remain visible for 10 minutes after detection.")
 
 st.subheader("All Nifty 50 stocks")
 show = st.selectbox("Show stocks", ["All", "BUY", "SELL", "FILTERED", "NO SIGNAL", "NO DATA", "INVALID SETUP"])
