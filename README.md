@@ -3,11 +3,9 @@
 A compact Streamlit dashboard for monitoring ten bullish/bearish price-action reversal setups across five pattern families across the current Nifty 50 constituents. The scanner uses completed 5-minute candles, immediate breakout confirmation, synchronized Nifty 50 advance/decline breadth, and explicit risk levels.
 
 ## Dashboard
-- Compact Nifty 50 advance/decline breadth panel with synchronized coverage.
-- Top three fresh, Nifty-aligned setups, ranked by relative breakout volume and then recency. Redundant index snapshot tiles have been removed; breadth is the market-direction gate.
-- Per-stock exclusion reasons and the complete strategy rule summary.
-- Compact responsive layout with consistent typography, reduced spacing and mobile-friendly signal cards.
-- Auto-refresh controls and manual refresh.
+- Nifty direction and synchronized advance/decline breadth.
+- Top three fresh, Nifty-aligned reversal signals, ranked by breakout relative volume and then recency.
+- Strategy rules shown alongside the signal panel; refresh runs automatically every 30 seconds.
 
 ## Strategy rules
 ### Patterns
