@@ -57,6 +57,7 @@ class ReversalPatternTests(unittest.TestCase):
             candle(11.5, 12, 11, 11.6), candle(11.8, 11.9, 9, 9.5),
         )
         self.assertEqual(result[:2], ("Evening Star", "SELL"))
+        self.assertEqual(result[2], 13.0)
 
 
 class BreakoutTests(unittest.TestCase):
@@ -93,9 +94,6 @@ class ConstituentFailureTests(unittest.TestCase):
         self.assertIsNone(result[1])
         self.assertEqual(float(result[2]["Close"].iloc[0]), 101.0)
 
-
-if __name__ == "__main__":
-    unittest.main()
 
 class ConstituentCsvTests(unittest.TestCase):
     def test_parse_official_style_csv(self):
@@ -136,3 +134,7 @@ class BreadthTimestampTests(unittest.TestCase):
         t1 = pd.Timestamp("2026-12-28 10:00", tz="Asia/Kolkata")
         frames = [pd.DataFrame({"Close": [100]}, index=[t1]), pd.DataFrame()]
         self.assertIsNone(latest_common_timestamp(frames))
+
+
+if __name__ == "__main__":
+    unittest.main()
