@@ -7,6 +7,7 @@ from scanner_logic import (
     detect_reversal_setup,
     fetch_constituent_safely,
     parse_constituents_csv,
+    latest_common_timestamp,
 )
 
 
@@ -111,3 +112,27 @@ class ConstituentCsvTests(unittest.TestCase):
     def test_missing_columns_fails_closed(self):
         with self.assertRaises(ValueError):
             parse_constituents_csv("Name,Ticker\nAlpha,ALPHA")
+
+
+class BreadthTimestampTests(unittest.TestCase):
+    def test_uses_latest_timestamp_shared_by_every_constituent(self):
+        t1 = pd.Timestamp("2026-12-28 10:00", tz="Asia/Kolkata")
+        t2 = pd.Timestamp("2026-12-28 10:05", tz="Asia/Kolkata")
+        t3 = pd.Timestamp("2026-12-28 10:10", tz="Asia/Kolkata")
+        frames = [
+            pd.DataFrame({"Close": [100, 101]}, index=[t1, t2]),
+            pd.DataFrame({"Close": [200, 201]}, index=[t1, t3]),
+            pd.DataFrame({"Close": [300, 301]}, index=[t1, t2, t3]),
+        ]
+        self.assertEqual(latest_common_timestamp(frames), t1)
+
+    def test_no_common_timestamp_returns_none(self):
+        t1 = pd.Timestamp("2026-12-28 10:00", tz="Asia/Kolkata")
+        t2 = pd.Timestamp("2026-12-28 10:05", tz="Asia/Kolkata")
+        frames = [pd.DataFrame({"Close": [100]}, index=[t1]), pd.DataFrame({"Close": [200]}, index=[t2])]
+        self.assertIsNone(latest_common_timestamp(frames))
+
+    def test_empty_constituent_blocks_common_timestamp(self):
+        t1 = pd.Timestamp("2026-12-28 10:00", tz="Asia/Kolkata")
+        frames = [pd.DataFrame({"Close": [100]}, index=[t1]), pd.DataFrame()]
+        self.assertIsNone(latest_common_timestamp(frames))
