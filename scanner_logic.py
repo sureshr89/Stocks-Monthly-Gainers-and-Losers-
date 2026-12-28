@@ -1,4 +1,7 @@
-"""Pure, deterministic logic for the Nifty 100 reversal scanner."""
+import pandas as pd
+from io import StringIO
+
+"""Pure, deterministic logic for the Nifty 50 reversal scanner."""
 
 
 def detect_reversal_setup(p3, p2, p1, pattern_bar):
@@ -99,3 +102,20 @@ def fetch_constituent_safely(item, previous_close_loader, history_loader, empty_
     except Exception:
         candles = empty_frame_factory()
     return symbol, previous_close, candles
+
+def parse_constituents_csv(csv_text):
+    """Parse NSE Indices constituent CSV into (company name, symbol) pairs."""
+    frame = pd.read_csv(StringIO(csv_text))
+    columns = {str(c).strip().lower(): c for c in frame.columns}
+    symbol_col = columns.get("symbol")
+    name_col = columns.get("company name") or columns.get("company")
+    if symbol_col is None or name_col is None:
+        raise ValueError("CSV must contain Company Name and Symbol columns")
+    pairs, seen = [], set()
+    for _, row in frame[[name_col, symbol_col]].dropna().iterrows():
+        name = str(row[name_col]).strip()
+        symbol = str(row[symbol_col]).strip().upper()
+        if name and symbol and symbol not in seen:
+            pairs.append((name, symbol))
+            seen.add(symbol)
+    return pairs
