@@ -593,7 +593,7 @@ def scan_mcx_contract(contract: dict) -> dict:
         "Expiry": str(contract["Expiry"]), "Signal": "NO SIGNAL", "Pattern": "—",
         "Timeframe": "5m", "Entry": None, "Stop Loss": None, "Target": None,
         "Signal Age (min)": None, "Volume vs prior 5x": None,
-        "Feed Status": "NO DATA",
+        "Feed Status": "NO DATA", "Latest Completed Candle (IST)": None,
         "Reason": "No completed reversal pattern and immediate breakout",
     }
     try:
@@ -601,6 +601,7 @@ def scan_mcx_contract(contract: dict) -> dict:
         if candles is None or candles.empty:
             result.update({"Signal": "NO DATA", "Feed Status": "NO DATA", "Reason": "Dhan returned no usable completed 5-minute candles"})
             return result
+        result["Latest Completed Candle (IST)"] = candles.index[-1].strftime("%d %b %Y %H:%M")
         if len(candles) < 6:
             result.update({"Signal": "NO DATA", "Feed Status": "CONNECTED", "Reason": f"Feed returned only {len(candles)} usable completed candles; six are required"})
             return result
@@ -684,6 +685,17 @@ if mcx_session_active:
         connected_count = sum(row.get("Feed Status") == "CONNECTED" for row in mcx_rows)
         error_count = sum(row.get("Feed Status") == "ERROR" for row in mcx_rows)
         no_data_count = sum(row.get("Feed Status") == "NO DATA" for row in mcx_rows)
+        candle_times = [row["Latest Completed Candle (IST)"] for row in mcx_rows if row.get("Latest Completed Candle (IST)")]
+        if candle_times:
+            parsed_times = sorted(pd.to_datetime(value, format="%d %b %Y %H:%M") for value in candle_times)
+            earliest_candle = parsed_times[0].strftime("%d %b %Y %H:%M")
+            latest_candle = parsed_times[-1].strftime("%d %b %Y %H:%M")
+            if earliest_candle == latest_candle:
+                st.caption(f"MCX latest completed candle: {latest_candle} IST")
+            else:
+                st.caption(f"MCX completed-candle range: {earliest_candle}–{latest_candle} IST")
+        else:
+            st.caption("MCX latest completed candle: unavailable")
         if connected_count == len(mcx_rows):
             st.caption(f"MCX feed: CONNECTED · {connected_count}/{len(mcx_rows)} contracts synchronized")
         elif connected_count:
