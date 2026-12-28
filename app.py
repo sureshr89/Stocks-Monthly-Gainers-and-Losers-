@@ -528,8 +528,8 @@ def scan_mcx_contract(contract: dict) -> dict:
             result.update({"Signal": "FILTERED", "Reason": "A 5-minute candle is missing inside the setup/breakout sequence"})
             return result
         today_candles = candles[[ts.date() == today for ts in candles.index]]
-        if today_candles.empty or today_candles.index[0].time().replace(tzinfo=None) != time(9, 15):
-            result.update({"Signal": "FILTERED", "Reason": "MCX 09:15 opening candle unavailable; daily-open alignment cannot be verified"})
+        if today_candles.empty or today_candles.index[0].time().replace(tzinfo=None) != time(9, 0):
+            result.update({"Signal": "FILTERED", "Reason": "MCX 09:00 opening candle unavailable; daily-open alignment cannot be verified"})
             return result
         commodity_open = float(today_candles["Open"].iloc[0])
         p3, p2, p1, pattern_bar, breakout = [candles.iloc[i] for i in (-5, -4, -3, -2, -1)]
