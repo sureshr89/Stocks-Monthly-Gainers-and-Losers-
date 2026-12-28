@@ -7,8 +7,8 @@ from zoneinfo import ZoneInfo
 import pandas as pd
 import requests
 import streamlit as st
-import yfinance as yf
 from streamlit_autorefresh import st_autorefresh
+from groww_data import get_groww_client, get_groww_history
 
 from scanner_logic import (detect_reversal_setup, confirm_immediate_breakout, fetch_constituent_safely, parse_constituents_csv, latest_common_timestamp, valid_stop_for_direction, confirm_pattern_volume, validate_ohlcv)
 
@@ -50,13 +50,14 @@ IST = ZoneInfo("Asia/Kolkata")
 
 
 def completed_intraday_candles(frame: pd.DataFrame) -> pd.DataFrame:
-    """Return only fully closed 5-minute candles, with timestamps in IST."""
+    """Return only fully closed Groww 5-minute candles, with timestamps in IST."""
     if frame is None or frame.empty or not isinstance(frame.index, pd.DatetimeIndex):
         return pd.DataFrame()
     frame = frame.copy()
     if frame.index.tz is None:
-        frame.index = frame.index.tz_localize("UTC")
-    frame.index = frame.index.tz_convert(IST)
+        frame.index = frame.index.tz_localize(IST)
+    else:
+        frame.index = frame.index.tz_convert(IST)
     required = ["Open", "High", "Low", "Close"]
     if not set(required).issubset(frame.columns):
         return pd.DataFrame()
@@ -67,15 +68,12 @@ def completed_intraday_candles(frame: pd.DataFrame) -> pd.DataFrame:
     if not validate_ohlcv(frame):
         return pd.DataFrame()
     now = pd.Timestamp.now(tz=IST)
-    # Yahoo timestamps 5-minute bars at their opening time; exclude an unfinished bar.
     return frame[(frame.index + pd.Timedelta(minutes=5)) <= now]
 
 
 @st.cache_data(ttl=30, show_spinner=False)
 def load_history(symbol: str) -> pd.DataFrame:
-    ticker = yf.Ticker(f"{symbol}.NS")
-    raw = ticker.history(period="5d", interval="5m", auto_adjust=False, prepost=False)
-    return completed_intraday_candles(raw)
+    return completed_intraday_candles(get_groww_history(symbol, days=5))
 
 
 def _session_date(index_value) -> object:
@@ -87,19 +85,15 @@ def _session_date(index_value) -> object:
 
 @st.cache_data(ttl=300, show_spinner=False)
 def load_previous_close(symbol: str):
-    """Use the most recent daily close strictly before today's IST date."""
+    """Use the latest Groww candle close strictly before today's IST date."""
     try:
-        daily = yf.Ticker(f"{symbol}.NS").history(period="10d", interval="1d", auto_adjust=False)
-        if daily is None or daily.empty or "Close" not in daily.columns:
-            return None
+        candles = load_history(symbol)
         today = datetime.now(IST).date()
-        prior = daily[[ _session_date(idx) < today for idx in daily.index ]]
+        prior = candles[[ _session_date(idx) < today for idx in candles.index ]]
         values = pd.to_numeric(prior["Close"], errors="coerce").dropna()
         return float(values.iloc[-1]) if len(values) else None
     except Exception:
         return None
-
-
 
 
 @st.cache_data(ttl=30, show_spinner=False)
@@ -295,7 +289,7 @@ def scan_stock(name: str, symbol: str, nifty_direction: str, breadth_reference_t
         return base
     except Exception as exc:
         base["Signal"] = "NO DATA"
-        base["Reason"] = f"Yahoo Finance intraday data unavailable ({type(exc).__name__})"
+        base["Reason"] = f"Groww intraday data unavailable ({type(exc).__name__})"
         return base
 
 st.markdown(
@@ -335,11 +329,18 @@ st.markdown(
     unsafe_allow_html=True,
 )
 st.markdown('<h1 class="brand-title">MARKET PULSE <span style="color:#38bdf8">·</span> NSE + MCX</h1>', unsafe_allow_html=True)
-st.caption("Live trading setups · 5-minute timeframe")
+st.caption("Groww market data · 5-minute timeframe")
 
 st_autorefresh(interval=30_000, key="nifty50_reversal_refresh")
 now = datetime.now(IST)
 st.caption(f"Updated {now.strftime('%I:%M:%S %p')} IST")
+
+try:
+    get_groww_client()
+except Exception as exc:
+    st.error(f"Groww connection is not ready: {exc}")
+    st.info("Add GROWW_ACCESS_TOKEN to Streamlit Secrets, then restart the app. Never share the token in chat or commit it to GitHub.")
+    st.stop()
 
 nifty = get_market_direction(get_nifty_breadth())
 st.subheader("NIFTY MARKET BIAS")
