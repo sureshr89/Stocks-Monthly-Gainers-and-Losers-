@@ -117,11 +117,23 @@ def get_groww_history(symbol: str, days: int = 5) -> pd.DataFrame:
     return frame[["Open", "High", "Low", "Close", "Volume"]].sort_index()
 
 
+@lru_cache(maxsize=1)
+def _download_groww_instruments() -> pd.DataFrame:
+    """Download Groww's published instrument CSV directly into memory.
+
+    Avoid Groww SDK get_all_instruments(), which may try to write instruments.csv
+    inside the read-only site-packages directory on Streamlit Cloud.
+    """
+    url = "https://growwapi-assets.groww.in/instruments/instrument.csv"
+    response = pd.read_csv(url, dtype=str)
+    if response.empty:
+        raise RuntimeError("Groww instrument master CSV is empty")
+    return response
+
+
 def _get_mcx_instruments_frame(groww) -> pd.DataFrame:
     """Load Groww's live instrument master and retain active MCX futures."""
-    instruments = groww.get_all_instruments()
-    if not isinstance(instruments, pd.DataFrame):
-        instruments = pd.DataFrame(instruments)
+    instruments = _download_groww_instruments()
     required = {"exchange", "segment", "trading_symbol", "expiry_date"}
     missing = required.difference(instruments.columns)
     if missing:
