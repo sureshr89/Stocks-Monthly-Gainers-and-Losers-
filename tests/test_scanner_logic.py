@@ -54,14 +54,55 @@ class ReversalPatternTests(unittest.TestCase):
     def test_morning_star(self):
         result = detect_reversal_setup(
             candle(12, 13, 11, 12), candle(12, 13, 8, 9),
-            candle(9.5, 10, 9, 9.4), candle(9.2, 12, 9.1, 11.5),
+            candle(8.8, 9.0, 8.5, 8.7), candle(9.2, 12, 9.1, 11.5),
         )
         self.assertEqual(result[:2], ("Morning Star", "BUY"))
+
+
+    def test_piercing_line(self):
+        result = detect_reversal_setup(
+            candle(14, 15, 13, 14), candle(12, 13, 11, 12),
+            candle(11, 11.5, 9, 9.5), candle(9.0, 11.5, 8.8, 10.8),
+        )
+        self.assertEqual(result[:2], ("Piercing Line", "BUY"))
+
+    def test_dark_cloud_cover(self):
+        result = detect_reversal_setup(
+            candle(8, 9, 7, 8), candle(10, 11, 9, 10),
+            candle(11, 12, 10.5, 11.5), candle(12.2, 12.5, 10.8, 10.9),
+        )
+        self.assertEqual(result[:2], ("Dark Cloud Cover", "SELL"))
+
+    def test_tweezer_bottom(self):
+        result = detect_reversal_setup(
+            candle(14, 15, 13, 14), candle(12, 13, 11, 12),
+            candle(11, 11.5, 9, 9.5), candle(9.5, 11, 9.001, 10.8),
+        )
+        self.assertEqual(result[:2], ("Tweezer Bottom", "BUY"))
+
+    def test_tweezer_top(self):
+        result = detect_reversal_setup(
+            candle(8, 9, 7, 8), candle(10, 11, 9, 10),
+            candle(11, 12, 10.5, 11.5), candle(11.5, 12.001, 10.8, 10.9),
+        )
+        self.assertEqual(result[:2], ("Tweezer Top", "SELL"))
+
+    def test_engulfing_requires_prior_trend_and_body_engulf(self):
+        no_trend = detect_reversal_setup(
+            candle(8, 9, 7, 8), candle(10, 11, 9, 10),
+            candle(9, 10, 8, 9), candle(9.5, 10, 7.5, 8),
+        )
+        self.assertIsNone(no_trend)
+        not_engulfing = detect_reversal_setup(
+            candle(8, 9, 7, 8), candle(10, 11, 9, 10),
+            candle(10, 12, 9.5, 11.5), candle(11.6, 11.8, 10.5, 11),
+        )
+        self.assertIsNone(not_engulfing)
 
     def test_evening_star(self):
         result = detect_reversal_setup(
             candle(8, 9, 7, 8), candle(9, 13, 9, 12),
-            candle(11.5, 12, 11, 11.6), candle(11.8, 11.9, 9, 9.5),
+            candle(12.2, 12.4, 12.0, 12.3), candle(11.8, 11.9, 9, 9.5),
         )
         self.assertEqual(result[:2], ("Evening Star", "SELL"))
         self.assertEqual(result[2], 13.0)
