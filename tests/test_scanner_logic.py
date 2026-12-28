@@ -62,14 +62,14 @@ class ReversalPatternTests(unittest.TestCase):
     def test_piercing_line(self):
         result = detect_reversal_setup(
             candle(14, 15, 13, 14), candle(12, 13, 11, 12),
-            candle(11, 11.5, 9, 9.5), candle(9.0, 11.5, 8.8, 10.8),
+            candle(11, 11.5, 9, 9.5), candle(8.9, 11.5, 8.8, 10.8),
         )
         self.assertEqual(result[:2], ("Piercing Line", "BUY"))
 
     def test_dark_cloud_cover(self):
         result = detect_reversal_setup(
             candle(8, 9, 7, 8), candle(10, 11, 9, 10),
-            candle(11, 12, 10.5, 11.5), candle(12.2, 12.5, 10.8, 10.9),
+            candle(11, 12, 10.5, 11.5), candle(12.2, 12.5, 10.8, 11.1),
         )
         self.assertEqual(result[:2], ("Dark Cloud Cover", "SELL"))
 
@@ -83,7 +83,7 @@ class ReversalPatternTests(unittest.TestCase):
     def test_tweezer_top(self):
         result = detect_reversal_setup(
             candle(8, 9, 7, 8), candle(10, 11, 9, 10),
-            candle(11, 12, 10.5, 11.5), candle(11.5, 12.001, 10.8, 10.9),
+            candle(11, 12, 10.5, 11.5), candle(11.6, 12.001, 10.8, 11.2),
         )
         self.assertEqual(result[:2], ("Tweezer Top", "SELL"))
 
