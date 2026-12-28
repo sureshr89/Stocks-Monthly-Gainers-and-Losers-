@@ -199,7 +199,7 @@ def scan_stock(name: str, symbol: str, nifty_direction: str) -> dict:
         "Nifty Direction": nifty_direction, "Reversal": "—", "Freshness": "—",
         "Signal Time (IST)": "—", "Detected At (IST)": detected_at.strftime("%d %b %Y %H:%M:%S"),
         "Signal Age (min)": None, "Entry": None, "Stop Loss": None, "Exit / Target (1:2)": None,
-        "Position Size (shares)": 0, "Planned Risk (₹)": 0.0, "LTP": None,
+        "Position Size (shares)": 0, "Planned Risk (₹)": 0.0, "Volume vs prior 5x": None, "LTP": None,
         "Reason": "No confirmed reversal pattern on the latest completed 5-minute candles",
     }
     try:
@@ -302,6 +302,9 @@ def scan_stock(name: str, symbol: str, nifty_direction: str) -> dict:
         # preceding completed 5-minute candles. Missing volume fails closed.
         previous_five_volumes = pd.to_numeric(candles["Volume"].iloc[-6:-1], errors="coerce")
         signal_volume = pd.to_numeric(pd.Series([last.get("Volume")]), errors="coerce").iloc[0]
+        volume_baseline = float(previous_five_volumes.max()) if len(previous_five_volumes) == 5 and previous_five_volumes.notna().all() else None
+        volume_multiple = (float(signal_volume) / volume_baseline) if volume_baseline and pd.notna(signal_volume) else None
+        base["Volume vs prior 5x"] = round(volume_multiple, 2) if volume_multiple is not None else None
         volume_confirmed = (
             len(previous_five_volumes) == 5
             and previous_five_volumes.notna().all()
@@ -385,7 +388,7 @@ with st.sidebar:
     if st.button("🔄 Refresh now", use_container_width=True):
         load_history.clear()
         st.rerun()
-    st.caption("Three reversal patterns are scanned on fully closed 5-minute candles and require signal-candle volume to exceed each of the previous five candles. Nifty 50 advance/decline breadth alone determines market direction before any signal is allowed. Confirmed signals stay visible for 10 minutes after first detection. Yahoo Finance may be delayed.")
+    st.caption("Three reversal patterns are scanned on fully closed 5-minute candles and require signal-candle volume to exceed each of the previous five candles. Nifty 50 advance/decline breadth alone determines market direction before any signal is allowed. Only the top three fresh, Nifty-aligned signals by relative volume are displayed and blink. Yahoo Finance may be delayed.")
 
 st_autorefresh(interval=refresh_seconds * 1000, key="nifty50_engulfing_refresh")
 now = datetime.now(IST)
@@ -426,61 +429,48 @@ progress.empty()
 
 result = pd.DataFrame(rows)
 
-# Keep each confirmed alert visible for 10 minutes from its first detection,
-# even after a later 5-minute candle replaces the engulfing pattern.
-if "active_signal_alerts" not in st.session_state:
-    st.session_state["active_signal_alerts"] = {}
-active_alerts = st.session_state["active_signal_alerts"]
-now_ist = datetime.now(IST)
-for row in rows:
-    if row["Signal"] in ("BUY", "SELL"):
-        alert_key = (row["Symbol"], row["Signal Time (IST)"], row["Signal Name"], row["Signal"])
-        if alert_key not in active_alerts:
-            alert_row = dict(row)
-            alert_row["Detected At (IST)"] = now_ist.strftime("%d %b %Y %H:%M:%S")
-            active_alerts[alert_key] = {"row": alert_row, "detected_at": now_ist}
-for key, alert in list(active_alerts.items()):
-    if (now_ist - alert["detected_at"]).total_seconds() >= 600:
-        del active_alerts[key]
-
-active_rows = [dict(item["row"]) for item in active_alerts.values()]
-active_result = pd.DataFrame(active_rows)
-if active_result.empty:
-    active_buys = pd.DataFrame()
-    active_sells = pd.DataFrame()
-else:
-    active_buys = active_result[active_result["Signal"] == "BUY"]
-    active_sells = active_result[active_result["Signal"] == "SELL"]
-buys = result[result["Signal"] == "BUY"]
-sells = result[result["Signal"] == "SELL"]
+# Keep only the three strongest current signals. All candidates have already
+# passed the Nifty breadth direction filter, reversal checks and volume test.
 no_data = result[result["Signal"] == "NO DATA"]
-fresh_buys = active_buys
-fresh_sells = active_sells
 stale_signals = result[(result["Signal"].isin(["BUY", "SELL"])) & (result["Freshness"] == "STALE")]
+eligible = result[(result["Signal"].isin(["BUY", "SELL"])) & (result["Freshness"] == "FRESH"]].copy()
+eligible = eligible.dropna(subset=["Volume vs prior 5x"])
+top_signals = eligible.sort_values(
+    ["Volume vs prior 5x", "Signal Age (min)"],
+    ascending=[False, True]
+).head(3)
+top_symbols = set(top_signals["Symbol"])
+for idx, row in result.iterrows():
+    if row["Signal"] in ("BUY", "SELL") and row["Symbol"] not in top_symbols:
+        result.at[idx, "Signal"] = "FILTERED"
+        result.at[idx, "Reason"] = "Filtered: only the top three Nifty-aligned signals by relative volume are displayed"
 
 m1, m2, m3, m4 = st.columns(4)
 m1.metric("Nifty 50 stocks", len(STOCKS))
-m2.metric("Active BUY alerts", len(fresh_buys))
-m3.metric("Active SELL alerts", len(fresh_sells))
+m2.metric("Top BUY signals", int((top_signals["Signal"] == "BUY").sum()))
+m3.metric("Top SELL signals", int((top_signals["Signal"] == "SELL").sum()))
 m4.metric("No data", len(no_data))
-st.caption(f"Alerts remain on screen for 10 minutes from first detection, then expire automatically. Older pattern matches: {len(stale_signals)}.")
 
-if not fresh_buys.empty or not fresh_sells.empty:
-    st.subheader("🔔 Active reversal signals · 10-minute hold")
-    active_display = pd.concat([fresh_buys, fresh_sells], ignore_index=True)
-    st.dataframe(
-        active_display[["Stock", "Signal Name", "Signal", "Signal Time (IST)", "Detected At (IST)", "Entry", "Stop Loss", "Exit / Target (1:2)", "Position Size (shares)", "Planned Risk (₹)"]],
-        use_container_width=True,
-        hide_index=True,
-    )
+st.subheader("🔔 Top 3 Nifty-aligned reversal signals")
+st.caption("Only fresh signals aligned with Nifty advance/decline direction are eligible. Ranked by signal-candle volume relative to the highest of the previous five completed 5-minute candles.")
+if top_signals.empty:
+    st.info("No qualifying fresh signals right now. The scanner will show a maximum of three when valid setups appear.")
 else:
-    st.info("No active reversal signals. Confirmed Nifty-aligned signals will remain visible for 10 minutes after detection.")
+    for rank, (_, signal) in enumerate(top_signals.iterrows(), start=1):
+        css_class = "signal-buy" if signal["Signal"] == "BUY" else "signal-sell"
+        st.markdown(
+            f'<div class="{css_class}">#{rank} · {signal["Stock"]} · {signal["Signal"]} · {signal["Signal Name"]}<br>'
+            f'Entry ₹{signal["Entry"]:,.2f} | SL ₹{signal["Stop Loss"]:,.2f} | Target ₹{signal["Exit / Target (1:2)"]:,.2f}<br>'
+            f'Volume {signal["Volume vs prior 5x"]:.2f}× previous-five maximum</div>',
+            unsafe_allow_html=True,
+        )
 
-st.subheader("All Nifty 50 stocks")
+st.subheader("Scanner results")
+st.caption("Only the top three qualifying signals remain BUY/SELL; other pattern matches are marked FILTERED.")
 show = st.selectbox("Show stocks", ["All", "BUY", "SELL", "FILTERED", "NO SIGNAL", "NO DATA", "INVALID SETUP", "POSITION SIZE TOO SMALL"])
 view = result if show == "All" else result[result["Signal"] == show]
 st.dataframe(
-    view[["Stock", "Symbol", "Signal Name", "Signal", "Reversal", "Nifty Direction", "Signal Time (IST)", "Detected At (IST)", "Freshness", "Entry", "Stop Loss", "Exit / Target (1:2)", "Position Size (shares)", "Planned Risk (₹)", "Reason"]],
+    view[["Stock", "Symbol", "Signal Name", "Signal", "Reversal", "Nifty Direction", "Signal Time (IST)", "Freshness", "Entry", "Stop Loss", "Exit / Target (1:2)", "Position Size (shares)", "Planned Risk (₹)", "Volume vs prior 5x", "Reason"]],
     use_container_width=True,
     hide_index=True,
 )
@@ -509,7 +499,7 @@ with st.expander("Signal rules"):
         - Stop loss: pattern low for BUY or pattern high for SELL.
         - Exit / target: 1:2 risk/reward.
         - Position size: floor(₹2,000 divided by entry-to-stop distance), cash-equity shares.
-        - Confirmed alerts remain visible for 10 minutes after first detection.
+        - Only the top three fresh Nifty-aligned signals by relative volume are displayed.
         """
     )
 
