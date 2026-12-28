@@ -10,7 +10,7 @@ import streamlit as st
 import yfinance as yf
 from streamlit_autorefresh import st_autorefresh
 
-from scanner_logic import (detect_reversal_setup, confirm_immediate_breakout, fetch_constituent_safely, parse_constituents_csv, latest_common_timestamp)
+from scanner_logic import (detect_reversal_setup, confirm_immediate_breakout, fetch_constituent_safely, parse_constituents_csv, latest_common_timestamp, valid_stop_for_direction)
 
 st.set_page_config(
     page_title="Nifty 50 Reversal Scanner",
@@ -264,7 +264,7 @@ def scan_stock(name: str, symbol: str, nifty_direction: str, breadth_reference_t
             return base
 
         entry = breakout_close
-        if (direction == "BUY" and stop >= entry) or (direction == "SELL" and stop <= entry):
+        if not valid_stop_for_direction(direction, entry, stop):
             base["Signal"] = "INVALID SETUP"
             base["Reason"] = "Pattern stop-loss is not on the correct side of the breakout entry"
             return base
