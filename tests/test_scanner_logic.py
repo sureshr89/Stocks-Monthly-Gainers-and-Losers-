@@ -6,6 +6,7 @@ from scanner_logic import (
     confirm_immediate_breakout,
     detect_reversal_setup,
     fetch_constituent_safely,
+    parse_constituents_csv,
 )
 
 
@@ -94,3 +95,19 @@ class ConstituentFailureTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+class ConstituentCsvTests(unittest.TestCase):
+    def test_parse_official_style_csv(self):
+        rows = ["Company Name,Industry,Symbol,Series"]
+        rows.extend(f"Company {i},Sector,STOCK{i},EQ" for i in range(1, 51))
+        parsed = parse_constituents_csv("\n".join(rows))
+        self.assertEqual(len(parsed), 50)
+        self.assertEqual(parsed[0], ("Company 1", "STOCK1"))
+
+    def test_duplicate_symbols_are_deduplicated(self):
+        parsed = parse_constituents_csv("Company Name,Symbol\nAlpha,ALPHA\nDuplicate,ALPHA")
+        self.assertEqual(parsed, [("Alpha", "ALPHA")])
+
+    def test_missing_columns_fails_closed(self):
+        with self.assertRaises(ValueError):
+            parse_constituents_csv("Name,Ticker\nAlpha,ALPHA")
