@@ -108,6 +108,36 @@ class ReversalPatternTests(unittest.TestCase):
         self.assertEqual(result[2], 13.0)
 
 
+
+class MCXPositionSizingTests(unittest.TestCase):
+    def test_one_lot_fits_within_two_thousand(self):
+        result = calculate_mcx_position_size(5500, 5490, 10)
+        self.assertEqual(result["lots"], 20)
+        self.assertEqual(result["risk_per_lot"], 100)
+        self.assertEqual(result["planned_risk"], 2000)
+
+    def test_one_lot_over_budget_is_blocked(self):
+        result = calculate_mcx_position_size(5500, 5490, 250)
+        self.assertEqual(result["lots"], 0)
+        self.assertEqual(result["planned_risk"], 0)
+        self.assertEqual(result["risk_per_lot"], 2500)
+
+    def test_fractional_lots_are_never_returned(self):
+        result = calculate_mcx_position_size(100, 97, 100)
+        self.assertEqual(result["lots"], 6)
+        self.assertEqual(result["planned_risk"], 1800)
+
+    def test_invalid_inputs_fail_closed(self):
+        for entry, stop, multiplier in [(100, 100, 1), (100, 90, 0), (float("nan"), 90, 1)]:
+            self.assertEqual(calculate_mcx_position_size(entry, stop, multiplier)["lots"], 0)
+
+    def test_contract_multipliers_cover_all_scanned_mcx_instruments(self):
+        self.assertEqual(set(MCX_RUPEES_PER_POINT_PER_LOT), {
+            "Crude Oil", "Crude Oil Mini", "Gold", "Gold Mini", "Silver",
+            "Silver Mini", "Silver Micro", "Natural Gas", "Natural Gas Mini",
+        })
+
+
 class PatternVolumeTests(unittest.TestCase):
     def test_two_candle_pattern_uses_reversal_candle_volume(self):
         self.assertTrue(confirm_pattern_volume({}, {"Volume": 100}, {"Volume": 150}, "Bullish Engulfing"))
