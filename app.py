@@ -620,10 +620,11 @@ try:
             lambda value: "—" if pd.isna(value) else f"{float(value):+,.2f}%"
         )
         display = display.rename(columns={"Change": "Day Change", "Change %": "Day Change %"})
-        st.dataframe(
-            display[["Instrument", "Contract", "Expiry", "LTP", "Day Change", "Day Change %", "Volume"]],
-            hide_index=True, use_container_width=True,
-        )
+        with st.expander("MCX LIVE FUTURES DATA · tap to view", expanded=False):
+            st.dataframe(
+                display[["Instrument", "Contract", "Expiry", "LTP", "Day Change", "Day Change %", "Volume"]],
+                hide_index=True, use_container_width=True,
+            )
     else:
         st.warning("Dhan returned no live MCX quotes for the active futures contracts.")
     if mcx_errors:
