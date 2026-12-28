@@ -13,7 +13,7 @@ import streamlit.components.v1 as components
 from streamlit_autorefresh import st_autorefresh
 from dhan_data import get_dhan_client, get_dhan_history, get_mcx_live_quotes, get_mcx_front_contracts, get_mcx_history, get_nifty_index_quote
 
-from scanner_logic import (detect_reversal_setup, confirm_immediate_breakout, fetch_constituent_safely, parse_constituents_csv, latest_common_timestamp, valid_stop_for_direction, confirm_pattern_volume, confirm_breakout_volume, validate_ohlcv, has_consecutive_bars, classify_breadth)
+from scanner_logic import (detect_reversal_setup, confirm_immediate_breakout, fetch_constituent_safely, parse_constituents_csv, latest_common_timestamp, valid_stop_for_direction, confirm_pattern_volume, confirm_breakout_volume, validate_ohlcv, has_consecutive_bars, classify_breadth, MCX_RUPEES_PER_POINT_PER_LOT, calculate_mcx_position_size)
 
 st.set_page_config(
     page_title="NSE + MCX Trading Signals",
@@ -581,6 +581,8 @@ def scan_mcx_contract(contract: dict) -> dict:
         "Expiry": str(contract["Expiry"]), "Signal": "NO SIGNAL", "Pattern": "—",
         "Timeframe": "5m", "Entry": None, "Stop Loss": None, "Target": None,
         "Signal Age (min)": None, "Volume vs avg prior 5x": None,
+        "Lots": 0, "Risk per lot (₹)": None, "Planned Risk (₹)": 0.0,
+        "₹ per point per lot": MCX_RUPEES_PER_POINT_PER_LOT.get(contract["Instrument"]),
         "Feed Status": "NO DATA", "Latest Completed Candle (IST)": None,
         "Reason": "No completed reversal pattern and immediate breakout",
     }
@@ -645,10 +647,24 @@ def scan_mcx_contract(contract: dict) -> dict:
         if risk <= 0:
             result.update({"Signal": "INVALID SETUP", "Reason": "Entry and stop-loss are equal"})
             return result
+        rupees_per_point = MCX_RUPEES_PER_POINT_PER_LOT.get(contract["Instrument"])
+        if rupees_per_point is None:
+            result.update({"Signal": "POSITION SIZE UNAVAILABLE", "Reason": "No verified MCX contract multiplier is configured; signal blocked"})
+            return result
+        sizing = calculate_mcx_position_size(close, stop, rupees_per_point, max_risk=2000.0)
+        if sizing["lots"] < 1:
+            result.update({
+                "Signal": "POSITION SIZE TOO SMALL",
+                "Risk per lot (₹)": sizing["risk_per_lot"],
+                "Reason": f"One lot risks ₹{sizing['risk_per_lot']:,.2f}, above the ₹2,000 planned-risk cap",
+            })
+            return result
         result.update({
             "Signal": direction, "Entry": round(close, 2), "Stop Loss": round(float(stop), 2),
             "Target": round(close + 2 * risk if direction == "BUY" else close - 2 * risk, 2),
             "Volume vs avg prior 5x": round(volume_multiple, 2),
+            "Lots": sizing["lots"], "Risk per lot (₹)": sizing["risk_per_lot"],
+            "Planned Risk (₹)": sizing["planned_risk"],
             "Reason": reason,
         })
         return result
@@ -658,7 +674,7 @@ def scan_mcx_contract(contract: dict) -> dict:
 
 
 st.subheader("🟠 MCX · COMMODITIES")
-st.caption("5-minute completed-candle signals · BUY only above each contract's daily open · SELL only below it")
+st.caption("5-minute completed-candle signals · ₹2,000 planned-risk cap · whole exchange lots only · 1:2 target")
 @st.cache_data(ttl=60, show_spinner=False)
 def load_mcx_quotes():
     return get_mcx_live_quotes()
@@ -710,7 +726,7 @@ if mcx_session_active:
                     f'<div class="{css_class}"><div style="display:flex;justify-content:space-between;gap:8px"><b>#{rank} · {signal["Instrument"]} ({signal["Contract"]})</b><b>{signal["Signal"]}</b></div>'
                     f'<div style="font-size:11px;opacity:.78;margin:4px 0">{signal["Pattern"]} · 5m · Age {signal["Signal Age (min)"]:.1f} min</div>'
                     f'<div style="display:flex;flex-wrap:wrap;gap:14px"><b>ENTRY ₹{signal["Entry"]:,.2f}</b><b>SL ₹{signal["Stop Loss"]:,.2f}</b><b>TARGET ₹{signal["Target"]:,.2f}</b></div>'
-                    f'<div style="font-size:11px;margin-top:4px">Volume {signal["Volume vs avg prior 5x"]:.2f}× · Daily-open filter passed</div></div>',
+                    f'<div style="font-size:11px;margin-top:4px">LOTS {int(signal["Lots"])} · Planned risk ₹{signal["Planned Risk (₹)"]:,.0f} · ₹{signal["Risk per lot (₹)"]:,.0f}/lot · Vol {signal["Volume vs avg prior 5x"]:.2f}×</div></div>',
                     unsafe_allow_html=True,
                 )
     except Exception as exc:
