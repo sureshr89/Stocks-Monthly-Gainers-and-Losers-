@@ -96,10 +96,40 @@ def load_history(symbol: str) -> pd.DataFrame:
     return completed_intraday_candles(raw)
 
 
-def scan_stock(name: str, symbol: str) -> dict:
+@st.cache_data(ttl=30, show_spinner=False)
+def get_nifty_direction() -> dict:
+    """Classify NIFTY 50 intraday trend from closed 5-minute index candles."""
+    try:
+        raw = yf.Ticker("^NSEI").history(
+            period="5d", interval="5m", auto_adjust=False, prepost=False
+        )
+        candles = completed_intraday_candles(raw)
+        if len(candles) < 50:
+            return {"direction": "UNAVAILABLE", "close": None, "ema20": None, "ema50": None,
+                    "candle_time": "—", "reason": "Not enough completed Nifty 5-minute candles"}
+        close = candles["Close"]
+        ema20 = close.ewm(span=20, adjust=False).mean().iloc[-1]
+        ema50 = close.ewm(span=50, adjust=False).mean().iloc[-1]
+        last_close = float(close.iloc[-1])
+        candle_time = (candles.index[-1] + pd.Timedelta(minutes=5)).strftime("%d %b %Y %H:%M:%S")
+        if last_close > ema20 and ema20 > ema50:
+            direction = "BULLISH"
+        elif last_close < ema20 and ema20 < ema50:
+            direction = "BEARISH"
+        else:
+            direction = "SIDEWAYS"
+        return {"direction": direction, "close": round(last_close, 2),
+                "ema20": round(float(ema20), 2), "ema50": round(float(ema50), 2),
+                "candle_time": candle_time, "reason": "5-minute close vs EMA 20 and EMA 50"}
+    except Exception as exc:
+        return {"direction": "UNAVAILABLE", "close": None, "ema20": None, "ema50": None,
+                "candle_time": "—", "reason": f"Nifty index feed unavailable ({type(exc).__name__})"}
+
+
+def scan_stock(name: str, symbol: str, nifty_direction: str) -> dict:
     detected_at = datetime.now(IST)
     base = {
-        "Stock": name, "Symbol": symbol, "Signal": "NO SIGNAL",
+        "Stock": name, "Symbol": symbol, "Signal": "NO SIGNAL", "Nifty Direction": nifty_direction,
         "Freshness": "—", "Signal Candle Time (IST)": "—",
         "Detected At (IST)": detected_at.strftime("%d %b %Y %H:%M:%S"),
         "Signal Age (min)": None, "Entry": None, "SL": None,
@@ -125,7 +155,14 @@ def scan_stock(name: str, symbol: str) -> dict:
         bullish = c1 < o1 and c2 > o2 and o2 <= c1 and c2 >= o1
         bearish = c1 > o1 and c2 < o2 and o2 >= c1 and c2 <= o1
 
-        if bullish:
+        if bullish and nifty_direction != "BULLISH":
+            base["Signal"] = "FILTERED"
+            base["Reason"] = f"Bullish engulfing ignored: Nifty direction is {nifty_direction}, not BULLISH"
+        elif bearish and nifty_direction != "BEARISH":
+            base["Signal"] = "FILTERED"
+            base["Reason"] = f"Bearish engulfing ignored: Nifty direction is {nifty_direction}, not BEARISH"
+
+        elif bullish:
             entry, sl = c2, min(l1, l2)
             risk = entry - sl
             if risk > 0:
@@ -201,10 +238,19 @@ st_autorefresh(interval=refresh_seconds * 1000, key="nifty50_engulfing_refresh")
 now = datetime.now(IST)
 st.write(f"**Last scan time (IST):** {now.strftime('%d %b %Y, %I:%M:%S %p')} · **Signal timeframe:** 5 minutes")
 
+nifty = get_nifty_direction()
+st.subheader("Nifty 50 market-direction filter")
+bias_col1, bias_col2, bias_col3, bias_col4 = st.columns(4)
+bias_col1.metric("Nifty direction", nifty["direction"])
+bias_col2.metric("Nifty 5m close", f'₹{nifty["close"]:.2f}' if nifty["close"] is not None else "—")
+bias_col3.metric("EMA 20", f'{nifty["ema20"]:.2f}' if nifty["ema20"] is not None else "—")
+bias_col4.metric("EMA 50", f'{nifty["ema50"]:.2f}' if nifty["ema50"] is not None else "—")
+st.caption(f'Nifty reference candle closed (IST): {nifty["candle_time"]} · Rule: BUY only when Nifty is BULLISH; SELL only when Nifty is BEARISH. SIDEWAYS or UNAVAILABLE blocks both.')
+
 rows = []
 progress = st.progress(0, text="Scanning Nifty 50 stocks…")
 for i, (name, symbol) in enumerate(STOCKS, start=1):
-    rows.append(scan_stock(name, symbol))
+    rows.append(scan_stock(name, symbol, nifty["direction"]))
     progress.progress(i / len(STOCKS), text=f"Scanned {i} of {len(STOCKS)} stocks")
 progress.empty()
 
@@ -242,13 +288,13 @@ if not fresh_buys.empty or not fresh_sells.empty:
                 st.markdown(f'<div class="signal-sell">🔴 SELL · {row["Stock"]}</div>', unsafe_allow_html=True)
                 st.caption(f'Entry ₹{row["Entry"]:.2f}  |  SL ₹{row["SL"]:.2f}  |  Target ₹{row["Target (1:2)"]:.2f}')
 else:
-    st.info("No bullish or bearish engulfing signals on the latest completed daily candles.")
+    st.info("No fresh Nifty-aligned bullish or bearish engulfing signals on the latest completed 5-minute candles.")
 
 st.subheader("All Nifty 50 stocks")
-show = st.selectbox("Show stocks", ["All", "BUY", "SELL", "NO SIGNAL", "NO DATA", "INVALID SETUP"])
+show = st.selectbox("Show stocks", ["All", "BUY", "SELL", "FILTERED", "NO SIGNAL", "NO DATA", "INVALID SETUP"])
 view = result if show == "All" else result[result["Signal"] == show]
 st.dataframe(
-    view[["Stock", "Symbol", "Signal", "Freshness", "Signal Candle Time (IST)", "Detected At (IST)", "Signal Age (min)", "LTP", "Entry", "SL", "Risk/Share", "Quantity (₹2k risk)", "Planned Risk (₹)", "Target (1:2)", "Reason"]],
+    view[["Stock", "Symbol", "Signal", "Nifty Direction", "Freshness", "Signal Candle Time (IST)", "Detected At (IST)", "Signal Age (min)", "LTP", "Entry", "SL", "Risk/Share", "Quantity (₹2k risk)", "Planned Risk (₹)", "Target (1:2)", "Reason"]],
     use_container_width=True,
     hide_index=True,
 )
@@ -256,7 +302,7 @@ st.dataframe(
 with st.expander("Signal rules"):
     st.markdown(
         """
-        **BUY — Bullish Engulfing (5-minute)**
+        **Nifty direction filter**\n        - Nifty 5-minute close above EMA 20 and EMA 20 above EMA 50 = BULLISH; only BUY setups are allowed.\n        - Nifty 5-minute close below EMA 20 and EMA 20 below EMA 50 = BEARISH; only SELL setups are allowed.\n        - Otherwise direction is SIDEWAYS; both sides are filtered out. If index data is unavailable, no trade direction is approved.\n\n        **BUY — Bullish Engulfing (5-minute)**
         - Previous closed 5-minute candle is bearish; latest closed 5-minute candle is bullish.
         - Latest candle's real body engulfs the previous candle's real body.
         - Entry = latest (second) candle close.
