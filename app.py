@@ -158,41 +158,69 @@ def load_nifty_index_snapshot() -> dict:
 
 @st.cache_data(ttl=30, show_spinner=False)
 def get_nifty_breadth() -> dict:
-    advances = declines = unchanged = missing = 0
+    """Calculate breadth from one common latest 5-minute candle across constituents."""
+    latest_by_symbol = {}
+    timestamp_counts = {}
+    missing = 0
     for _, symbol in STOCKS:
         previous_close = load_previous_close(symbol)
         candles = load_history(symbol)
         if previous_close is None or candles.empty:
             missing += 1
             continue
-        ltp = float(candles["Close"].iloc[-1])
-        tolerance = max(previous_close * 0.00005, 0.01)
-        if ltp > previous_close + tolerance:
-            advances += 1
-        elif ltp < previous_close - tolerance:
-            declines += 1
-        else:
-            unchanged += 1
+        bar_time = candles.index[-1]
+        latest_by_symbol[symbol] = (previous_close, candles)
+        timestamp_counts[bar_time] = timestamp_counts.get(bar_time, 0) + 1
+
+    # Never mix constituent prices from different 5-minute intervals.
+    common_times = [ts for ts, count in timestamp_counts.items() if count >= 40]
+    reference_time = max(common_times) if common_times else None
+    advances = declines = unchanged = 0
+    if reference_time is not None:
+        for previous_close, candles in latest_by_symbol.values():
+            if reference_time not in candles.index:
+                missing += 1
+                continue
+            ltp = float(candles.loc[reference_time, "Close"])
+            tolerance = max(previous_close * 0.00005, 0.01)
+            if ltp > previous_close + tolerance:
+                advances += 1
+            elif ltp < previous_close - tolerance:
+                declines += 1
+            else:
+                unchanged += 1
+    else:
+        missing = len(STOCKS)
+
     ratio = advances / declines if declines else (float("inf") if advances else None)
-    return {"advances": advances, "declines": declines, "unchanged": unchanged,
-            "missing": missing, "ratio": ratio, "coverage": advances + declines + unchanged}
+    return {
+        "advances": advances, "declines": declines, "unchanged": unchanged,
+        "missing": missing, "ratio": ratio, "coverage": advances + declines + unchanged,
+        "reference_time": reference_time.isoformat() if reference_time is not None else None,
+    }
 
 
 def get_market_direction(breadth: dict) -> dict:
-    """Classify market direction using Nifty constituent breadth only."""
+    """Classify breadth only when its common 5-minute candle is sufficiently recent."""
     a, d = breadth["advances"], breadth["declines"]
+    reference_time = breadth.get("reference_time")
+    stale = True
+    if reference_time:
+        bar_end = pd.Timestamp(reference_time) + pd.Timedelta(minutes=5)
+        stale = (pd.Timestamp.now(tz=IST) - bar_end).total_seconds() > 15 * 60
     if breadth["coverage"] < 40:
-        direction, reason = "UNAVAILABLE", "Insufficient Nifty 50 breadth coverage (need at least 40 constituents)"
+        direction, reason = "UNAVAILABLE", "Insufficient synchronized Nifty 50 breadth coverage (need at least 40 constituents)"
+    elif stale:
+        direction, reason = "UNAVAILABLE", "Synchronized breadth candle is older than 15 minutes"
     elif a > d:
-        direction, reason = "BULLISH", "Nifty 50 advances exceed declines"
+        direction, reason = "BULLISH", "Nifty 50 advances exceed declines on the same 5-minute candle"
     elif d > a:
-        direction, reason = "BEARISH", "Nifty 50 declines exceed advances"
+        direction, reason = "BEARISH", "Nifty 50 declines exceed advances on the same 5-minute candle"
     else:
         direction, reason = "MIXED / SIDEWAYS", "Nifty 50 advances and declines are equal"
     return {"direction": direction, "breadth": breadth, "reason": reason}
 
-
-def scan_stock(name: str, symbol: str, nifty_direction: str) -> dict:
+def scan_stock(name: str, symbol: str, nifty_direction: str, breadth_reference_time: str | None = None) -> dict:
     detected_at = datetime.now(IST)
     base = {
         "Stock": name, "Symbol": symbol, "Signal Name": "—", "Signal": "NO SIGNAL",
@@ -297,6 +325,11 @@ def scan_stock(name: str, symbol: str, nifty_direction: str) -> dict:
         if setup is None:
             return base
         pattern, direction, stop, reason = setup
+        if breadth_reference_time is None or candles.index[-1] != pd.Timestamp(breadth_reference_time):
+            base["Signal"] = "FILTERED"
+            base["Signal Name"] = pattern
+            base["Reason"] = "Filtered: stock signal candle does not match the synchronized Nifty breadth candle"
+            return base
 
         # The signal candle's volume must exceed each of the five immediately
         # preceding completed 5-minute candles. Missing volume fails closed.
@@ -421,14 +454,14 @@ cols[0].metric("Market direction", nifty["direction"])
 cols[1].metric("Advances / Declines", f'{breadth["advances"]} / {breadth["declines"]}')
 cols[2].metric("Nifty 50 A/D ratio", ratio_text)
 cols[3].metric("Unchanged / Missing", f'{breadth["unchanged"]} / {breadth["missing"]}')
-st.caption(f'Market rule: {nifty["reason"]}. Each stock is compared with its most recent completed daily close strictly before today (IST), never today\'s still-forming daily candle. A/D ratio = advances ÷ declines.')
+st.caption(f'Market rule: {nifty["reason"]}. Breadth uses the same completed 5-minute candle across at least 40 constituents and is blocked if that candle is over 15 minutes old. Each stock is compared with its most recent completed daily close strictly before today (IST). A/D ratio = advances ÷ declines. Reference candle: {breadth.get("reference_time") or "unavailable"}.')
 st.info("BUY signals are allowed only when Nifty 50 advances exceed declines. SELL signals are allowed only when declines exceed advances. Mixed or insufficient data blocks both.")
 
 
 rows = []
 progress = st.progress(0, text="Scanning Nifty 50 stocks…")
 for i, (name, symbol) in enumerate(STOCKS, start=1):
-    rows.append(scan_stock(name, symbol, nifty["direction"]))
+    rows.append(scan_stock(name, symbol, nifty["direction"], breadth.get("reference_time")))
     progress.progress(i / len(STOCKS), text=f"Scanned {i} of {len(STOCKS)} stocks")
 progress.empty()
 
