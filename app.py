@@ -455,7 +455,7 @@ cols[1].metric("Advances / Declines", f'{breadth["advances"]} / {breadth["declin
 cols[2].metric("Nifty 50 A/D ratio", ratio_text)
 cols[3].metric("Unchanged / Missing", f'{breadth["unchanged"]} / {breadth["missing"]}')
 st.caption(f'Market rule: {nifty["reason"]}. Breadth uses the same completed 5-minute candle across at least 40 constituents and is blocked if that candle is over 15 minutes old. Each stock is compared with its most recent completed daily close strictly before today (IST). A/D ratio = advances ÷ declines. Reference candle: {breadth.get("reference_time") or "unavailable"}.')
-st.info("BUY signals are allowed only when Nifty 50 advances exceed declines. SELL signals are allowed only when declines exceed advances. Mixed or insufficient data blocks both.")
+st.info("Market direction is determined only by synchronized Nifty 50 Advance/Decline breadth. Advances > declines: BUY signals only. Declines > advances: SELL signals only. Mixed, stale, or insufficient breadth blocks both and clears retained signals. Index percentage changes versus previous close/today’s open are display-only context.")
 
 
 rows = []
@@ -467,21 +467,56 @@ progress.empty()
 
 result = pd.DataFrame(rows)
 
-# Keep only the three strongest current signals. All candidates have already
-# passed the Nifty breadth direction filter, reversal checks and volume test.
+# Retain up to three signals across automatic reruns. A new unique signal
+# occupies a slot; when full, the oldest retained signal is replaced.
 no_data = result[result["Signal"] == "NO DATA"]
-stale_signals = result[(result["Signal"].isin(["BUY", "SELL"])) & (result["Freshness"] == "STALE")]
-eligible = result[(result["Signal"].isin(["BUY", "SELL"])) & (result["Freshness"] == "FRESH")].copy()
+eligible = result[
+    (result["Signal"].isin(["BUY", "SELL"]))
+    & (result["Freshness"] == "FRESH")
+].copy()
 eligible = eligible.dropna(subset=["Volume vs prior 5x"])
-top_signals = eligible.sort_values(
+
+if "retained_signals" not in st.session_state:
+    st.session_state.retained_signals = []
+if "retained_direction" not in st.session_state:
+    st.session_state.retained_direction = nifty["direction"]
+
+direction = nifty["direction"]
+if direction not in ("BULLISH", "BEARISH") or direction != st.session_state.retained_direction:
+    st.session_state.retained_signals = []
+st.session_state.retained_direction = direction
+
+# Process newly detected signals in strongest-relative-volume order.
+new_candidates = eligible.sort_values(
     ["Volume vs prior 5x", "Signal Age (min)"],
-    ascending=[False, True]
-).head(3)
-top_symbols = set(top_signals["Symbol"])
+    ascending=[False, True],
+)
+known_keys = {item["Signal Key"] for item in st.session_state.retained_signals}
+for _, candidate in new_candidates.iterrows():
+    signal_key = (
+        f'{candidate["Symbol"]}|{candidate["Signal"]}|'
+        f'{candidate["Signal Time (IST)"]}'
+    )
+    if signal_key in known_keys:
+        continue
+    item = candidate.to_dict()
+    item["Signal Key"] = signal_key
+    st.session_state.retained_signals.append(item)
+    known_keys.add(signal_key)
+    if len(st.session_state.retained_signals) > 3:
+        st.session_state.retained_signals.pop(0)
+
+top_signals = pd.DataFrame(st.session_state.retained_signals)
+if top_signals.empty:
+    top_signals = pd.DataFrame(columns=result.columns.tolist() + ["Signal Key"])
+top_symbols = set(top_signals["Symbol"].tolist()) if not top_signals.empty else set()
+
+# Current scan table distinguishes new candidates that did not make the
+# retained three-card list. Previously retained cards remain in the panel.
 for idx, row in result.iterrows():
     if row["Signal"] in ("BUY", "SELL") and row["Symbol"] not in top_symbols:
         result.at[idx, "Signal"] = "FILTERED"
-        result.at[idx, "Reason"] = "Filtered: only the top three Nifty-aligned signals by relative volume are displayed"
+        result.at[idx, "Reason"] = "Not added to the retained three-signal panel"
 
 m1, m2, m3, m4 = st.columns(4)
 m1.metric("Nifty 50 stocks", len(STOCKS))
@@ -490,9 +525,9 @@ m3.metric("Top SELL signals", int((top_signals["Signal"] == "SELL").sum()))
 m4.metric("No data", len(no_data))
 
 st.subheader("🔔 Top 3 Nifty-aligned reversal signals")
-st.caption("Only fresh signals aligned with Nifty advance/decline direction are eligible. Ranked by signal-candle volume relative to the highest of the previous five completed 5-minute candles.")
+st.caption("Three signal slots are retained across refreshes. A new unique qualifying signal replaces the oldest slot. Slots reset if Nifty A/D direction changes, becomes mixed, or is unavailable. Previous-close/open percentage changes are informational only.")
 if top_signals.empty:
-    st.info("No qualifying fresh signals right now. The scanner will show a maximum of three when valid setups appear.")
+    st.info("No retained signals yet. The first qualifying fresh signal aligned with Nifty A/D direction will appear here.")
 else:
     for rank, (_, signal) in enumerate(top_signals.iterrows(), start=1):
         css_class = "signal-buy" if signal["Signal"] == "BUY" else "signal-sell"
@@ -537,7 +572,7 @@ with st.expander("Signal rules"):
         - Stop loss: pattern low for BUY or pattern high for SELL.
         - Exit / target: 1:2 risk/reward.
         - Position size: floor(₹2,000 divided by entry-to-stop distance), cash-equity shares.
-        - Only the top three fresh Nifty-aligned signals by relative volume are displayed.
+        - Up to three qualifying signals are retained across automatic refreshes. Each new unique signal replaces the oldest when all three slots are occupied. The retained list resets when Nifty A/D direction changes, becomes mixed, or is unavailable.
         """
     )
 
