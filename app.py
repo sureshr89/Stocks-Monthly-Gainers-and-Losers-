@@ -7,6 +7,8 @@ from zoneinfo import ZoneInfo
 import pandas as pd
 import requests
 import streamlit as st
+import streamlit.components.v1 as components
+import json
 from streamlit_autorefresh import st_autorefresh
 from dhan_data import get_dhan_client, get_dhan_history, get_mcx_live_quotes, get_mcx_front_contracts, get_mcx_history, get_nifty_index_quote
 
@@ -611,5 +613,70 @@ try:
 except Exception as exc:
     st.error(f"Dhan MCX live data unavailable: {type(exc).__name__}: {str(exc)[:220]}")
     st.caption("The MCX panel retries automatically. NSE scanning continues independently.")
+
+
+# Optional browser sound alert when a genuinely new qualified NSE or MCX signal appears.
+nse_sound_ids = [
+    f'NSE|{row["Symbol"]}|{row["Signal"]}|{row["Signal Time (IST)"]}'
+    for _, row in top_signals.iterrows()
+] if not top_signals.empty else []
+mcx_sound_ids = [
+    f'MCX|{row["Contract"]}|{row["Signal"]}|{row["Pattern"]}|{row["Entry"]}'
+    for row in mcx_signals
+] if "mcx_signals" in locals() else []
+sound_signal_ids = json.dumps(nse_sound_ids + mcx_sound_ids)
+sound_html = f"""
+<div style="font-family:Arial,sans-serif;color:var(--text-color);display:flex;align-items:center;gap:10px;flex-wrap:wrap">
+  <button id="sound-enable" style="padding:7px 12px;border-radius:7px;border:1px solid #299764;background:#123b2b;color:#fff;cursor:pointer">Enable signal sound</button>
+  <button id="sound-disable" style="padding:7px 12px;border-radius:7px;border:1px solid #888;background:transparent;color:var(--text-color);cursor:pointer">Disable</button>
+  <span id="sound-status" style="font-size:12px">Sound alerts off</span>
+</div>
+<script>
+(() => {{
+  const ids = {sound_signal_ids};
+  const enabledKey = "marketpulse_signal_sound_enabled";
+  const seenKey = "marketpulse_seen_signal_ids";
+  let enabled = localStorage.getItem(enabledKey) === "1";
+  const status = document.getElementById("sound-status");
+  const enable = document.getElementById("sound-enable");
+  const disable = document.getElementById("sound-disable");
+  let audio = null;
+  function beep() {{
+    try {{
+      audio = audio || new (window.AudioContext || window.webkitAudioContext)();
+      if (audio.state === "suspended") audio.resume();
+      const now = audio.currentTime;
+      [0, 0.22].forEach((offset) => {{
+        const osc = audio.createOscillator();
+        const gain = audio.createGain();
+        osc.type = "sine"; osc.frequency.value = 880;
+        gain.gain.setValueAtTime(0.0001, now + offset);
+        gain.gain.exponentialRampToValueAtTime(0.16, now + offset + 0.02);
+        gain.gain.exponentialRampToValueAtTime(0.0001, now + offset + 0.16);
+        osc.connect(gain); gain.connect(audio.destination);
+        osc.start(now + offset); osc.stop(now + offset + 0.17);
+      }});
+    }} catch (e) {{ status.textContent = "Sound unavailable in this browser"; }}
+  }}
+  function showStatus() {{ status.textContent = enabled ? "Sound alerts ON · NSE + MCX" : "Sound alerts off"; }}
+  enable.addEventListener("click", () => {{
+    enabled = true; localStorage.setItem(enabledKey, "1"); showStatus(); beep();
+  }});
+  disable.addEventListener("click", () => {{
+    enabled = false; localStorage.setItem(enabledKey, "0"); showStatus();
+  }});
+  let previous = [];
+  try {{ previous = JSON.parse(localStorage.getItem(seenKey) || "null"); }} catch (e) {{}}
+  if (Array.isArray(previous)) {{
+    const old = new Set(previous);
+    const hasNew = ids.some(id => !old.has(id));
+    if (enabled && hasNew) beep();
+  }}
+  localStorage.setItem(seenKey, JSON.stringify(ids));
+  showStatus();
+}})();
+</script>
+"""
+components.html(sound_html, height=55)
 
 st.caption("Verify every setup with your broker before trading. Risk can exceed the planned amount due to gaps, slippage and charges.")
