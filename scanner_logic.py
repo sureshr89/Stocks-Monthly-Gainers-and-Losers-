@@ -5,43 +5,30 @@ from io import StringIO
 
 
 def detect_reversal_setup(p3, p2, p1, pattern_bar):
-    """Return (name, direction, stop, reason) for a completed pattern, else None."""
+    """Return (name, direction, stop, reason) for a completed reversal pattern."""
     def values(row):
         return tuple(float(row[key]) for key in ("Open", "High", "Low", "Close"))
 
     o_prev, h_prev, l_prev, c_prev = values(p1)
     o_pat, h_pat, l_pat, c_pat = values(pattern_bar)
     o_first, h_first, l_first, c_first = values(p2)
-    body_prev = abs(c_prev - o_prev)
-    body_pat = abs(c_pat - o_pat)
+    body_prev, body_pat = abs(c_prev - o_prev), abs(c_pat - o_pat)
 
-    bullish_engulf = (
-        c_prev < o_prev and c_pat > o_pat
-        and o_pat <= c_prev and c_pat >= o_prev
-        and l_pat <= l_prev and h_pat >= h_prev
-        and body_pat > body_prev
-    )
-    bearish_engulf = (
-        c_prev > o_prev and c_pat < o_pat
-        and o_pat >= c_prev and c_pat <= o_prev
-        and l_pat <= l_prev and h_pat >= h_prev
-        and body_pat > body_prev
-    )
+    bullish_engulf = (c_prev < o_prev and c_pat > o_pat and o_pat <= c_prev
+        and c_pat >= o_prev and l_pat <= l_prev and h_pat >= h_prev
+        and body_pat > body_prev)
+    bearish_engulf = (c_prev > o_prev and c_pat < o_pat and o_pat >= c_prev
+        and c_pat <= o_prev and l_pat <= l_prev and h_pat >= h_prev
+        and body_pat > body_prev)
 
     first_body = abs(c_first - o_first)
-    o_mid, h_mid, l_mid, c_mid = values(p1)
-    morning_star = (
-        c_first < o_first and first_body > 0
-        and abs(c_mid - o_mid) <= 0.5 * first_body
-        and c_pat > o_pat and body_pat > abs(c_mid - o_mid)
-        and c_pat > (o_first + c_first) / 2
-    )
-    evening_star = (
-        c_first > o_first and first_body > 0
-        and abs(c_mid - o_mid) <= 0.5 * first_body
-        and c_pat < o_pat and body_pat > abs(c_mid - o_mid)
-        and c_pat < (o_first + c_first) / 2
-    )
+    middle_body = body_prev
+    morning_star = (c_first < o_first and first_body > 0
+        and middle_body <= 0.5 * first_body and c_pat > o_pat
+        and body_pat > middle_body and c_pat > (o_first + c_first) / 2)
+    evening_star = (c_first > o_first and first_body > 0
+        and middle_body <= 0.5 * first_body and c_pat < o_pat
+        and body_pat > middle_body and c_pat < (o_first + c_first) / 2)
 
     candle_range = max(h_pat - l_pat, 0.000001)
     upper_wick = h_pat - max(o_pat, c_pat)
@@ -49,35 +36,62 @@ def detect_reversal_setup(p3, p2, p1, pattern_bar):
     small_body = 0 < body_pat <= 0.35 * candle_range
     prior_downtrend = float(p3["Close"]) > float(p2["Close"]) > float(p1["Close"])
     prior_uptrend = float(p3["Close"]) < float(p2["Close"]) < float(p1["Close"])
-    hammer = (
-        small_body and lower_wick >= 2 * body_pat
-        and upper_wick <= body_pat and prior_downtrend
-    )
-    shooting_star = (
-        small_body and upper_wick >= 2 * body_pat
-        and lower_wick <= body_pat and prior_uptrend
-    )
+    hammer = small_body and lower_wick >= 2 * body_pat and upper_wick <= body_pat and prior_downtrend
+    shooting_star = small_body and upper_wick >= 2 * body_pat and lower_wick <= body_pat and prior_uptrend
+
+    midpoint = (o_prev + c_prev) / 2
+    piercing = (c_prev < o_prev and c_pat > o_pat and o_pat < l_prev
+        and c_pat > midpoint and c_pat < o_prev)
+    dark_cloud = (c_prev > o_prev and c_pat < o_pat and o_pat > h_prev
+        and c_pat < midpoint and c_pat > o_prev)
+
+    # Tweezer levels should be nearly equal; 0.05% tolerance accommodates liquid instruments.
+    tweezer_tolerance = max(abs((h_prev + l_prev) / 2) * 0.0005, 0.01)
+    tweezer_bottom = (c_prev < o_prev and c_pat > o_pat
+        and abs(l_prev - l_pat) <= tweezer_tolerance)
+    tweezer_top = (c_prev > o_prev and c_pat < o_pat
+        and abs(h_prev - h_pat) <= tweezer_tolerance)
 
     if bullish_engulf:
-        return ("Bullish Engulfing", "BUY", l_pat,
-                "Strict bullish engulfing; waiting for next-candle breakout")
+        return ("Bullish Engulfing", "BUY", l_pat, "Bullish engulfing; pattern volume confirmation required")
     if bearish_engulf:
-        return ("Bearish Engulfing", "SELL", h_pat,
-                "Strict bearish engulfing; waiting for next-candle breakout")
+        return ("Bearish Engulfing", "SELL", h_pat, "Bearish engulfing; pattern volume confirmation required")
     if morning_star:
-        return ("Morning Star", "BUY", min(l_first, l_mid, l_pat),
-                "Morning Star; waiting for next-candle breakout")
+        return ("Morning Star", "BUY", min(l_first, l_prev, l_pat), "Morning Star; third-candle volume confirmation required")
     if evening_star:
-        return ("Evening Star", "SELL", max(h_first, h_mid, h_pat),
-                "Evening Star; waiting for next-candle breakout")
+        return ("Evening Star", "SELL", max(h_first, h_prev, h_pat), "Evening Star; third-candle volume confirmation required")
     if hammer:
-        return ("Hammer", "BUY", l_pat,
-                "Hammer after a preceding decline; waiting for next-candle breakout")
+        return ("Hammer", "BUY", l_pat, "Hammer after a decline; reversal-candle volume confirmation required")
     if shooting_star:
-        return ("Shooting Star", "SELL", h_pat,
-                "Shooting Star after a preceding rise; waiting for next-candle breakout")
+        return ("Shooting Star", "SELL", h_pat, "Shooting Star after a rise; reversal-candle volume confirmation required")
+    if piercing:
+        return ("Piercing Line", "BUY", min(l_prev, l_pat), "Piercing Line; second-candle volume confirmation required")
+    if dark_cloud:
+        return ("Dark Cloud Cover", "SELL", max(h_prev, h_pat), "Dark Cloud Cover; second-candle volume confirmation required")
+    if tweezer_bottom:
+        return ("Tweezer Bottom", "BUY", min(l_prev, l_pat), "Tweezer Bottom; second-candle volume confirmation required")
+    if tweezer_top:
+        return ("Tweezer Top", "SELL", max(h_prev, h_pat), "Tweezer Top; second-candle volume confirmation required")
     return None
 
+
+def confirm_pattern_volume(p2, p1, pattern_bar, pattern_name):
+    """Require the key reversal candle to out-volume its preceding pattern candle."""
+    if pattern_name in ("Morning Star", "Evening Star"):
+        key_volume = pattern_bar.get("Volume")
+        comparison_volume = p1.get("Volume")
+    elif pattern_name in ("Hammer", "Shooting Star"):
+        key_volume = pattern_bar.get("Volume")
+        comparison_volume = p1.get("Volume")
+    else:
+        key_volume = pattern_bar.get("Volume")
+        comparison_volume = p1.get("Volume")
+    try:
+        key_volume, comparison_volume = float(key_volume), float(comparison_volume)
+    except (TypeError, ValueError):
+        return False
+    return (pd.notna(key_volume) and pd.notna(comparison_volume)
+            and key_volume > comparison_volume and comparison_volume >= 0)
 
 def confirm_immediate_breakout(direction, breakout_close, pattern_high, pattern_low):
     """Only the candle immediately after the pattern can confirm the setup."""
