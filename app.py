@@ -607,39 +607,7 @@ try:
                 f'<div style="font-size:11px;margin-top:4px">Volume {signal["Volume vs prior 5x"]:.2f}× · Daily-open filter passed</div></div>',
                 unsafe_allow_html=True,
             )
-    with st.expander("MCX SIGNAL SCAN DIAGNOSTICS · why contracts were filtered", expanded=False):
-        diagnostics = pd.DataFrame(mcx_rows)
-        if not diagnostics.empty:
-            st.dataframe(
-                diagnostics[["Instrument", "Contract", "Signal", "Pattern", "Signal Age (min)", "Reason"]],
-                hide_index=True, use_container_width=True,
-            )
-        else:
-            st.warning("Dhan returned no MCX contracts to scan.")
-    mcx_quotes, mcx_errors = load_mcx_quotes()
-    if not mcx_quotes.empty:
-        st.caption("Live Dhan MCX futures · nearest active expiry · prices in ₹")
-        display = mcx_quotes.copy()
-        display["Expiry"] = pd.to_datetime(display["Expiry"]).dt.strftime("%d %b %Y")
-        display["LTP"] = display["LTP"].map(lambda value: f"₹{value:,.2f}")
-        display["Change"] = display["Change"].map(
-            lambda value: "—" if pd.isna(value) else f"{float(value):+,.2f}"
-        )
-        display["Change %"] = display["Change %"].map(
-            lambda value: "—" if pd.isna(value) else f"{float(value):+,.2f}%"
-        )
-        display = display.rename(columns={"Change": "Day Change", "Change %": "Day Change %"})
-        with st.expander("MCX LIVE FUTURES DATA · tap to view", expanded=False):
-            st.dataframe(
-                display[["Instrument", "Contract", "Expiry", "LTP", "Day Change", "Day Change %", "Volume"]],
-                hide_index=True, use_container_width=True,
-            )
-    else:
-        st.warning("Dhan returned no live MCX quotes for the active futures contracts.")
-    if mcx_errors:
-        with st.expander("MCX feed diagnostics", expanded=mcx_quotes.empty):
-            for error in mcx_errors:
-                st.error(error)
+
 except Exception as exc:
     st.error(f"Dhan MCX live data unavailable: {type(exc).__name__}: {str(exc)[:220]}")
     st.caption("The MCX panel retries automatically. NSE scanning continues independently.")
