@@ -524,7 +524,7 @@ def scan_mcx_contract(contract: dict) -> dict:
         if any(ts.date() != today for ts in recent.index):
             result.update({"Signal": "FILTERED", "Reason": "All setup and breakout candles must belong to today's MCX session"})
             return result
-        if not has_consecutive_bars(recent.index, 15):
+        if not has_consecutive_bars(recent.index, 5):
             result.update({"Signal": "FILTERED", "Reason": "A 5-minute candle is missing inside the setup/breakout sequence"})
             return result
         today_candles = candles[[ts.date() == today for ts in candles.index]]
