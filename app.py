@@ -10,7 +10,7 @@ import streamlit as st
 import yfinance as yf
 from streamlit_autorefresh import st_autorefresh
 
-from scanner_logic import detect_reversal_setup, confirm_immediate_breakout, fetch_constituent_safely, parse_constituents_csv
+from scanner_logic import (detect_reversal_setup, confirm_immediate_breakout, fetch_constituent_safely, parse_constituents_csv, latest_common_timestamp)
 
 st.set_page_config(
     page_title="Nifty 50 Reversal Scanner",
@@ -135,39 +135,17 @@ def load_nifty_index_snapshot() -> dict:
 
 @st.cache_data(ttl=30, show_spinner=False)
 def get_nifty_breadth() -> dict:
-    """Calculate breadth from one common latest 5-minute candle across constituents."""
-    latest_by_symbol = {}
-    timestamp_counts = {}
-    missing = 0
-
-    # A single Yahoo Finance request failure must not abort the entire breadth scan.
-    # Each failed constituent is represented as missing data; all 50 are required
-    # synchronized-coverage requirement below remains unchanged.
+    """Calculate breadth at the latest timestamp shared by all 50 constituents."""
     with ThreadPoolExecutor(max_workers=8) as executor:
         constituent_data = list(executor.map(
-            lambda item: fetch_constituent_safely(
-                item, load_previous_close, load_history, pd.DataFrame
-            ),
+            lambda item: fetch_constituent_safely(item, load_previous_close, load_history, pd.DataFrame),
             STOCKS,
         ))
-
-    for symbol, previous_close, candles in constituent_data:
-        if previous_close is None or candles.empty:
-            missing += 1
-            continue
-        bar_time = candles.index[-1]
-        latest_by_symbol[symbol] = (previous_close, candles)
-        timestamp_counts[bar_time] = timestamp_counts.get(bar_time, 0) + 1
-
-    # Never mix constituent prices from different 5-minute intervals.
-    common_times = [ts for ts, count in timestamp_counts.items() if count >= MIN_BREADTH_COVERAGE]
-    reference_time = max(common_times) if common_times else None
+    valid = [(symbol, float(previous_close), candles) for symbol, previous_close, candles in constituent_data if previous_close is not None and candles is not None and not candles.empty]
+    reference_time = latest_common_timestamp([candles for _, _, candles in valid]) if len(valid) == len(STOCKS) else None
     advances = declines = unchanged = 0
     if reference_time is not None:
-        for previous_close, candles in latest_by_symbol.values():
-            if reference_time not in candles.index:
-                missing += 1
-                continue
+        for _, previous_close, candles in valid:
             ltp = float(candles.loc[reference_time, "Close"])
             tolerance = max(previous_close * 0.00005, 0.01)
             if ltp > previous_close + tolerance:
@@ -176,16 +154,10 @@ def get_nifty_breadth() -> dict:
                 declines += 1
             else:
                 unchanged += 1
-    else:
-        missing = len(STOCKS)
-
+    coverage = advances + declines + unchanged
+    missing = len(STOCKS) - coverage
     ratio = advances / declines if declines else (float("inf") if advances else None)
-    return {
-        "advances": advances, "declines": declines, "unchanged": unchanged,
-        "missing": missing, "ratio": ratio, "coverage": advances + declines + unchanged,
-        "reference_time": reference_time.isoformat() if reference_time is not None else None,
-    }
-
+    return {"advances": advances, "declines": declines, "unchanged": unchanged, "missing": missing, "ratio": ratio, "coverage": coverage, "reference_time": reference_time.isoformat() if reference_time is not None else None}
 
 def get_market_direction(breadth: dict) -> dict:
     """Classify breadth only when its common 5-minute candle is sufficiently recent."""
@@ -235,10 +207,10 @@ def scan_stock(name: str, symbol: str, nifty_direction: str, breadth_reference_t
         # the prior session. All five bars used by the widest pattern/trend
         # lookback and its immediate breakout must belong to today's IST session.
         today = datetime.now(IST).date()
-        required_session_bars = candles.iloc[-5:]
+        required_session_bars = candles.iloc[-6:]
         if any(ts.date() != today for ts in required_session_bars.index):
             base["Signal"] = "FILTERED"
-            base["Reason"] = "Pattern and breakout candles must all belong to today's IST trading session"
+            base["Reason"] = "Pattern, breakout and prior-five volume candles must all belong to today's IST session"
             return base
 
         # Pattern is always the penultimate completed candle. The latest
@@ -283,6 +255,10 @@ def scan_stock(name: str, symbol: str, nifty_direction: str, breadth_reference_t
         if today_candles.empty:
             base["Signal"] = "FILTERED"
             base["Reason"] = f"{pattern} breakout rejected: today's stock opening candle is unavailable"
+            return base
+        if today_candles.index[0].time().replace(tzinfo=None) != time(9, 15):
+            base["Signal"] = "FILTERED"
+            base["Reason"] = f"{pattern} breakout rejected: the 09:15 NSE opening candle is missing"
             return base
         stock_today_open = float(today_candles["Open"].iloc[0])
         open_ok = breakout_close > stock_today_open if direction == "BUY" else breakout_close < stock_today_open
@@ -350,36 +326,36 @@ def scan_stock(name: str, symbol: str, nifty_direction: str, breadth_reference_t
 st.markdown(
     """
     <style>
-    @keyframes pulse-buy {
-        0%, 100% { opacity: 1; transform: scale(1); }
-        50% { opacity: .45; transform: scale(1.035); }
-    }
-    @keyframes pulse-sell {
-        0%, 100% { opacity: 1; transform: scale(1); }
-        50% { opacity: .4; transform: scale(1.035); }
-    }
-    .signal-buy {
-        color: #075c32; background: #d9fbe7; border: 2px solid #16a34a;
-        border-radius: 12px; padding: 14px 16px; font-size: 18px;
-        font-weight: 800; text-align: left; margin: 10px 0;
-        animation: pulse-buy 1.2s infinite;
-    }
-    .signal-sell {
-        color: #991b1b; background: #ffe1e1; border: 2px solid #dc2626;
-        border-radius: 12px; padding: 14px 16px; font-size: 18px;
-        font-weight: 800; text-align: left; margin: 10px 0;
-        animation: pulse-sell 1.2s infinite;
-    }
+    html, body, [class*="css"] { font-family: Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; }
+    .block-container { max-width: 1560px; padding: 1.05rem 1.45rem .8rem; }
+    [data-testid="stVerticalBlock"] { gap: .52rem; }
+    [data-testid="stHorizontalBlock"] { gap: .55rem; }
+    [data-testid="stMetric"] { background: var(--secondary-background-color); border: 1px solid rgba(128,128,128,.16); border-radius: 9px; padding: 9px 11px; }
+    [data-testid="stMetricLabel"] { font-size: .72rem; line-height: 1.1; }
+    [data-testid="stMetricValue"] { font-size: 1.22rem; line-height: 1.2; }
+    h1 { font-size: 1.55rem !important; letter-spacing: -.035em; padding-bottom: 0 !important; }
+    h2 { font-size: 1.12rem !important; letter-spacing: -.02em; margin: .45rem 0 .1rem !important; }
+    h3 { font-size: .96rem !important; }
+    p, li, label, [data-testid="stCaptionContainer"] { font-size: .79rem; line-height: 1.42; }
+    [data-testid="stAlert"] { padding: .55rem .75rem; }
+    section[data-testid="stSidebar"] { min-width: 245px; }
+    section[data-testid="stSidebar"] .block-container { padding: 1rem .85rem; }
+    .dashboard-kicker { color: #6b8fc8; font-size: .68rem; font-weight: 750; letter-spacing: .12em; text-transform: uppercase; margin-bottom: .15rem; }
+    .dashboard-subtitle { color: var(--text-color); opacity: .68; font-size: .78rem; margin-top: -.15rem; }
+    .signal-buy, .signal-sell { border-radius: 9px; padding: 9px 11px; font-size: .82rem; font-weight: 650; margin: 5px 0; animation: none; box-shadow: none; }
+    .signal-buy { border: 1px solid #239b6a; background: rgba(35,155,106,.09); color: var(--text-color); }
+    .signal-sell { border: 1px solid #d65c5c; background: rgba(214,92,92,.09); color: var(--text-color); }
+    hr { margin: .55rem 0 !important; }
     </style>
+    <div class="dashboard-kicker">Market intelligence · India equities</div>
     """,
     unsafe_allow_html=True,
 )
-
-st.title("📈 Nifty 50 Live 5-Minute Reversal Scanner")
-st.caption("Engulfing · Hammer / Shooting Star · Morning / Evening Star | Closed 5-minute candles")
+st.title("Nifty 50 Reversal Scanner")
+st.markdown('<div class="dashboard-subtitle">5-minute price action · Confirmed breakouts · Synchronized advance/decline breadth</div>', unsafe_allow_html=True)
 
 with st.sidebar:
-    st.header("Scanner controls")
+    st.header("Controls")
     st.caption("Data: Yahoo Finance · NSE symbols")
     refresh_seconds = st.selectbox("Auto-refresh", [15, 30, 60], index=1,
                                    format_func=lambda x: f"Every {x // 60} minute(s)" if x >= 60 else f"Every {x} seconds")
@@ -394,7 +370,7 @@ st.write(f"**Last scan time (IST):** {now.strftime('%d %b %Y, %I:%M:%S %p')} · 
 
 nifty = get_market_direction(get_nifty_breadth())
 index_snapshot = load_nifty_index_snapshot()
-st.subheader("Nifty 50 index · Price snapshot")
+st.subheader("Index overview")
 def metric_text(value, suffix=""):
     return f"{value:,.2f}{suffix}" if value is not None else "—"
 
@@ -410,7 +386,7 @@ price_cols[3].metric("Change vs prev. close", percent_text(index_snapshot["chang
 price_cols[4].metric("Change vs today's open", percent_text(index_snapshot["change_open_pct"]))
 st.caption("*This is the latest completed 5-minute Nifty 50 candle close from Yahoo Finance, not a tick-by-tick live quote. Percentage changes are shown to four decimal places to preserve small differences.")
 
-st.subheader("Nifty market direction · Advance/Decline breadth")
+st.subheader("Market breadth")
 breadth = nifty["breadth"]
 ratio = breadth["ratio"]
 ratio_text = f"{ratio:.2f}" if ratio is not None and ratio != float("inf") else ("∞" if ratio == float("inf") else "—")
@@ -503,7 +479,7 @@ m2.metric("Top BUY signals", int((top_signals["Signal"] == "BUY").sum()))
 m3.metric("Top SELL signals", int((top_signals["Signal"] == "SELL").sum()))
 m4.metric("No data", len(no_data))
 
-st.subheader("🔔 Top 3 Nifty-aligned reversal signals")
+st.subheader("Top 3 qualified setups")
 st.caption("Text alerts only · Up to three fresh signals are ranked by relative volume (then recency). Cards expire after 10 minutes and clear if Nifty A/D turns mixed, unavailable, or reverses.")
 if top_signals.empty:
     st.info("Waiting for a fresh reversal that matches Nifty A/D direction and volume confirmation.")
@@ -545,9 +521,11 @@ with st.expander("Signal rules"):
 
         **Breakout filters (all mandatory)**
         - EMA 9 and VWAP are not used as filters.
+        - The exact 09:15 IST opening candle must be available; otherwise the stock is excluded.
+        - All six bars used for the prior-five volume comparison and setup must belong to the current IST session.
         - BUY breakout close must be above this stock's own first completed candle open; SELL breakout close must be below it.
         - Breakout candle volume must be strictly greater than each of the five immediately preceding completed 5-minute candles. Missing volume fails closed.
-        - Nifty breadth: advances > declines permits BUY only; declines > advances permits SELL only. Equal, stale or fewer than 50 synchronized constituents blocks both.
+        - Nifty breadth: advances > declines permits BUY only; declines > advances permits SELL only. All 50 constituents must share the same completed candle timestamp. Equal, stale or incomplete breadth blocks both.
 
         **Trade plan**
         - Entry: breakout candle close.
