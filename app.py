@@ -213,9 +213,16 @@ def get_nifty_breadth() -> dict:
     latest_by_symbol = {}
     timestamp_counts = {}
     missing = 0
-    for _, symbol in STOCKS:
-        previous_close = load_previous_close(symbol)
-        candles = load_history(symbol)
+
+    def fetch_constituent(item):
+        _, symbol = item
+        return symbol, load_previous_close(symbol), load_history(symbol)
+
+    # Bound concurrency to reduce cold-start latency without flooding Yahoo Finance.
+    with ThreadPoolExecutor(max_workers=8) as executor:
+        constituent_data = list(executor.map(fetch_constituent, STOCKS))
+
+    for symbol, previous_close, candles in constituent_data:
         if previous_close is None or candles.empty:
             missing += 1
             continue
@@ -293,6 +300,16 @@ def scan_stock(name: str, symbol: str, nifty_direction: str, breadth_reference_t
         if len(candles) < 6:
             base["Signal"] = "NO DATA"
             base["Reason"] = "Need six completed 5-minute candles for pattern, breakout and volume checks"
+            return base
+
+        # Do not construct a reversal or breakout from bars carried over from
+        # the prior session. All five bars used by the widest pattern/trend
+        # lookback and its immediate breakout must belong to today's IST session.
+        today = datetime.now(IST).date()
+        required_session_bars = candles.iloc[-5:]
+        if any(ts.date() != today for ts in required_session_bars.index):
+            base["Signal"] = "FILTERED"
+            base["Reason"] = "Pattern and breakout candles must all belong to today's IST trading session"
             return base
 
         # Pattern is always the penultimate completed candle. The latest
@@ -542,7 +559,7 @@ with st.sidebar:
         st.rerun()
     st.caption("BUY = bullish reversal for long entry. SELL = bearish reversal for short-selling consideration. Signals are evaluated on the same completed 5-minute candle as Nifty A/D breadth. Volume must exceed each of the prior five candles. Yahoo Finance may be delayed.")
 
-st_autorefresh(interval=refresh_seconds * 1000, key="nifty50_engulfing_refresh")
+st_autorefresh(interval=refresh_seconds * 1000, key="nifty100_reversal_refresh")
 now = datetime.now(IST)
 st.write(f"**Last scan time (IST):** {now.strftime('%d %b %Y, %I:%M:%S %p')} · **Signal timeframe:** 5 minutes")
 
@@ -577,7 +594,7 @@ st.caption(f'Market rule: {nifty["reason"]}. Breadth uses the same completed 5-m
 st.info("Market direction is determined only by synchronized Nifty 100 Advance/Decline breadth. Advances > declines: BUY · LONG setups only. Declines > advances: SELL · SHORT setups only. Mixed, stale, or insufficient breadth blocks both and clears retained signals. Index percentage changes versus previous close/today’s open are display-only context.")
 
 
-# Scan stocks concurrently so a cold refresh does not wait for 50 serial requests.
+# Scan stocks concurrently with bounded workers; breadth requests are also bounded.
 with ThreadPoolExecutor(max_workers=8) as executor:
     rows = list(executor.map(
         lambda item: scan_stock(item[0], item[1], nifty["direction"], breadth.get("reference_time")),
@@ -585,8 +602,8 @@ with ThreadPoolExecutor(max_workers=8) as executor:
     ))
 result = pd.DataFrame(rows)
 
-# Retain up to three signals across automatic reruns. A new unique signal
-# occupies a slot; when full, the oldest retained signal is replaced.
+# Retain only signals whose actual candle-close age is within the 10-minute
+# freshness window. Re-rank retained and newly detected candidates together.
 no_data = result[result["Signal"] == "NO DATA"]
 eligible = result[
     (result["Signal"].isin(["BUY", "SELL"]))
@@ -604,25 +621,40 @@ if direction not in ("BULLISH", "BEARISH") or direction != st.session_state.reta
     st.session_state.retained_signals = []
 st.session_state.retained_direction = direction
 
-# Process newly detected signals in strongest-relative-volume order.
-new_candidates = eligible.sort_values(
-    ["Volume vs prior 5x", "Signal Age (min)"],
-    ascending=[False, True],
-)
-known_keys = {item["Signal Key"] for item in st.session_state.retained_signals}
-for _, candidate in new_candidates.iterrows():
+# Recalculate age on every rerun so retained cards expire even when the setup
+# is no longer the scanner's latest two-candle pattern.
+now_ist = datetime.now(IST)
+retained_by_key = {}
+for item in st.session_state.retained_signals:
+    try:
+        signal_time = datetime.strptime(
+            item["Signal Time (IST)"], "%d %b %Y %H:%M:%S"
+        ).replace(tzinfo=IST)
+        age = max(0.0, (now_ist - signal_time).total_seconds() / 60)
+        if age <= 10:
+            item["Signal Age (min)"] = round(age, 1)
+            item["Freshness"] = "FRESH"
+            retained_by_key[item["Signal Key"]] = item
+    except (KeyError, TypeError, ValueError):
+        continue
+
+for _, candidate in eligible.iterrows():
     signal_key = (
         f'{candidate["Symbol"]}|{candidate["Signal"]}|'
         f'{candidate["Signal Time (IST)"]}'
     )
-    if signal_key in known_keys:
-        continue
     item = candidate.to_dict()
     item["Signal Key"] = signal_key
-    st.session_state.retained_signals.append(item)
-    known_keys.add(signal_key)
-    if len(st.session_state.retained_signals) > 3:
-        st.session_state.retained_signals.pop(0)
+    retained_by_key[signal_key] = item
+
+ranked_signals = sorted(
+    retained_by_key.values(),
+    key=lambda item: (
+        -(float(item.get("Volume vs prior 5x") or 0)),
+        float(item.get("Signal Age (min)") or 0),
+    ),
+)
+st.session_state.retained_signals = ranked_signals[:3]
 
 top_signals = pd.DataFrame(st.session_state.retained_signals)
 if top_signals.empty:
@@ -643,7 +675,7 @@ m3.metric("Top SELL signals", int((top_signals["Signal"] == "SELL").sum()))
 m4.metric("No data", len(no_data))
 
 st.subheader("🔔 Top 3 Nifty-aligned reversal signals")
-st.caption("Text alerts only · Up to three signals stay visible. Each new unique fresh setup replaces the oldest. Cards clear if Nifty A/D turns mixed, unavailable, or reverses.")
+st.caption("Text alerts only · Up to three fresh signals are ranked by relative volume (then recency). Cards expire after 10 minutes and clear if Nifty A/D turns mixed, unavailable, or reverses.")
 if top_signals.empty:
     st.info("Waiting for a fresh reversal that matches Nifty A/D direction and volume confirmation.")
 else:
@@ -687,7 +719,7 @@ with st.expander("Signal rules"):
         - SELL breakout close below 5-minute EMA 9, today's session VWAP, and this stock's own first completed candle open.
         - Session VWAP = cumulative (HLC/3 × volume) ÷ cumulative volume, using this stock's completed 5-minute candles from today's IST session. Missing/invalid session volume fails closed.
         - Breakout candle volume must be strictly greater than each of the five immediately preceding completed 5-minute candles. Missing volume fails closed.
-        - Nifty breadth: advances > declines permits BUY only; declines > advances permits SELL only. Equal, stale or fewer than 40 constituents blocks both.
+        - Nifty breadth: advances > declines permits BUY only; declines > advances permits SELL only. Equal, stale or fewer than 80 synchronized constituents blocks both.
 
         **Trade plan**
         - Entry: breakout candle close.
