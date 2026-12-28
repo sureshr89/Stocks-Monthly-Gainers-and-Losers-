@@ -350,6 +350,27 @@ def scan_stock(name: str, symbol: str, nifty_direction: str, breadth_reference_t
             )
             return base
 
+        # Session VWAP uses typical price (HLC/3) weighted by traded volume,
+        # from this stock's first completed 5-minute candle of today's IST session.
+        today = datetime.now(IST).date()
+        today_candles = candles[[ts.date() == today for ts in candles.index]].copy()
+        if today_candles.empty:
+            base["Signal"] = "FILTERED"
+            base["Reason"] = f"{pattern} breakout rejected: today's candles for VWAP are unavailable"
+            return base
+        session_volume = pd.to_numeric(today_candles["Volume"], errors="coerce")
+        if session_volume.isna().any() or (session_volume < 0).any() or session_volume.sum() <= 0:
+            base["Signal"] = "FILTERED"
+            base["Reason"] = f"{pattern} breakout rejected: valid session volume for VWAP is unavailable"
+            return base
+        typical_price = (today_candles["High"] + today_candles["Low"] + today_candles["Close"]) / 3
+        session_vwap = float((typical_price * session_volume).sum() / session_volume.sum())
+        vwap_ok = breakout_close > session_vwap if direction == "BUY" else breakout_close < session_vwap
+        if not vwap_ok:
+            base["Signal"] = "FILTERED"
+            base["Reason"] = f"{pattern} breakout rejected: close is not {'above' if direction == 'BUY' else 'below'} today's session VWAP"
+            return base
+
         # EMA 9 is calculated using completed 5-minute closes, including breakout.
         ema9 = candles["Close"].ewm(span=9, adjust=False).mean().iloc[-1]
         if pd.isna(ema9):
@@ -363,8 +384,6 @@ def scan_stock(name: str, symbol: str, nifty_direction: str, breadth_reference_t
             return base
 
         # Use the first completed 5-minute candle of this stock's current IST session.
-        today = datetime.now(IST).date()
-        today_candles = candles[[ts.date() == today for ts in candles.index]]
         if today_candles.empty:
             base["Signal"] = "FILTERED"
             base["Reason"] = f"{pattern} breakout rejected: today's stock opening candle is unavailable"
@@ -614,8 +633,9 @@ with st.expander("Signal rules"):
         - BUY only if breakout candle closes strictly above pattern high. SELL only if it closes strictly below pattern low. No breakout means no signal.
 
         **Breakout filters (all mandatory)**
-        - BUY breakout close above 5-minute EMA 9 and above this stock's own first completed candle open today.
-        - SELL breakout close below 5-minute EMA 9 and below this stock's own first completed candle open today.
+        - BUY breakout close above 5-minute EMA 9, today's session VWAP, and this stock's own first completed candle open.
+        - SELL breakout close below 5-minute EMA 9, today's session VWAP, and this stock's own first completed candle open.
+        - Session VWAP = cumulative (HLC/3 × volume) ÷ cumulative volume, using this stock's completed 5-minute candles from today's IST session. Missing/invalid session volume fails closed.
         - Breakout candle volume must be strictly greater than each of the five immediately preceding completed 5-minute candles. Missing volume fails closed.
         - Nifty breadth: advances > declines permits BUY only; declines > advances permits SELL only. Equal, stale or fewer than 40 constituents blocks both.
 
