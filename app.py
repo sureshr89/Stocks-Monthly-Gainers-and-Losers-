@@ -433,7 +433,7 @@ result = pd.DataFrame(rows)
 # passed the Nifty breadth direction filter, reversal checks and volume test.
 no_data = result[result["Signal"] == "NO DATA"]
 stale_signals = result[(result["Signal"].isin(["BUY", "SELL"])) & (result["Freshness"] == "STALE")]
-eligible = result[(result["Signal"].isin(["BUY", "SELL"])) & (result["Freshness"] == "FRESH"]].copy()
+eligible = result[(result["Signal"].isin(["BUY", "SELL"])) & (result["Freshness"] == "FRESH")].copy()
 eligible = eligible.dropna(subset=["Volume vs prior 5x"])
 top_signals = eligible.sort_values(
     ["Volume vs prior 5x", "Signal Age (min)"],
