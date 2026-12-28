@@ -98,39 +98,6 @@ def load_previous_close(symbol: str):
         return None
 
 
-@st.cache_data(ttl=30, show_spinner=False)
-def load_nifty_index_snapshot() -> dict:
-    """Fetch Nifty 50's previous close, today's open and latest completed 5m close."""
-    empty = {"previous_close": None, "today_open": None, "ltp": None,
-             "change_prev_pct": None, "change_open_pct": None}
-    try:
-        ticker = yf.Ticker("^NSEI")
-        daily = ticker.history(period="10d", interval="1d", auto_adjust=False)
-        intraday = completed_intraday_candles(
-            ticker.history(period="5d", interval="5m", auto_adjust=False, prepost=False)
-        )
-        if daily is None or daily.empty or intraday.empty:
-            return empty
-        today = datetime.now(IST).date()
-        prior = daily[[ _session_date(idx) < today for idx in daily.index ]]
-        today_rows = daily[[ _session_date(idx) == today for idx in daily.index ]]
-        if prior.empty or today_rows.empty:
-            return empty
-        previous_close = float(pd.to_numeric(prior["Close"], errors="coerce").dropna().iloc[-1])
-        today_open = float(pd.to_numeric(today_rows["Open"], errors="coerce").dropna().iloc[0])
-        today_intraday = intraday[[ _session_date(idx) == today for idx in intraday.index ]]
-        if today_intraday.empty:
-            return empty
-        ltp = float(today_intraday["Close"].iloc[-1])
-        return {
-            "previous_close": previous_close,
-            "today_open": today_open,
-            "ltp": ltp,
-            "change_prev_pct": ((ltp - previous_close) / previous_close) * 100 if previous_close else None,
-            "change_open_pct": ((ltp - today_open) / today_open) * 100 if today_open else None,
-        }
-    except Exception:
-        return empty
 
 
 @st.cache_data(ttl=30, show_spinner=False)
@@ -382,23 +349,6 @@ now = datetime.now(IST)
 st.write(f"**Last scan time (IST):** {now.strftime('%d %b %Y, %I:%M:%S %p')} · **Signal timeframe:** 5 minutes")
 
 nifty = get_market_direction(get_nifty_breadth())
-index_snapshot = load_nifty_index_snapshot()
-st.subheader("Index overview")
-def metric_text(value, suffix=""):
-    return f"{value:,.2f}{suffix}" if value is not None else "—"
-
-def percent_text(value):
-    # Four decimal places avoid masking small but real differences between baselines.
-    return f"{value:+.4f}%" if value is not None else "—"
-
-price_cols = st.columns(5)
-price_cols[0].metric("Previous close", metric_text(index_snapshot["previous_close"]))
-price_cols[1].metric("Today's open", metric_text(index_snapshot["today_open"]))
-price_cols[2].metric("Last completed 5-min close*", metric_text(index_snapshot["ltp"]))
-price_cols[3].metric("Change vs prev. close", percent_text(index_snapshot["change_prev_pct"]))
-price_cols[4].metric("Change vs today's open", percent_text(index_snapshot["change_open_pct"]))
-st.caption("*This is the latest completed 5-minute Nifty 50 candle close from Yahoo Finance, not a tick-by-tick live quote. Percentage changes are shown to four decimal places to preserve small differences.")
-
 st.subheader("Market breadth")
 breadth = nifty["breadth"]
 ratio = breadth["ratio"]
