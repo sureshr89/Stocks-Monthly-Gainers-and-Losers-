@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from datetime import datetime, time
+from concurrent.futures import ThreadPoolExecutor
 from zoneinfo import ZoneInfo
 
 import pandas as pd
@@ -399,14 +400,16 @@ st.markdown(
         50% { opacity: .4; transform: scale(1.035); }
     }
     .signal-buy {
-        color: #087a3d; background: #e4f7ec; border: 1px solid #25a45e;
-        border-radius: 10px; padding: 12px 16px; font-size: 20px;
-        font-weight: 800; text-align: center; animation: pulse-buy 1s infinite;
+        color: #075c32; background: #d9fbe7; border: 2px solid #16a34a;
+        border-radius: 12px; padding: 14px 16px; font-size: 18px;
+        font-weight: 800; text-align: left; margin: 10px 0;
+        animation: pulse-buy 1.2s infinite;
     }
     .signal-sell {
-        color: #b42318; background: #fde9e7; border: 1px solid #e0524d;
-        border-radius: 10px; padding: 12px 16px; font-size: 20px;
-        font-weight: 800; text-align: center; animation: pulse-sell 1s infinite;
+        color: #991b1b; background: #ffe1e1; border: 2px solid #dc2626;
+        border-radius: 12px; padding: 14px 16px; font-size: 18px;
+        font-weight: 800; text-align: left; margin: 10px 0;
+        animation: pulse-sell 1.2s infinite;
     }
     </style>
     """,
@@ -419,7 +422,7 @@ st.caption("Engulfing · Hammer / Shooting Star · Morning / Evening Star | Clos
 with st.sidebar:
     st.header("Scanner controls")
     st.caption("Data: Yahoo Finance · NSE symbols")
-    refresh_seconds = st.selectbox("Auto-refresh", [30, 60, 120], index=1,
+    refresh_seconds = st.selectbox("Auto-refresh", [15, 30, 60], index=1,
                                    format_func=lambda x: f"Every {x // 60} minute(s)" if x >= 60 else f"Every {x} seconds")
     if st.button("🔄 Refresh now", use_container_width=True):
         load_history.clear()
@@ -461,13 +464,12 @@ st.caption(f'Market rule: {nifty["reason"]}. Breadth uses the same completed 5-m
 st.info("Market direction is determined only by synchronized Nifty 50 Advance/Decline breadth. Advances > declines: BUY · LONG setups only. Declines > advances: SELL · SHORT setups only. Mixed, stale, or insufficient breadth blocks both and clears retained signals. Index percentage changes versus previous close/today’s open are display-only context.")
 
 
-rows = []
-progress = st.progress(0, text="Scanning Nifty 50 stocks…")
-for i, (name, symbol) in enumerate(STOCKS, start=1):
-    rows.append(scan_stock(name, symbol, nifty["direction"], breadth.get("reference_time")))
-    progress.progress(i / len(STOCKS), text=f"Scanned {i} of {len(STOCKS)} stocks")
-progress.empty()
-
+# Scan stocks concurrently so a cold refresh does not wait for 50 serial requests.
+with ThreadPoolExecutor(max_workers=8) as executor:
+    rows = list(executor.map(
+        lambda item: scan_stock(item[0], item[1], nifty["direction"], breadth.get("reference_time")),
+        STOCKS,
+    ))
 result = pd.DataFrame(rows)
 
 # Retain up to three signals across automatic reruns. A new unique signal
@@ -528,29 +530,32 @@ m3.metric("Top SELL signals", int((top_signals["Signal"] == "SELL").sum()))
 m4.metric("No data", len(no_data))
 
 st.subheader("🔔 Top 3 Nifty-aligned reversal signals")
-st.caption("Three signal slots are retained across refreshes. A new unique qualifying signal replaces the oldest slot. Slots reset if Nifty A/D direction changes, becomes mixed, or is unavailable. Previous-close/open percentage changes are informational only.")
+st.caption("Text alerts only · Up to three signals stay visible. Each new unique fresh setup replaces the oldest. Cards clear if Nifty A/D turns mixed, unavailable, or reverses.")
 if top_signals.empty:
-    st.info("No retained signals yet. The first qualifying fresh signal aligned with Nifty A/D direction will appear here.")
+    st.info("Waiting for a fresh reversal that matches Nifty A/D direction and volume confirmation.")
 else:
     for rank, (_, signal) in enumerate(top_signals.iterrows(), start=1):
-        css_class = "signal-buy" if signal["Signal"] == "BUY" else "signal-sell"
-        display_signal = "BUY · LONG" if signal["Signal"] == "BUY" else "SELL · SHORT"
+        is_buy = signal["Signal"] == "BUY"
+        css_class = "signal-buy" if is_buy else "signal-sell"
+        display_signal = "BUY · LONG" if is_buy else "SELL · SHORT"
         st.markdown(
-            f'<div class="{css_class}">#{rank} · {signal["Stock"]} · {display_signal} · {signal["Signal Name"]}<br>'
-            f'Entry ₹{signal["Entry"]:,.2f} | SL ₹{signal["Stop Loss"]:,.2f} | Target ₹{signal["Exit / Target (1:2)"]:,.2f}<br>'
-            f'Volume {signal["Volume vs prior 5x"]:.2f}× previous-five maximum</div>',
+            f'<div class="{css_class}">'
+            f'<div style="font-size:22px">#{rank} &nbsp; {signal["Stock"]} ({signal["Symbol"]})</div>'
+            f'<div style="font-size:18px;margin:5px 0">{display_signal} &nbsp;|&nbsp; {signal["Signal Name"]}</div>'
+            f'<div style="font-size:17px">ENTRY ₹{signal["Entry"]:,.2f} &nbsp; · &nbsp; STOP ₹{signal["Stop Loss"]:,.2f} &nbsp; · &nbsp; TARGET ₹{signal["Exit / Target (1:2)"]:,.2f}</div>'
+            f'<div style="font-size:17px;margin-top:5px">QTY {int(signal["Position Size (shares)"])} shares &nbsp; · &nbsp; Planned risk ₹{signal["Planned Risk (₹)"]:,.0f}</div>'
+            f'<div style="font-size:13px;margin-top:4px">Volume {signal["Volume vs prior 5x"]:.2f}× prior-five maximum &nbsp; · &nbsp; Candle {signal["Signal Time (IST)"]}</div>'
+            f'</div>',
             unsafe_allow_html=True,
         )
 
-st.subheader("Scanner results")
-st.caption("Only the top three qualifying signals remain BUY/SELL; other pattern matches are marked FILTERED.")
-show = st.selectbox("Show stocks", ["All", "BUY", "SELL", "FILTERED", "NO SIGNAL", "NO DATA", "INVALID SETUP", "POSITION SIZE TOO SMALL"])
-view = result if show == "All" else result[result["Signal"] == show]
-st.dataframe(
-    view[["Stock", "Symbol", "Signal Name", "Signal", "Reversal", "Nifty Direction", "Signal Time (IST)", "Freshness", "Entry", "Stop Loss", "Exit / Target (1:2)", "Position Size (shares)", "Planned Risk (₹)", "Volume vs prior 5x", "Reason"]],
-    use_container_width=True,
-    hide_index=True,
-)
+with st.expander("Why other stocks did not qualify"):
+    filtered = result[result["Signal"].isin(["FILTERED", "NO DATA", "NO SIGNAL", "STALE", "INVALID SETUP", "POSITION SIZE TOO SMALL"])]
+    if filtered.empty:
+        st.write("No additional exclusions in this scan.")
+    else:
+        for _, item in filtered.iterrows():
+            st.write(f'• {item["Stock"]} ({item["Symbol"]}): {item["Reason"]}')
 
 with st.expander("Signal rules"):
     st.markdown(
