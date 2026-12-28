@@ -297,6 +297,10 @@ def scan_stock(name: str, symbol: str, nifty_direction: str, breadth_reference_t
             return base
 
         entry = breakout_close
+        if (direction == "BUY" and stop >= entry) or (direction == "SELL" and stop <= entry):
+            base["Signal"] = "INVALID SETUP"
+            base["Reason"] = "Pattern stop-loss is not on the correct side of the breakout entry"
+            return base
         risk = abs(entry - stop)
         if risk <= 0:
             base["Signal"] = "INVALID SETUP"
