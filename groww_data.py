@@ -1,6 +1,8 @@
 from __future__ import annotations
 
 import os
+import time
+import threading
 from datetime import datetime, timedelta
 from functools import lru_cache
 from zoneinfo import ZoneInfo
@@ -9,6 +11,39 @@ import pandas as pd
 
 
 IST = ZoneInfo("Asia/Kolkata")
+
+# Groww historical-data throttling: serialize requests and avoid burst traffic.
+_REQUEST_LOCK = threading.Lock()
+_LAST_REQUEST_AT = 0.0
+_MIN_REQUEST_INTERVAL_SECONDS = 0.30
+_MAX_RATE_LIMIT_RETRIES = 4
+
+
+def _throttle_groww_request() -> None:
+    global _LAST_REQUEST_AT
+    with _REQUEST_LOCK:
+        wait_for = _MIN_REQUEST_INTERVAL_SECONDS - (time.monotonic() - _LAST_REQUEST_AT)
+        if wait_for > 0:
+            time.sleep(wait_for)
+        _LAST_REQUEST_AT = time.monotonic()
+
+
+def _is_rate_limit_error(exc: Exception) -> bool:
+    message = str(exc).lower()
+    return "rate limit" in message or "too many requests" in message or "429" in message
+
+
+def _get_historical_candles_with_retry(groww, **kwargs):
+    for attempt in range(_MAX_RATE_LIMIT_RETRIES + 1):
+        _throttle_groww_request()
+        try:
+            return groww.get_historical_candles(**kwargs)
+        except Exception as exc:
+            if not _is_rate_limit_error(exc) or attempt >= _MAX_RATE_LIMIT_RETRIES:
+                raise
+            # Exponential backoff prevents a retry storm after provider throttling.
+            time.sleep(min(2 ** attempt, 8))
+    raise RuntimeError("Groww historical candle request exhausted retries")
 
 
 def _access_token() -> str | None:
@@ -39,7 +74,8 @@ def get_groww_history(symbol: str, days: int = 5) -> pd.DataFrame:
     groww = get_groww_client()
     now = datetime.now(IST)
     start = now - timedelta(days=days)
-    response = groww.get_historical_candles(
+    response = _get_historical_candles_with_retry(
+        groww,
         exchange=groww.EXCHANGE_NSE,
         segment=groww.SEGMENT_CASH,
         groww_symbol=f"NSE-{symbol.upper()}",
