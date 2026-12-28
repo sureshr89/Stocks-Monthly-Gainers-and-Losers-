@@ -1,0 +1,161 @@
+from __future__ import annotations
+import os
+from datetime import datetime, timedelta
+from functools import lru_cache
+from io import BytesIO
+from zoneinfo import ZoneInfo
+import pandas as pd
+import requests
+
+IST = ZoneInfo("Asia/Kolkata")
+BASE_URL = "https://api.dhan.co/v2"
+INSTRUMENT_URL = "https://images.dhan.co/api-data/api-scrip-master.csv"
+
+def _secret(name):
+    value = os.getenv(name, "")
+    if value:
+        return value.strip()
+    try:
+        import streamlit as st
+        return str(st.secrets.get(name, "")).strip()
+    except Exception:
+        return ""
+
+def get_dhan_client():
+    client_id, token = _secret("DHAN_CLIENT_ID"), _secret("DHAN_ACCESS_TOKEN")
+    if not client_id or not token:
+        raise RuntimeError("Configure DHAN_CLIENT_ID and DHAN_ACCESS_TOKEN in Streamlit Secrets")
+    return client_id, token
+
+def _headers():
+    client_id, token = get_dhan_client()
+    return {"access-token": token, "client-id": client_id, "Content-Type": "application/json", "Accept": "application/json"}
+
+def _post(path, payload):
+    response = requests.post(BASE_URL + path, headers=_headers(), json=payload, timeout=25)
+    if response.status_code >= 400:
+        raise RuntimeError(f"Dhan API HTTP {response.status_code}: {response.text[:220]}")
+    data = response.json()
+    if isinstance(data, dict) and str(data.get("status", "")).lower() == "failure":
+        raise RuntimeError(str(data.get("remarks") or data.get("message") or data)[:220])
+    return data
+
+@lru_cache(maxsize=1)
+def _instrument_master():
+    response = requests.get(INSTRUMENT_URL, timeout=30)
+    response.raise_for_status()
+    frame = pd.read_csv(BytesIO(response.content), dtype=str, low_memory=False)
+    required = {"SEM_SMST_SECURITY_ID", "SEM_EXM_EXCH_ID", "SEM_INSTRUMENT_NAME", "SEM_TRADING_SYMBOL"}
+    if frame.empty or not required.issubset(frame.columns):
+        raise RuntimeError("Dhan instrument master is empty or has an unexpected schema")
+    return frame
+
+def _nse_security_id(symbol):
+    frame = _instrument_master()
+    matches = frame[
+        (frame["SEM_EXM_EXCH_ID"].str.upper() == "NSE")
+        & (frame["SEM_INSTRUMENT_NAME"].str.upper() == "EQUITY")
+        & (frame["SEM_TRADING_SYMBOL"].str.upper() == symbol.upper())
+    ]
+    if len(matches) != 1:
+        raise RuntimeError(f"Expected one Dhan NSE equity match for {symbol}; found {len(matches)}")
+    return str(matches.iloc[0]["SEM_SMST_SECURITY_ID"])
+
+def get_dhan_history(symbol, days=5):
+    security_id = _nse_security_id(symbol)
+    now = datetime.now(IST)
+    start = now - timedelta(days=max(2, min(int(days), 30)))
+    payload = {
+        "securityId": security_id, "exchangeSegment": "NSE_EQ", "instrument": "EQUITY",
+        "interval": "5", "oi": False,
+        "fromDate": start.strftime("%Y-%m-%d %H:%M:%S"),
+        "toDate": now.strftime("%Y-%m-%d %H:%M:%S"),
+    }
+    response = _post("/charts/intraday", payload)
+    data = response.get("data", response)
+    if not isinstance(data, dict) or not data.get("timestamp"):
+        return pd.DataFrame(columns=["Open", "High", "Low", "Close", "Volume"])
+    keys = ("open", "high", "low", "close", "volume", "timestamp")
+    if any(key not in data for key in keys):
+        raise RuntimeError("Dhan intraday response is missing OHLCV fields")
+    frame = pd.DataFrame({
+        "Open": data["open"], "High": data["high"], "Low": data["low"],
+        "Close": data["close"], "Volume": data["volume"],
+    })
+    ts = pd.to_datetime(pd.to_numeric(data["timestamp"], errors="coerce"), unit="s", utc=True)
+    frame.index = ts.tz_convert(IST)
+    frame.index.name = "Timestamp"
+    return frame.sort_index()
+
+def get_mcx_front_contracts():
+    frame = _instrument_master().copy()
+    frame["exchange"] = frame["SEM_EXM_EXCH_ID"].str.upper()
+    frame["instrument"] = frame["SEM_INSTRUMENT_NAME"].str.upper()
+    frame["symbol"] = frame["SEM_TRADING_SYMBOL"].str.upper()
+    custom = "SEM_CUSTOM_SYMBOL" if "SEM_CUSTOM_SYMBOL" in frame.columns else "SEM_TRADING_SYMBOL"
+    frame["display"] = frame[custom].fillna(frame["SEM_TRADING_SYMBOL"]).str.upper()
+    if "SEM_EXPIRY_DATE" not in frame.columns:
+        raise RuntimeError("Dhan instrument master has no expiry-date column")
+    frame["expiry"] = pd.to_datetime(frame["SEM_EXPIRY_DATE"], errors="coerce").dt.date
+    today = datetime.now(IST).date()
+    frame = frame[
+        (frame["exchange"] == "MCX") & (frame["instrument"] == "FUTCOM")
+        & frame["expiry"].notna() & (frame["expiry"] >= today)
+    ].copy()
+    definitions = [
+        ("Crude Oil", "CRUDEOIL", "standard"), ("Crude Oil Mini", "CRUDEOIL", "mini"),
+        ("Gold", "GOLD", "standard"), ("Gold Mini", "GOLD", "mini"),
+        ("Silver", "SILVER", "standard"), ("Silver Mini", "SILVER", "mini"),
+        ("Silver Micro", "SILVER", "micro"), ("Natural Gas", "NATURALGAS", "standard"),
+        ("Natural Gas Mini", "NATURALGAS", "mini"),
+    ]
+    chosen = []
+    for label, root, variant in definitions:
+        candidates = frame[(frame["symbol"] + " " + frame["display"]).str.contains(root, regex=False)].copy()
+        mini = candidates["symbol"].str.contains("MINI", na=False) | candidates["display"].str.contains("MINI", na=False)
+        micro = candidates["symbol"].str.contains("MICRO", na=False) | candidates["display"].str.contains("MICRO", na=False)
+        if variant == "standard":
+            candidates = candidates[~mini & ~micro]
+        elif variant == "mini":
+            candidates = candidates[mini & ~micro]
+        else:
+            candidates = candidates[micro]
+        if not candidates.empty:
+            row = candidates.sort_values("expiry").iloc[0]
+            chosen.append({
+                "Instrument": label, "Contract": row["SEM_TRADING_SYMBOL"],
+                "Security ID": str(row["SEM_SMST_SECURITY_ID"]), "Expiry": row["expiry"],
+            })
+    if not chosen:
+        raise RuntimeError("No requested active MCX FUTCOM contracts found in Dhan instrument master")
+    return pd.DataFrame(chosen)
+
+def get_mcx_live_quotes():
+    contracts = get_mcx_front_contracts()
+    ids = [int(value) for value in contracts["Security ID"]]
+    response = _post("/marketfeed/quote", {"MCX_COMM": ids})
+    data = response.get("data", response)
+    segment = data.get("MCX_COMM", {}) if isinstance(data, dict) else {}
+    rows, errors = [], []
+    for _, contract in contracts.iterrows():
+        sid = str(contract["Security ID"])
+        quote = segment.get(sid, segment.get(int(sid), {})) if isinstance(segment, dict) else {}
+        if not isinstance(quote, dict) or not quote:
+            errors.append(f'{contract["Instrument"]} ({contract["Contract"]}): no quote returned')
+            continue
+        try:
+            ltp = float(quote.get("last_price", quote.get("ltp")))
+            if ltp <= 0:
+                raise ValueError("invalid LTP")
+            ohlc = quote.get("ohlc") or {}
+            prev_close = float(ohlc["close"]) if ohlc.get("close") else None
+            change = ltp - prev_close if prev_close else None
+            pct = change / prev_close * 100 if prev_close else None
+            rows.append({
+                "Instrument": contract["Instrument"], "Contract": contract["Contract"],
+                "Expiry": contract["Expiry"], "LTP": ltp, "Change": change,
+                "Change %": pct, "Volume": quote.get("volume"),
+            })
+        except (TypeError, ValueError) as exc:
+            errors.append(f'{contract["Instrument"]} ({contract["Contract"]}): {exc}')
+    return pd.DataFrame(rows), errors
