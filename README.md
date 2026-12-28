@@ -34,20 +34,20 @@ A compact Streamlit dashboard for monitoring ten bullish/bearish price-action re
 
 ## Data limitations
 - Constituents are loaded from the official NSE Indices Nifty 50 CSV and cached for 24 hours. The app stops if it cannot validate exactly 50 unique symbols.
-- NSE intraday history comes from the Dhan Trading API using NSE cash-segment symbols. Configure DHAN_ACCESS_TOKEN in Streamlit Secrets; never commit credentials. Dhan historical 5-minute data has provider request limits and may be unavailable outside the subscribed API plan.
+- NSE intraday history comes from the Dhan Trading API using NSE cash-segment symbols. Configure DHAN_CLIENT_ID and DHAN_ACCESS_TOKEN in Streamlit Secrets; never commit credentials. Dhan historical 5-minute data has provider request limits and may be unavailable outside the subscribed API plan.
 - A 50-of-50 synchronized breadth requirement is deliberately conservative and may make the dashboard unavailable when even one constituent feed is missing.
 - Confirm prices, liquidity and market status with your broker. Stops, targets and planned risk do not account for gaps, slippage, brokerage, taxes or execution quality. A 1:2 target is not guaranteed.
 
 ## Dhan API setup
-1. Activate a Dhan Trading API subscription with live/historical market-data access.
-2. Generate an access token from Dhan Trading APIs.
+1. Activate the Dhan Data APIs plan for live market feed and intraday chart data.
+2. Copy your Dhan Client ID and generate an access token from Dhan account settings.
 3. In Streamlit Cloud, open **App settings → Secrets** and add:
 
-   `DHAN_ACCESS_TOKEN = "your_access_token"`
+   `DHAN_CLIENT_ID = "your_dhan_client_id"`\n   \n   `DHAN_ACCESS_TOKEN = "your_access_token"`
 
 4. Save and reboot the app. The app will stop with a clear message if the token is missing or invalid. Do not paste the token into chat or commit it to GitHub.
 
-MCX live quotes are requested from Dhan using its instrument master and quote endpoint. Dhan's quote response provides last price and session volume/OHLC; its published historical-candle examples do not establish MCX 5-minute history. The MCX panel therefore shows live quotes only and does not create candlestick signals from incomplete or fabricated bars. MCX signal generation requires verified MCX 5-minute OHLCV data.
+MCX live quotes are requested from Dhan using its instrument master and quote endpoint. Dhan's v2 intraday chart documentation lists 1, 5, 15, 25 and 60-minute OHLCV candles across active exchange segments, including MCX. The current scanner uses 5-minute NSE candles and shows live MCX futures quote snapshots. MCX signals remain disabled until the user's MCX strategy is specified and verified.
 
 ## Run locally
 Python 3.10+ recommended.
