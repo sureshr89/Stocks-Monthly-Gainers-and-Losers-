@@ -174,7 +174,7 @@ def load_previous_close(symbol: str):
 
 @st.cache_data(ttl=30, show_spinner=False)
 def load_nifty_index_snapshot() -> dict:
-    """Fetch Nifty 50's previous close, today's open and latest completed 5m close."""
+    """Fetch Nifty 100's previous close, today's open and latest completed 5m close."""
     empty = {"previous_close": None, "today_open": None, "ltp": None,
              "change_prev_pct": None, "change_open_pct": None}
     try:
@@ -260,15 +260,15 @@ def get_market_direction(breadth: dict) -> dict:
         bar_end = pd.Timestamp(reference_time) + pd.Timedelta(minutes=5)
         stale = (pd.Timestamp.now(tz=IST) - bar_end).total_seconds() > 15 * 60
     if breadth["coverage"] < 80:
-        direction, reason = "UNAVAILABLE", "Insufficient synchronized Nifty 50 breadth coverage (need at least 80 constituents)"
+        direction, reason = "UNAVAILABLE", "Insufficient synchronized Nifty 100 breadth coverage (need at least 80 constituents)"
     elif stale:
         direction, reason = "UNAVAILABLE", "Synchronized breadth candle is older than 15 minutes"
     elif a > d:
-        direction, reason = "BULLISH", "Nifty 50 advances exceed declines on the same 5-minute candle"
+        direction, reason = "BULLISH", "Nifty 100 advances exceed declines on the same 5-minute candle"
     elif d > a:
-        direction, reason = "BEARISH", "Nifty 50 declines exceed advances on the same 5-minute candle"
+        direction, reason = "BEARISH", "Nifty 100 declines exceed advances on the same 5-minute candle"
     else:
-        direction, reason = "MIXED / SIDEWAYS", "Nifty 50 advances and declines are equal"
+        direction, reason = "MIXED / SIDEWAYS", "Nifty 100 advances and declines are equal"
     return {"direction": direction, "breadth": breadth, "reason": reason}
 
 def scan_stock(name: str, symbol: str, nifty_direction: str, breadth_reference_time: str | None = None) -> dict:
@@ -562,7 +562,7 @@ price_cols[1].metric("Today's open", metric_text(index_snapshot["today_open"]))
 price_cols[2].metric("Last completed 5-min close*", metric_text(index_snapshot["ltp"]))
 price_cols[3].metric("Change vs prev. close", percent_text(index_snapshot["change_prev_pct"]))
 price_cols[4].metric("Change vs today's open", percent_text(index_snapshot["change_open_pct"]))
-st.caption("*This is the latest completed 5-minute Nifty 50 candle close from Yahoo Finance, not a tick-by-tick live quote. Percentage changes are shown to four decimal places to preserve small differences.")
+st.caption("*This is the latest completed 5-minute Nifty 100 candle close from Yahoo Finance, not a tick-by-tick live quote. Percentage changes are shown to four decimal places to preserve small differences.")
 
 st.subheader("Nifty market direction · Advance/Decline breadth")
 breadth = nifty["breadth"]
@@ -574,7 +574,7 @@ cols[1].metric("Advances / Declines", f'{breadth["advances"]} / {breadth["declin
 cols[2].metric("Nifty 100 A/D ratio", ratio_text)
 cols[3].metric("Unchanged / Missing", f'{breadth["unchanged"]} / {breadth["missing"]}')
 st.caption(f'Market rule: {nifty["reason"]}. Breadth uses the same completed 5-minute candle across at least 80 constituents and is blocked if that candle is over 15 minutes old. Each stock is compared with its most recent completed daily close strictly before today (IST). A/D ratio = advances ÷ declines. Reference candle: {breadth.get("reference_time") or "unavailable"}.')
-st.info("Market direction is determined only by synchronized Nifty 50 Advance/Decline breadth. Advances > declines: BUY · LONG setups only. Declines > advances: SELL · SHORT setups only. Mixed, stale, or insufficient breadth blocks both and clears retained signals. Index percentage changes versus previous close/today’s open are display-only context.")
+st.info("Market direction is determined only by synchronized Nifty 100 Advance/Decline breadth. Advances > declines: BUY · LONG setups only. Declines > advances: SELL · SHORT setups only. Mixed, stale, or insufficient breadth blocks both and clears retained signals. Index percentage changes versus previous close/today’s open are display-only context.")
 
 
 # Scan stocks concurrently so a cold refresh does not wait for 50 serial requests.
