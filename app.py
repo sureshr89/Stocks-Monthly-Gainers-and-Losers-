@@ -8,9 +8,9 @@ import pandas as pd
 import requests
 import streamlit as st
 from streamlit_autorefresh import st_autorefresh
-from dhan_data import get_dhan_client, get_dhan_history, get_mcx_live_quotes, get_nifty_index_quote
+from dhan_data import get_dhan_client, get_dhan_history, get_mcx_live_quotes, get_mcx_front_contracts, get_mcx_history, get_nifty_index_quote
 
-from scanner_logic import (detect_reversal_setup, confirm_immediate_breakout, fetch_constituent_safely, parse_constituents_csv, latest_common_timestamp, valid_stop_for_direction, confirm_pattern_volume, validate_ohlcv)
+from scanner_logic import (detect_reversal_setup, confirm_immediate_breakout, fetch_constituent_safely, parse_constituents_csv, latest_common_timestamp, valid_stop_for_direction, confirm_pattern_volume, validate_ohlcv, has_consecutive_bars, classify_breadth)
 
 st.set_page_config(
     page_title="NSE + MCX Trading Signals",
@@ -135,13 +135,10 @@ def get_market_direction(breadth: dict) -> dict:
     elif stale:
         direction, reason = "UNAVAILABLE", "Synchronized breadth candle is older than 15 minutes"
     else:
-        ad_ratio = breadth.get("ratio")
-        if ad_ratio == float("inf") or (ad_ratio is not None and ad_ratio > 1):
-            direction, reason = "BULLISH", "A/D ratio above 1.00: advances outnumber declines"
-        elif ad_ratio is not None and ad_ratio < 1:
-            direction, reason = "BEARISH", "A/D ratio below 1.00: declines outnumber advances"
-        else:
-            direction, reason = "MIXED / SIDEWAYS", "A/D ratio is 1.00 or unavailable; advances and declines are balanced"
+        direction, reason = classify_breadth(
+            breadth["advances"], breadth["declines"], breadth["unchanged"],
+            minimum_directional=25, minimum_ratio=1.2,
+        )
     return {"direction": direction, "breadth": breadth, "reason": reason}
 
 def scan_stock(name: str, symbol: str, nifty_direction: str, breadth_reference_time: str | None = None) -> dict:
@@ -173,6 +170,10 @@ def scan_stock(name: str, symbol: str, nifty_direction: str, breadth_reference_t
         # lookback and its immediate breakout must belong to today's IST session.
         today = datetime.now(IST).date()
         required_session_bars = candles.iloc[-6:]
+        if not has_consecutive_bars(required_session_bars.index, 5):
+            base["Signal"] = "FILTERED"
+            base["Reason"] = "A 5-minute candle is missing inside the setup/breakout sequence"
+            return base
         if any(ts.date() != today for ts in required_session_bars.index):
             base["Signal"] = "FILTERED"
             base["Reason"] = "Pattern, breakout and prior-five volume candles must all belong to today's IST session"
@@ -331,7 +332,7 @@ st.markdown(
     unsafe_allow_html=True,
 )
 st.markdown('<h1 class="brand-title">MARKET PULSE <span style="color:#38bdf8">·</span> NSE + MCX</h1>', unsafe_allow_html=True)
-st.caption("Dhan market data · 5-minute timeframe")
+st.caption("Dhan market data · NSE 5-minute candles · MCX 15-minute candles")
 
 st_autorefresh(interval=60_000, key="nifty50_reversal_refresh")
 now = datetime.now(IST)
@@ -477,7 +478,111 @@ else:
             unsafe_allow_html=True,
         )
 
+def completed_mcx_candles(frame: pd.DataFrame) -> pd.DataFrame:
+    """Return fully closed 15-minute MCX candles in IST."""
+    if frame is None or frame.empty or not isinstance(frame.index, pd.DatetimeIndex):
+        return pd.DataFrame()
+    frame = frame.copy()
+    frame.index = frame.index.tz_localize(IST) if frame.index.tz is None else frame.index.tz_convert(IST)
+    required = ["Open", "High", "Low", "Close"]
+    if not set(required).issubset(frame.columns):
+        return pd.DataFrame()
+    if "Volume" not in frame.columns:
+        frame["Volume"] = float("nan")
+    frame = frame[required + ["Volume"]].apply(pd.to_numeric, errors="coerce").dropna(subset=required).sort_index()
+    if not validate_ohlcv(frame):
+        return pd.DataFrame()
+    return frame[(frame.index + pd.Timedelta("15min")) <= pd.Timestamp.now(tz=IST)]
+
+
+@st.cache_data(ttl=60, show_spinner=False)
+def load_mcx_contracts():
+    return get_mcx_front_contracts()
+
+
+@st.cache_data(ttl=60, show_spinner=False)
+def load_mcx_history(security_id: str):
+    return completed_mcx_candles(get_mcx_history(security_id, interval="15", days=5))
+
+
+def scan_mcx_contract(contract: dict) -> dict:
+    now = datetime.now(IST)
+    result = {
+        "Instrument": contract["Instrument"], "Contract": contract["Contract"],
+        "Expiry": str(contract["Expiry"]), "Signal": "NO SIGNAL", "Pattern": "—",
+        "Timeframe": "15m", "Entry": None, "Stop Loss": None, "Target": None,
+        "Signal Age (min)": None, "Volume vs prior 5x": None,
+        "Reason": "No completed reversal pattern and immediate breakout",
+    }
+    try:
+        candles = load_mcx_history(str(contract["Security ID"]))
+        if len(candles) < 6:
+            result.update({"Signal": "NO DATA", "Reason": "Need six completed 15-minute candles"})
+            return result
+        today = now.date()
+        recent = candles.iloc[-6:]
+        if any(ts.date() != today for ts in recent.index):
+            result.update({"Signal": "FILTERED", "Reason": "All setup and breakout candles must belong to today's MCX session"})
+            return result
+        if not has_consecutive_bars(recent.index, 15):
+            result.update({"Signal": "FILTERED", "Reason": "A 15-minute candle is missing inside the setup/breakout sequence"})
+            return result
+        today_candles = candles[[ts.date() == today for ts in candles.index]]
+        if today_candles.empty or today_candles.index[0].time().replace(tzinfo=None) != time(9, 0):
+            result.update({"Signal": "FILTERED", "Reason": "MCX 09:00 opening candle unavailable; daily-open alignment cannot be verified"})
+            return result
+        commodity_open = float(today_candles["Open"].iloc[0])
+        p3, p2, p1, pattern_bar, breakout = [candles.iloc[i] for i in (-5, -4, -3, -2, -1)]
+        signal_time = candles.index[-1] + pd.Timedelta("15min")
+        age = max(0.0, (pd.Timestamp.now(tz=IST) - signal_time).total_seconds() / 60)
+        result["Signal Age (min)"] = round(age, 1)
+        if age > 30:
+            result.update({"Signal": "STALE", "Reason": "Latest completed 15-minute breakout candle is older than 30 minutes"})
+            return result
+        setup = detect_reversal_setup(p3, p2, p1, pattern_bar)
+        if setup is None:
+            return result
+        pattern, direction, stop, reason = setup
+        result["Pattern"] = pattern
+        if not confirm_pattern_volume(p2, p1, pattern_bar, pattern):
+            result.update({"Signal": "FILTERED", "Reason": "Reversal candle volume must exceed the preceding pattern candle"})
+            return result
+        close = float(breakout["Close"])
+        if not confirm_immediate_breakout(direction, close, float(pattern_bar["High"]), float(pattern_bar["Low"])):
+            result.update({"Signal": "FILTERED", "Reason": "Immediate next 15-minute candle did not close beyond the pattern high/low"})
+            return result
+        if direction == "BUY" and close <= commodity_open:
+            result.update({"Signal": "FILTERED", "Reason": "BUY blocked: completed breakout close is not above this contract's today's open"})
+            return result
+        if direction == "SELL" and close >= commodity_open:
+            result.update({"Signal": "FILTERED", "Reason": "SELL blocked: completed breakout close is not below this contract's today's open"})
+            return result
+        prior_volumes = pd.to_numeric(candles["Volume"].iloc[-6:-1], errors="coerce")
+        breakout_volume = pd.to_numeric(pd.Series([breakout.get("Volume")]), errors="coerce").iloc[0]
+        if len(prior_volumes) != 5 or prior_volumes.isna().any() or pd.isna(breakout_volume) or breakout_volume <= prior_volumes.max():
+            result.update({"Signal": "FILTERED", "Reason": "Breakout volume must exceed each of the previous five completed candles"})
+            return result
+        if not valid_stop_for_direction(direction, close, stop):
+            result.update({"Signal": "INVALID SETUP", "Reason": "Pattern stop-loss is on the wrong side of entry"})
+            return result
+        risk = abs(close - float(stop))
+        if risk <= 0:
+            result.update({"Signal": "INVALID SETUP", "Reason": "Entry and stop-loss are equal"})
+            return result
+        result.update({
+            "Signal": direction, "Entry": round(close, 2), "Stop Loss": round(float(stop), 2),
+            "Target": round(close + 2 * risk if direction == "BUY" else close - 2 * risk, 2),
+            "Volume vs prior 5x": round(float(breakout_volume) / float(prior_volumes.max()), 2),
+            "Reason": reason,
+        })
+        return result
+    except Exception as exc:
+        result.update({"Signal": "NO DATA", "Reason": f"MCX Dhan history unavailable: {str(exc)[:160]}"})
+        return result
+
+
 st.subheader("🟠 MCX · COMMODITIES")
+st.caption("15-minute completed-candle signals · BUY only above each contract's daily open · SELL only below it")
 @st.cache_data(ttl=60, show_spinner=False)
 def load_mcx_quotes():
     return get_mcx_live_quotes()
@@ -485,6 +590,24 @@ def load_mcx_quotes():
 
 try:
     mcx_quotes, mcx_errors = load_mcx_quotes()
+    contracts = load_mcx_contracts().to_dict("records")
+    with ThreadPoolExecutor(max_workers=4) as executor:
+        mcx_rows = list(executor.map(scan_mcx_contract, contracts))
+    mcx_signals = [row for row in mcx_rows if row["Signal"] in ("BUY", "SELL") and row["Signal Age (min)"] is not None and row["Signal Age (min)"] <= 30]
+    mcx_signals = sorted(mcx_signals, key=lambda row: (-(row["Volume vs prior 5x"] or 0), row["Signal Age (min)"]))[:10]
+    st.markdown("#### MCX BUY / SELL SIGNALS")
+    if not mcx_signals:
+        st.info("No qualified MCX 15-minute signals right now.")
+    else:
+        for rank, signal in enumerate(mcx_signals, start=1):
+            css_class = "signal-buy" if signal["Signal"] == "BUY" else "signal-sell"
+            st.markdown(
+                f'<div class="{css_class}"><div style="display:flex;justify-content:space-between;gap:8px"><b>#{rank} · {signal["Instrument"]} ({signal["Contract"]})</b><b>{signal["Signal"]}</b></div>'
+                f'<div style="font-size:11px;opacity:.78;margin:4px 0">{signal["Pattern"]} · 15m · Age {signal["Signal Age (min)"]:.1f} min</div>'
+                f'<div style="display:flex;flex-wrap:wrap;gap:14px"><b>ENTRY ₹{signal["Entry"]:,.2f}</b><b>SL ₹{signal["Stop Loss"]:,.2f}</b><b>TARGET ₹{signal["Target"]:,.2f}</b></div>'
+                f'<div style="font-size:11px;margin-top:4px">Volume {signal["Volume vs prior 5x"]:.2f}× · Daily-open filter passed</div></div>',
+                unsafe_allow_html=True,
+            )
     if not mcx_quotes.empty:
         st.caption("Live Dhan MCX futures · nearest active expiry · prices in ₹")
         display = mcx_quotes.copy()
