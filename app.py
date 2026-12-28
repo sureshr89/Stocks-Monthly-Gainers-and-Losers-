@@ -539,13 +539,18 @@ def scan_mcx_contract(contract: dict) -> dict:
         "Expiry": str(contract["Expiry"]), "Signal": "NO SIGNAL", "Pattern": "—",
         "Timeframe": "5m", "Entry": None, "Stop Loss": None, "Target": None,
         "Signal Age (min)": None, "Volume vs prior 5x": None,
+        "Feed Status": "NO DATA",
         "Reason": "No completed reversal pattern and immediate breakout",
     }
     try:
         candles = load_mcx_history(str(contract["Security ID"]))
-        if len(candles) < 6:
-            result.update({"Signal": "NO DATA", "Reason": "Need six completed 5-minute candles"})
+        if candles is None or candles.empty:
+            result.update({"Signal": "NO DATA", "Feed Status": "NO DATA", "Reason": "Dhan returned no usable completed 5-minute candles"})
             return result
+        if len(candles) < 6:
+            result.update({"Signal": "NO DATA", "Feed Status": "CONNECTED", "Reason": f"Feed returned only {len(candles)} usable completed candles; six are required"})
+            return result
+        result["Feed Status"] = "CONNECTED"
         today = now.date()
         recent = candles.iloc[-6:]
         if any(ts.date() != today for ts in recent.index):
@@ -604,7 +609,7 @@ def scan_mcx_contract(contract: dict) -> dict:
         })
         return result
     except Exception as exc:
-        result.update({"Signal": "NO DATA", "Reason": f"MCX Dhan history unavailable: {str(exc)[:160]}"})
+        result.update({"Signal": "NO DATA", "Feed Status": "ERROR", "Reason": f"MCX Dhan history unavailable: {str(exc)[:160]}"})
         return result
 
 
@@ -618,8 +623,22 @@ def load_mcx_quotes():
 if mcx_session_active:
     try:
         contracts = load_mcx_contracts().to_dict("records")
+        if not contracts:
+            raise RuntimeError("Dhan returned no active MCX front contracts")
         with ThreadPoolExecutor(max_workers=4) as executor:
             mcx_rows = list(executor.map(scan_mcx_contract, contracts))
+        connected_count = sum(row.get("Feed Status") == "CONNECTED" for row in mcx_rows)
+        error_count = sum(row.get("Feed Status") == "ERROR" for row in mcx_rows)
+        no_data_count = sum(row.get("Feed Status") == "NO DATA" for row in mcx_rows)
+        if connected_count:
+            st.caption(f"MCX feed: CONNECTED · {connected_count}/{len(mcx_rows)} contracts returned usable 5-minute candles")
+        elif error_count:
+            st.error(f"MCX feed: ERROR · {error_count}/{len(mcx_rows)} contract requests failed")
+        else:
+            st.warning(f"MCX feed: NO DATA · no usable 5-minute candles returned across {len(mcx_rows)} contracts")
+        if error_count and connected_count == 0:
+            examples = [row["Reason"] for row in mcx_rows if row.get("Feed Status") == "ERROR"][:2]
+            st.caption("Feed error: " + " · ".join(examples))
         mcx_signals = [row for row in mcx_rows if row["Signal"] in ("BUY", "SELL") and row["Signal Age (min)"] is not None and row["Signal Age (min)"] <= 10]
         mcx_signals = sorted(mcx_signals, key=lambda row: (-(row["Volume vs prior 5x"] or 0), row["Signal Age (min)"]))[:10]
         st.markdown("#### MCX BUY / SELL SIGNALS")
