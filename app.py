@@ -607,6 +607,15 @@ try:
                 f'<div style="font-size:11px;margin-top:4px">Volume {signal["Volume vs prior 5x"]:.2f}× · Daily-open filter passed</div></div>',
                 unsafe_allow_html=True,
             )
+    with st.expander("MCX SIGNAL SCAN DIAGNOSTICS · why contracts were filtered", expanded=False):
+        diagnostics = pd.DataFrame(mcx_rows)
+        if not diagnostics.empty:
+            st.dataframe(
+                diagnostics[["Instrument", "Contract", "Signal", "Pattern", "Signal Age (min)", "Reason"]],
+                hide_index=True, use_container_width=True,
+            )
+        else:
+            st.warning("Dhan returned no MCX contracts to scan.")
     mcx_quotes, mcx_errors = load_mcx_quotes()
     if not mcx_quotes.empty:
         st.caption("Live Dhan MCX futures · nearest active expiry · prices in ₹")
