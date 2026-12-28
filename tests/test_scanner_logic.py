@@ -46,14 +46,14 @@ class ReversalPatternTests(unittest.TestCase):
     def test_morning_star(self):
         result = detect_reversal_setup(
             candle(12, 13, 11, 12), candle(12, 13, 8, 9),
-            candle(9.5, 10, 9, 9.4), candle(9.2, 12, 9, 11.5),
+            candle(9.5, 10, 9, 9.4), candle(9.2, 12, 9.1, 11.5),
         )
         self.assertEqual(result[:2], ("Morning Star", "BUY"))
 
     def test_evening_star(self):
         result = detect_reversal_setup(
             candle(8, 9, 7, 8), candle(9, 13, 9, 12),
-            candle(11.5, 12, 11, 11.6), candle(11.8, 12, 9, 9.5),
+            candle(11.5, 12, 11, 11.6), candle(11.8, 11.9, 9, 9.5),
         )
         self.assertEqual(result[:2], ("Evening Star", "SELL"))
 
