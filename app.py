@@ -99,16 +99,61 @@ def load_history(symbol: str) -> pd.DataFrame:
     return completed_intraday_candles(raw)
 
 
-@st.cache_data(ttl=60, show_spinner=False)
+def _session_date(index_value) -> object:
+    ts = pd.Timestamp(index_value)
+    if ts.tzinfo is not None:
+        ts = ts.tz_convert(IST)
+    return ts.date()
+
+
+@st.cache_data(ttl=300, show_spinner=False)
 def load_previous_close(symbol: str):
+    """Use the most recent daily close strictly before today's IST date."""
     try:
-        daily = yf.Ticker(f"{symbol}.NS").history(period="5d", interval="1d", auto_adjust=False)
-        if daily is None or daily.empty:
+        daily = yf.Ticker(f"{symbol}.NS").history(period="10d", interval="1d", auto_adjust=False)
+        if daily is None or daily.empty or "Close" not in daily.columns:
             return None
-        values = pd.to_numeric(daily["Close"], errors="coerce").dropna()
+        today = datetime.now(IST).date()
+        prior = daily[[ _session_date(idx) < today for idx in daily.index ]]
+        values = pd.to_numeric(prior["Close"], errors="coerce").dropna()
         return float(values.iloc[-1]) if len(values) else None
     except Exception:
         return None
+
+
+@st.cache_data(ttl=30, show_spinner=False)
+def load_nifty_index_snapshot() -> dict:
+    """Fetch Nifty 50's previous close, today's open and latest completed 5m close."""
+    empty = {"previous_close": None, "today_open": None, "ltp": None,
+             "change_prev_pct": None, "change_open_pct": None}
+    try:
+        ticker = yf.Ticker("^NSEI")
+        daily = ticker.history(period="10d", interval="1d", auto_adjust=False)
+        intraday = completed_intraday_candles(
+            ticker.history(period="5d", interval="5m", auto_adjust=False, prepost=False)
+        )
+        if daily is None or daily.empty or intraday.empty:
+            return empty
+        today = datetime.now(IST).date()
+        prior = daily[[ _session_date(idx) < today for idx in daily.index ]]
+        today_rows = daily[[ _session_date(idx) == today for idx in daily.index ]]
+        if prior.empty or today_rows.empty:
+            return empty
+        previous_close = float(pd.to_numeric(prior["Close"], errors="coerce").dropna().iloc[-1])
+        today_open = float(pd.to_numeric(today_rows["Open"], errors="coerce").dropna().iloc[0])
+        today_intraday = intraday[[ _session_date(idx) == today for idx in intraday.index ]]
+        if today_intraday.empty:
+            return empty
+        ltp = float(today_intraday["Close"].iloc[-1])
+        return {
+            "previous_close": previous_close,
+            "today_open": today_open,
+            "ltp": ltp,
+            "change_prev_pct": ((ltp - previous_close) / previous_close) * 100 if previous_close else None,
+            "change_open_pct": ((ltp - today_open) / today_open) * 100 if today_open else None,
+        }
+    except Exception:
+        return empty
 
 
 @st.cache_data(ttl=30, show_spinner=False)
@@ -347,6 +392,18 @@ now = datetime.now(IST)
 st.write(f"**Last scan time (IST):** {now.strftime('%d %b %Y, %I:%M:%S %p')} · **Signal timeframe:** 5 minutes")
 
 nifty = get_market_direction(get_nifty_breadth())
+index_snapshot = load_nifty_index_snapshot()
+st.subheader("Nifty 50 index · Price snapshot")
+def metric_text(value, suffix=""):
+    return f"{value:,.2f}{suffix}" if value is not None else "—"
+price_cols = st.columns(5)
+price_cols[0].metric("Previous close", metric_text(index_snapshot["previous_close"]))
+price_cols[1].metric("Today's open", metric_text(index_snapshot["today_open"]))
+price_cols[2].metric("Nifty LTP*", metric_text(index_snapshot["ltp"]))
+price_cols[3].metric("Change vs prev. close", metric_text(index_snapshot["change_prev_pct"], "%"))
+price_cols[4].metric("Change vs today's open", metric_text(index_snapshot["change_open_pct"], "%"))
+st.caption("*LTP is the latest completed 5-minute Nifty 50 candle close from Yahoo Finance. Percentages are calculated against previous close and today's open respectively.")
+
 st.subheader("Nifty market direction · Advance/Decline breadth")
 breadth = nifty["breadth"]
 ratio = breadth["ratio"]
@@ -356,7 +413,7 @@ cols[0].metric("Market direction", nifty["direction"])
 cols[1].metric("Advances / Declines", f'{breadth["advances"]} / {breadth["declines"]}')
 cols[2].metric("Nifty 50 A/D ratio", ratio_text)
 cols[3].metric("Unchanged / Missing", f'{breadth["unchanged"]} / {breadth["missing"]}')
-st.caption(f'Market rule: {nifty["reason"]}. Breadth compares each constituent LTP with its previous daily close. A/D ratio = advances ÷ declines.')
+st.caption(f'Market rule: {nifty["reason"]}. Each stock is compared with its most recent completed daily close strictly before today (IST), never today\'s still-forming daily candle. A/D ratio = advances ÷ declines.')
 st.info("BUY signals are allowed only when Nifty 50 advances exceed declines. SELL signals are allowed only when declines exceed advances. Mixed or insufficient data blocks both.")
 
 
