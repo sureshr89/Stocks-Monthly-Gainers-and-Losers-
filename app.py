@@ -399,13 +399,18 @@ index_snapshot = load_nifty_index_snapshot()
 st.subheader("Nifty 50 index · Price snapshot")
 def metric_text(value, suffix=""):
     return f"{value:,.2f}{suffix}" if value is not None else "—"
+
+def percent_text(value):
+    # Four decimal places avoid masking small but real differences between baselines.
+    return f"{value:+.4f}%" if value is not None else "—"
+
 price_cols = st.columns(5)
 price_cols[0].metric("Previous close", metric_text(index_snapshot["previous_close"]))
 price_cols[1].metric("Today's open", metric_text(index_snapshot["today_open"]))
-price_cols[2].metric("Nifty LTP*", metric_text(index_snapshot["ltp"]))
-price_cols[3].metric("Change vs prev. close", metric_text(index_snapshot["change_prev_pct"], "%"))
-price_cols[4].metric("Change vs today's open", metric_text(index_snapshot["change_open_pct"], "%"))
-st.caption("*LTP is the latest completed 5-minute Nifty 50 candle close from Yahoo Finance. Percentages are calculated against previous close and today's open respectively.")
+price_cols[2].metric("Last completed 5-min close*", metric_text(index_snapshot["ltp"]))
+price_cols[3].metric("Change vs prev. close", percent_text(index_snapshot["change_prev_pct"]))
+price_cols[4].metric("Change vs today's open", percent_text(index_snapshot["change_open_pct"]))
+st.caption("*This is the latest completed 5-minute Nifty 50 candle close from Yahoo Finance, not a tick-by-tick live quote. Percentage changes are shown to four decimal places to preserve small differences.")
 
 st.subheader("Nifty market direction · Advance/Decline breadth")
 breadth = nifty["breadth"]
