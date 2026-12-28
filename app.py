@@ -103,7 +103,7 @@ def scan_stock(name: str, symbol: str) -> dict:
         "Freshness": "—", "Signal Candle Time (IST)": "—",
         "Detected At (IST)": detected_at.strftime("%d %b %Y %H:%M:%S"),
         "Signal Age (min)": None, "Entry": None, "SL": None,
-        "Target (1:2)": None, "LTP": None,
+        "Target (1:2)": None, "Risk/Share": None, "Quantity (₹2k risk)": 0, "Planned Risk (₹)": 0.0, "LTP": None,
         "Reason": "Latest two completed 5-minute candles do not form an engulfing pattern",
     }
     try:
@@ -129,8 +129,11 @@ def scan_stock(name: str, symbol: str) -> dict:
             entry, sl = c2, min(l1, l2)
             risk = entry - sl
             if risk > 0:
+                qty = int(2000 // risk)
                 base.update({"Signal": "BUY", "Entry": round(entry, 2), "SL": round(sl, 2),
                              "Target (1:2)": round(entry + 2 * risk, 2),
+                             "Risk/Share": round(risk, 2), "Quantity (₹2k risk)": qty,
+                             "Planned Risk (₹)": round(qty * risk, 2),
                              "Reason": "Confirmed bullish engulfing on two closed 5-minute candles"})
             else:
                 base.update({"Signal": "INVALID SETUP", "Reason": "Entry is not above the two-candle low"})
@@ -138,8 +141,11 @@ def scan_stock(name: str, symbol: str) -> dict:
             entry, sl = c2, max(h1, h2)
             risk = sl - entry
             if risk > 0:
+                qty = int(2000 // risk)
                 base.update({"Signal": "SELL", "Entry": round(entry, 2), "SL": round(sl, 2),
                              "Target (1:2)": round(entry - 2 * risk, 2),
+                             "Risk/Share": round(risk, 2), "Quantity (₹2k risk)": qty,
+                             "Planned Risk (₹)": round(qty * risk, 2),
                              "Reason": "Confirmed bearish engulfing on two closed 5-minute candles"})
             else:
                 base.update({"Signal": "INVALID SETUP", "Reason": "Entry is not below the two-candle high"})
@@ -242,7 +248,7 @@ st.subheader("All Nifty 50 stocks")
 show = st.selectbox("Show stocks", ["All", "BUY", "SELL", "NO SIGNAL", "NO DATA", "INVALID SETUP"])
 view = result if show == "All" else result[result["Signal"] == show]
 st.dataframe(
-    view[["Stock", "Symbol", "Signal", "Freshness", "Signal Candle Time (IST)", "Detected At (IST)", "Signal Age (min)", "LTP", "Entry", "SL", "Target (1:2)", "Reason"]],
+    view[["Stock", "Symbol", "Signal", "Freshness", "Signal Candle Time (IST)", "Detected At (IST)", "Signal Age (min)", "LTP", "Entry", "SL", "Risk/Share", "Quantity (₹2k risk)", "Planned Risk (₹)", "Target (1:2)", "Reason"]],
     use_container_width=True,
     hide_index=True,
 )
@@ -271,4 +277,4 @@ st.warning(
     "Signals appear only after a 5-minute candle closes; auto-refresh checks for new data but cannot make the data feed real-time. Verify prices with your broker before acting. "
     "The 1:2 target is a calculated level, not a guaranteed outcome. This is a technical screening tool, not investment advice."
 )
-st.caption("Nifty 50 constituent snapshot used in this version: 28 Oct 2026. Intraday candle and detection timestamps are displayed in IST.")
+st.caption("Position size is for cash-equity shares: floor(₹2,000 ÷ absolute Entry–SL distance). Planned risk is rounded down to stay within ₹2,000, before brokerage, taxes, slippage or gap risk. Derivatives require lot-size-aware sizing.")
