@@ -8,6 +8,7 @@ from scanner_logic import (
     fetch_constituent_safely,
     parse_constituents_csv,
     latest_common_timestamp,
+    valid_stop_for_direction,
 )
 
 
@@ -138,3 +139,19 @@ class BreadthTimestampTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+
+class StopDirectionTests(unittest.TestCase):
+    def test_long_stop_must_be_below_entry(self):
+        self.assertTrue(valid_stop_for_direction("BUY", 100, 99))
+        self.assertFalse(valid_stop_for_direction("BUY", 100, 100))
+        self.assertFalse(valid_stop_for_direction("BUY", 100, 101))
+
+    def test_short_stop_must_be_above_entry(self):
+        self.assertTrue(valid_stop_for_direction("SELL", 100, 101))
+        self.assertFalse(valid_stop_for_direction("SELL", 100, 100))
+        self.assertFalse(valid_stop_for_direction("SELL", 100, 99))
+
+    def test_unknown_direction_is_rejected(self):
+        self.assertFalse(valid_stop_for_direction("HOLD", 100, 90))
