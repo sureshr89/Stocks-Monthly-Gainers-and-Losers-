@@ -1,57 +1,52 @@
-# Nifty 500 Monthly Gainers & Losers
+# Nifty 50 5-Minute Reversal Scanner
 
-A Streamlit stock screener for Nifty 500 equities, powered by Yahoo Finance daily OHLCV data.
+A compact Streamlit dashboard for monitoring six price-action reversal patterns across the current Nifty 50 constituents. The scanner uses completed 5-minute candles, immediate breakout confirmation, synchronized Nifty 50 advance/decline breadth, and explicit risk levels.
 
-## Features
+## Dashboard
+- Nifty 50 index snapshot and market breadth.
+- Top three fresh, Nifty-aligned setups, ranked by relative breakout volume and then recency.
+- Per-stock exclusion reasons and the complete strategy rule summary.
+- Compact responsive layout with reduced typography and spacing.
+- Auto-refresh controls and manual refresh.
 
-- Separate **Monthly Losers** and **Monthly Gainers** tables.
-- Monthly performance versus the previous calendar month's final available close.
-- Both tables require **LTP < Open** on the latest available daily candle.
-- Liquidity filters based on 20-session average traded value and average volume.
-- Relative-volume filter (latest available volume divided by 20-session average volume).
-- Biggest monthly percentage movers rank first; ties prioritize higher 20-day average traded value.
-- Filtered-stock table, summary metrics, CSV downloads, cached data, and manual refresh.
-- One-minute refresh of Nifty 50 (`^NSEI`) and Nifty 100 (`^CNX100`) index quotes during regular NSE cash-market hours (09:15–15:30 IST), when Yahoo Finance supplies minute bars.
-- One-minute refresh of stock LTP/current-session volume during market hours, with the daily history used for monthly returns and 20-session liquidity averages.
+## Strategy rules
+### Patterns
+- Bullish and bearish engulfing: the reversal candle engulfs the prior real body and full high/low range, with a larger real body.
+- Hammer and shooting star: body no more than 35% of range; reversal wick at least twice the body; opposite wick no longer than the body; prior closes must show the relevant trend.
+- Morning and evening star: directional first candle, middle body no more than half the first body, and a larger reversal candle closing beyond the first candle midpoint.
+
+### Confirmation and filters
+- Pattern candle is the penultimate completed 5-minute candle. Only the immediately following completed candle can confirm it.
+- BUY requires a close strictly above the pattern high; SELL requires a close strictly below the pattern low.
+- All six bars used by the prior-five volume comparison and setup must be from the current IST session.
+- The exact 09:15 IST opening candle must be available. BUY must close above that stock open; SELL must close below it.
+- Breakout volume must exceed each of the five immediately preceding completed candles. Missing volume fails closed.
+- All 50 Nifty 50 constituents must have a valid common completed 5-minute timestamp. Advances greater than declines permits BUY only; declines greater than advances permits SELL only. Equal, stale or incomplete breadth blocks signals.
+- EMA 9, VWAP and 1-hour confirmation are not used.
+
+### Trade plan
+- Entry: breakout candle close.
+- Stop: pattern low for BUY / pattern high for SELL; star patterns use the full three-candle range.
+- Target: 1:2 risk/reward.
+- Quantity: floor(₹2,000 / absolute entry-to-stop distance), whole cash-equity shares.
+- Up to three fresh signals are retained for 10 minutes and cleared when breadth is mixed, unavailable or reverses.
+
+## Data limitations
+- Constituents are loaded from the official NSE Indices Nifty 50 CSV and cached for 24 hours. The app stops if it cannot validate exactly 50 unique symbols.
+- Intraday and daily price history comes from Yahoo Finance using .NS symbols and ^NSEI. Yahoo Finance is unofficial and may delay, omit, revise or rate-limit data. Refresh frequency does not guarantee a new quote.
+- A 50-of-50 synchronized breadth requirement is deliberately conservative and may make the dashboard unavailable when even one constituent feed is missing.
+- Confirm prices, liquidity and market status with your broker. Stops, targets and planned risk do not account for gaps, slippage, brokerage, taxes or execution quality. A 1:2 target is not guaranteed.
 
 ## Run locally
-
 Python 3.10+ recommended.
 
-\`\`\`bash
-git clone https://github.com/sureshr89/Stocks-Monthly-Gainers-and-Losers-.git
-cd Stocks-Monthly-Gainers-and-Losers-
-python -m venv .venv
-\`\`\`
+    git clone https://github.com/sureshr89/Stocks-Monthly-Gainers-and-Losers-.git
+    cd Stocks-Monthly-Gainers-and-Losers-
+    python -m venv .venv
+    pip install -r requirements.txt
+    streamlit run app.py
 
-Activate the environment:
-
-- macOS/Linux: \`. .venv/bin/activate\`
-- Windows PowerShell: \`.venv\\Scripts\\Activate.ps1\`
-
-Install and run:
-
-\`\`\`bash
-pip install -r requirements.txt
-streamlit run app.py
-\`\`\`
-
-## Deploy on Streamlit Community Cloud
-
-1. Sign in to [Streamlit Community Cloud](https://share.streamlit.io/).
-2. Create a new app and select this GitHub repository.
-3. Choose branch \`main\` and main file path \`app.py\`.
-4. Deploy. Dependencies are declared in \`requirements.txt\`.
-
-## Data and calculations
-
-- Constituents are loaded from the Nifty Indices Nifty 500 CSV endpoint.
-- Indian Yahoo Finance symbols use the \`.NS\` suffix.
-- Monthly return = (latest available daily Close − previous calendar month's final available Close) / previous calendar month's final available Close × 100.
-- Displayed LTP is the latest daily Close available from Yahoo Finance. It is not guaranteed to be a live quote.
-- The LTP-below-Open filter compares the latest available daily Close and Open from the same daily candle.
-- 20-day average traded value = mean of daily Close × Volume over up to 20 available sessions. This is a liquidity proxy.
-- Yahoo Finance is unofficial and can delay, omit, or rate-limit data. One-minute index and stock values are indicative, not exchange-grade real-time quotes; refresh frequency does not guarantee a new quote each minute. Check live broker prices, spreads, and market depth before trading.
-- Optional environment variable \`NIFTY500_CSV_URL\` can override the constituents CSV URL; the replacement CSV must contain a \`Symbol\` column.
+## Deploy
+Deploy through https://share.streamlit.io/, select branch main, and set the app file to app.py.
 
 For screening and education only; not investment advice.
