@@ -11,6 +11,8 @@ from scanner_logic import (
     parse_constituents_csv,
     latest_common_timestamp,
     valid_stop_for_direction,
+    has_consecutive_bars,
+    classify_breadth,
 )
 
 
@@ -182,3 +184,34 @@ class StopDirectionTests(unittest.TestCase):
 
     def test_unknown_direction_is_rejected(self):
         self.assertFalse(valid_stop_for_direction("HOLD", 100, 90))
+
+
+
+class ScannerSafetyTests(unittest.TestCase):
+    def test_consecutive_five_minute_bars_pass(self):
+        idx = pd.date_range("2026-12-28 09:15", periods=6, freq="5min", tz="Asia/Kolkata")
+        self.assertTrue(has_consecutive_bars(idx, 5))
+
+    def test_missing_bar_fails_continuity(self):
+        idx = pd.DatetimeIndex([
+            pd.Timestamp("2026-12-28 09:15", tz="Asia/Kolkata"),
+            pd.Timestamp("2026-12-28 09:20", tz="Asia/Kolkata"),
+            pd.Timestamp("2026-12-28 09:30", tz="Asia/Kolkata"),
+        ])
+        self.assertFalse(has_consecutive_bars(idx, 5))
+
+    def test_duplicate_timestamps_fail_continuity(self):
+        ts = pd.Timestamp("2026-12-28 09:15", tz="Asia/Kolkata")
+        self.assertFalse(has_consecutive_bars(pd.DatetimeIndex([ts, ts]), 5))
+
+    def test_breadth_requires_minimum_directional_participation(self):
+        direction, _ = classify_breadth(1, 0, 49)
+        self.assertEqual(direction, "MIXED / SIDEWAYS")
+
+    def test_breadth_requires_material_ratio(self):
+        direction, _ = classify_breadth(20, 15, 15)
+        self.assertEqual(direction, "MIXED / SIDEWAYS")
+
+    def test_broad_bullish_and_bearish_breadth(self):
+        self.assertEqual(classify_breadth(32, 10, 8)[0], "BULLISH")
+        self.assertEqual(classify_breadth(10, 32, 8)[0], "BEARISH")
