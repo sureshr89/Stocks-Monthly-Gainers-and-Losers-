@@ -601,7 +601,7 @@ def scan_mcx_contract(contract: dict) -> dict:
         if candles is None or candles.empty:
             result.update({"Signal": "NO DATA", "Feed Status": "NO DATA", "Reason": "Dhan returned no usable completed 5-minute candles"})
             return result
-        result["Latest Completed Candle (IST)"] = candles.index[-1].strftime("%d %b %Y %H:%M")
+        result["Latest Completed Candle (IST)"] = (candles.index[-1] + pd.Timedelta("5min")).strftime("%d %b %Y %H:%M")
         if len(candles) < 6:
             result.update({"Signal": "NO DATA", "Feed Status": "CONNECTED", "Reason": f"Feed returned only {len(candles)} usable completed candles; six are required"})
             return result
