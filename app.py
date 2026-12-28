@@ -8,7 +8,7 @@ import pandas as pd
 import requests
 import streamlit as st
 from streamlit_autorefresh import st_autorefresh
-from groww_data import get_groww_client, get_groww_history
+from groww_data import get_groww_client, get_groww_history, get_mcx_live_quotes
 
 from scanner_logic import (detect_reversal_setup, confirm_immediate_breakout, fetch_constituent_safely, parse_constituents_csv, latest_common_timestamp, valid_stop_for_direction, confirm_pattern_volume, validate_ohlcv)
 
@@ -454,6 +454,37 @@ else:
         )
 
 st.subheader("🟠 MCX · COMMODITIES")
-st.caption("MCX scanner will appear here once the Groww feed, contracts and rules are connected.")
+@st.cache_data(ttl=15, show_spinner=False)
+def load_mcx_quotes():
+    return get_mcx_live_quotes()
+
+
+try:
+    mcx_quotes, mcx_errors = load_mcx_quotes()
+    if not mcx_quotes.empty:
+        st.caption("Live Groww MCX futures · nearest active expiry · prices in ₹")
+        display = mcx_quotes.copy()
+        display["Expiry"] = pd.to_datetime(display["Expiry"]).dt.strftime("%d %b %Y")
+        display["LTP"] = display["LTP"].map(lambda value: f"₹{value:,.2f}")
+        display["Change"] = display["Change"].map(
+            lambda value: "—" if pd.isna(value) else f"{float(value):+,.2f}"
+        )
+        display["Change %"] = display["Change %"].map(
+            lambda value: "—" if pd.isna(value) else f"{float(value):+,.2f}%"
+        )
+        display = display.rename(columns={"Change": "Day Change", "Change %": "Day Change %"})
+        st.dataframe(
+            display[["Instrument", "Contract", "Expiry", "LTP", "Day Change", "Day Change %", "Volume"]],
+            hide_index=True, use_container_width=True,
+        )
+    else:
+        st.warning("Groww returned no live MCX quotes for the active futures contracts.")
+    if mcx_errors:
+        with st.expander("MCX feed diagnostics", expanded=mcx_quotes.empty):
+            for error in mcx_errors:
+                st.error(error)
+except Exception as exc:
+    st.error(f"Groww MCX live data unavailable: {type(exc).__name__}: {str(exc)[:220]}")
+    st.caption("The MCX panel retries automatically. NSE scanning continues independently.")
 
 st.caption("Verify every setup with your broker before trading. Risk can exceed the planned amount due to gaps, slippage and charges.")
