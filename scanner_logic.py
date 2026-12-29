@@ -328,3 +328,19 @@ def validate_ohlc(frame):
     if (values["High"] < values["Low"]).any():
         return False
     return True
+
+
+
+def classify_index_direction(ltp, day_open, previous_close):
+    """Require LTP to agree with both today's open and previous close."""
+    try:
+        ltp, day_open, previous_close = map(float, (ltp, day_open, previous_close))
+    except (TypeError, ValueError):
+        return "UNAVAILABLE"
+    if not all(math.isfinite(value) and value > 0 for value in (ltp, day_open, previous_close)):
+        return "UNAVAILABLE"
+    if ltp > day_open and ltp > previous_close:
+        return "BULLISH"
+    if ltp < day_open and ltp < previous_close:
+        return "BEARISH"
+    return "MIXED"
