@@ -319,3 +319,21 @@ class ScannerSafetyTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class IndexOhlcValidationTests(unittest.TestCase):
+    def test_valid_ohlc_without_volume(self):
+        frame = pd.DataFrame(
+            [{"Open": 100, "High": 103, "Low": 99, "Close": 102}],
+            index=pd.DatetimeIndex(["2026-12-29 09:15:00+05:30"]),
+        )
+        from scanner_logic import validate_ohlc
+        self.assertTrue(validate_ohlc(frame))
+
+    def test_invalid_ohlc_without_volume(self):
+        frame = pd.DataFrame(
+            [{"Open": 100, "High": 98, "Low": 99, "Close": 102}],
+            index=pd.DatetimeIndex(["2026-12-29 09:15:00+05:30"]),
+        )
+        from scanner_logic import validate_ohlc
+        self.assertFalse(validate_ohlc(frame))
