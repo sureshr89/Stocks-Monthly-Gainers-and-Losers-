@@ -1,10 +1,9 @@
-import math
-
-import pandas as pd
-from io import StringIO
-
 """Pure, deterministic logic for the Nifty 50 reversal scanner."""
 
+import math
+from io import StringIO
+
+import pandas as pd
 
 def detect_reversal_setup(p3, p2, p1, pattern_bar):
     """Return a reversal candidate from four context candles and the completed pattern candle.
@@ -272,8 +271,6 @@ def parse_constituents_csv(csv_text):
     return pairs
 
 
-
-
 def validate_ohlcv(frame):
     """Reject malformed OHLCV bars before signal detection."""
     required = ("Open", "High", "Low", "Close", "Volume")
@@ -312,8 +309,6 @@ def has_consecutive_bars(index, minutes):
     ordered = pd.DatetimeIndex(index).sort_values()
     expected = pd.Timedelta(minutes=minutes)
     return all((ordered[i] - ordered[i - 1]) == expected for i in range(1, len(ordered)))
-
-
 
 
 
@@ -357,6 +352,7 @@ def aggregate_completed_15m_candles(candles):
         return pd.DataFrame(columns=list(required))
     result = pd.DataFrame(rows).set_index("Timestamp").sort_index()
     return result.loc[:, required]
+
 
 def validate_ohlc(frame):
     """Validate index OHLC candles without requiring a volume column."""
