@@ -11,9 +11,9 @@ import requests
 import streamlit as st
 import streamlit.components.v1 as components
 from streamlit_autorefresh import st_autorefresh
-from dhan_data import get_dhan_client, get_dhan_history, get_mcx_live_quotes, get_mcx_front_contracts, get_mcx_history, get_nifty_index_quote, get_index_history
+from dhan_data import get_dhan_client, get_dhan_history, get_mcx_live_quotes, get_mcx_front_contracts, get_mcx_history, get_nifty_index_quote, get_index_history, get_all_index_quotes
 
-from scanner_logic import (detect_reversal_setup, confirm_immediate_breakout, fetch_constituent_safely, parse_constituents_csv, latest_common_timestamp, valid_stop_for_direction, confirm_pattern_volume, confirm_breakout_volume, validate_ohlcv, has_consecutive_bars, classify_breadth, MCX_RUPEES_PER_POINT_PER_LOT, calculate_mcx_position_size, validate_ohlc)
+from scanner_logic import (detect_reversal_setup, confirm_immediate_breakout, fetch_constituent_safely, parse_constituents_csv, latest_common_timestamp, valid_stop_for_direction, confirm_pattern_volume, confirm_breakout_volume, validate_ohlcv, has_consecutive_bars, classify_breadth, MCX_RUPEES_PER_POINT_PER_LOT, calculate_mcx_position_size, validate_ohlc, classify_index_direction)
 
 st.set_page_config(
     page_title="Indices + NSE + MCX Trading Signals",
@@ -95,9 +95,9 @@ def load_index_history(index_name: str) -> pd.DataFrame:
     return frame[(frame.index + pd.Timedelta("5min")) <= pd.Timestamp.now(tz=IST)]
 
 
-def scan_index(index_name: str) -> dict:
+def scan_index(index_name: str, market_direction: str = "UNAVAILABLE") -> dict:
     now = datetime.now(IST)
-    result = {"Index": index_name, "Signal": "NO SIGNAL", "Pattern": "—", "Entry": None, "Stop Loss": None, "Target": None, "Signal Age (min)": None, "Latest Completed Candle (IST)": None, "Reason": "No qualified reversal and immediate breakout"}
+    result = {"Index": index_name, "Market Direction": market_direction, "Signal": "NO SIGNAL", "Pattern": "—", "Entry": None, "Stop Loss": None, "Target": None, "Signal Age (min)": None, "Latest Completed Candle (IST)": None, "Reason": "No qualified reversal and immediate breakout"}
     if not (time(9, 15) <= now.time().replace(tzinfo=None) < time(15, 30)):
         result.update({"Signal": "OUTSIDE SESSION", "Reason": "Index scanner window is 09:15–15:30 IST"})
         return result
@@ -134,6 +134,13 @@ def scan_index(index_name: str) -> dict:
         close = float(breakout["Close"])
         if not confirm_immediate_breakout(direction, close, float(pattern_bar["High"]), float(pattern_bar["Low"])):
             result.update({"Signal": "FILTERED", "Reason": "Immediate next 5-minute candle did not close beyond the pattern high/low"})
+            return result
+        required_market_direction = "BULLISH" if direction == "BUY" else "BEARISH"
+        if market_direction != required_market_direction:
+            result.update({
+                "Signal": "FILTERED",
+                "Reason": f"{direction} setup blocked: {index_name} price direction is {market_direction}; {required_market_direction} alignment is required",
+            })
             return result
         index_open = float(today_candles["Open"].iloc[0])
         if direction == "BUY" and close <= index_open:
@@ -395,6 +402,7 @@ st.markdown(
     @media (prefers-reduced-motion: reduce) { .signal-buy, .signal-sell { animation: none; } }
     .signal-buy { border: 1px solid #239b6a; background: rgba(35,155,106,.09); color: var(--text-color); }
     .signal-sell { border: 1px solid #d65c5c; background: rgba(214,92,92,.09); color: var(--text-color); }
+    .index-neutral { border: 1px solid rgba(128,128,128,.35); background: var(--secondary-background-color); color: var(--text-color); border-radius: 9px; padding: 9px 11px; font-size: .82rem; font-weight: 700; margin: 5px 0; }
     hr { margin: .4rem 0 !important; }
     @media (max-width: 640px) {
       .block-container { padding: .55rem .65rem .8rem; }
@@ -436,29 +444,40 @@ else:
              "reason": "NSE scanner window is 09:00–16:00 IST"}
 
 @st.cache_data(ttl=60, show_spinner=False)
-def load_nifty_index_quote():
-    return get_nifty_index_quote()
+def load_all_index_quotes():
+    return get_all_index_quotes()
 
 
-st.subheader("NIFTY 50 · PRICE PERFORMANCE")
-if nse_session_active:
+st.subheader("INDEX PRICE DIRECTION · LIVE FILTER")
+st.caption("One batched Dhan quote · BULLISH only when LTP is above today's open and previous close · BEARISH only when below both")
+if time(9, 15) <= now.time().replace(tzinfo=None) < time(15, 30):
     try:
-        index_quote = load_nifty_index_quote()
-        p1, p2 = st.columns(2)
-        p1.metric(
-            "Nifty open → LTP",
-            f'{index_quote["open_change_pct"]:+.2f}%',
-            f'LTP ₹{index_quote["ltp"]:,.2f} · Open ₹{index_quote["open"]:,.2f}',
-        )
-        p2.metric(
-            "Previous close → LTP",
-            f'{index_quote["previous_close_change_pct"]:+.2f}%',
-            f'LTP ₹{index_quote["ltp"]:,.2f} · Prev close ₹{index_quote["previous_close"]:,.2f}',
-        )
+        index_quotes = load_all_index_quotes()
     except Exception as exc:
-        st.warning(f"Nifty index quote unavailable: {type(exc).__name__}: {str(exc)[:180]}")
+        index_quotes = {name: {"direction": "UNAVAILABLE", "reason": f"{type(exc).__name__}: {str(exc)[:120]}"} for name in INDEX_NAMES}
+    quote_cols = st.columns(5)
+    for col, index_name in zip(quote_cols, INDEX_NAMES):
+        quote = index_quotes.get(index_name, {"direction": "UNAVAILABLE"})
+        direction = quote.get("direction", "UNAVAILABLE")
+        card_class = "signal-buy" if direction == "BULLISH" else "signal-sell" if direction == "BEARISH" else "index-neutral"
+        if direction in ("BULLISH", "BEARISH"):
+            details = (
+                f'LTP {quote["ltp"]:,.2f}<br>'
+                f'Open {quote["open"]:,.2f} · Prev close {quote["previous_close"]:,.2f}<br>'
+                f'vs open {quote["open_change_pct"]:+.2f}% · vs prev close {quote["previous_close_change_pct"]:+.2f}%'
+            )
+        else:
+            details = quote.get("reason", "Direction unavailable")
+        col.markdown(
+            f'<div class="{card_class}" style="min-height:112px">'
+            f'<div style="font-size:.78rem;font-weight:800">{index_name}</div>'
+            f'<div style="font-size:.9rem;margin:4px 0">{direction}</div>'
+            f'<div style="font-size:.68rem;line-height:1.45;font-weight:500">{details}</div></div>',
+            unsafe_allow_html=True,
+        )
 else:
-    st.info("NSE scanner is outside its 09:00–16:00 IST operating window.")
+    index_quotes = {name: {"direction": "OUTSIDE SESSION", "reason": "Index quote filter operates 09:15–15:30 IST"} for name in INDEX_NAMES}
+    st.info("Index direction filter is outside its 09:15–15:30 IST operating window.")
 
 st.subheader("NIFTY MARKET BIAS")
 breadth = nifty["breadth"]
@@ -485,8 +504,8 @@ if breadth["coverage"] < MIN_BREADTH_COVERAGE:
 # entry/SL/target are index points, not option-premium prices.
 st.subheader("📊 INDICES · OPTIONS UNDERLYINGS")
 st.caption("NIFTY 50 · BANK NIFTY · SENSEX · FINNIFTY · MIDCPNIFTY")
-st.caption("5-minute completed index candles · no volume filter (spot index volume unavailable) · 1:2 target · max 10 signals")
-index_rows = [scan_index(name) for name in INDEX_NAMES]
+st.caption("5-minute completed index candles · own LTP/open/previous-close direction filter · no volume filter (spot index volume unavailable) · 1:2 target · max 10 signals")
+index_rows = [scan_index(name, index_quotes.get(name, {}).get("direction", "UNAVAILABLE")) for name in INDEX_NAMES]
 index_signals = [row for row in index_rows if row["Signal"] in ("BUY", "SELL")]
 if index_signals:
     for rank, signal in enumerate(index_signals[:10], start=1):
@@ -500,7 +519,7 @@ if index_signals:
             unsafe_allow_html=True,
         )
 else:
-    st.info("No qualified index 5-minute signals right now.")
+    st.info("No qualified index 5-minute signals right now. Mixed or unavailable index direction blocks new signals.")
     rejected = [f'{row["Index"]}: {row["Reason"]}' for row in index_rows if row["Signal"] not in ("NO SIGNAL", "OUTSIDE SESSION")]
     if rejected:
         st.caption(" · ".join(rejected[:3]))
