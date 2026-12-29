@@ -833,8 +833,13 @@ def scan_mcx_contract(contract: dict) -> dict:
         risk_per_lot = risk * lot_size
         lots = int(2000 // risk_per_lot) if risk_per_lot > 0 else 0
         if lots < 1:
-            result.update({"Signal": "POSITION SIZE TOO SMALL", "Entry": round(entry, 2), "Stop Loss": round(float(stop), 2),
-                "Reason": f"One MCX lot would exceed the ₹2,000 per-trade planned-loss limit (one-lot risk ₹{risk_per_lot:,.2f})"})
+            # Keep the qualified directional setup visible, but never imply that
+            # it can be traded within the ₹2,000 per-trade risk budget.
+            result.update({"Signal": direction, "Entry": round(entry, 2), "Stop Loss": round(float(stop), 2),
+                "Target": round(entry + 2 * risk if direction == "BUY" else entry - 2 * risk, 2),
+                "Lots": 0, "Quantity": 0, "Planned Risk (₹)": round(risk_per_lot, 2),
+                "Risk Status": "SKIP — one lot exceeds ₹2,000",
+                "Reason": f"Signal qualified, but one MCX lot risks ₹{risk_per_lot:,.2f}; no valid position fits the ₹2,000 per-trade limit. Do not trade this setup."})
             return result
         quantity = lots * lot_size
         result.update({"Signal": direction, "Entry": round(entry, 2), "Stop Loss": round(float(stop), 2),
@@ -1078,7 +1083,8 @@ else:
             f'<div style="font-size:11px;opacity:.78;margin:4px 0">{signal["Pattern"]} · 15m reversal only · Age {signal["Signal Age (min)"]:.1f} min</div>'
             f'<div style="font-size:11px;font-weight:700">{move_line}</div>'
             f'<div style="display:flex;flex-wrap:wrap;gap:14px"><b>ENTRY ₹{signal["Entry"]:,.2f}</b><b>SL ₹{signal["Stop Loss"]:,.2f}</b><b>TARGET ₹{signal["Target"]:,.2f}</b></div>'
-            f'<div style="font-size:11px;margin-top:4px">LOTS {signal["Lots"]} · QTY {signal["Quantity"]} · Planned risk ₹{signal["Planned Risk (₹)"]:,.0f} · Max ₹2,000/trade · {signal["Pattern Candle (IST)"]} IST</div></div>',
+            f'<div style="font-size:11px;margin-top:4px">LOTS {signal["Lots"]} · QTY {signal["Quantity"]} · {"ONE LOT RISK" if signal.get("Risk Status") else "Planned risk"} ₹{signal["Planned Risk (₹)"]:,.0f} · Max ₹2,000/trade · {signal["Pattern Candle (IST)"]} IST</div>'
+            + (f'<div style="font-size:11px;font-weight:700;color:#ffb36b;margin-top:4px">{signal["Risk Status"]} — directional signal shown for information only; do not trade.</div>' if signal.get("Risk Status") else '') + '</div>',
             unsafe_allow_html=True,
         )
 
