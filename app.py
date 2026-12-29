@@ -299,7 +299,7 @@ st.markdown(
     """,
     unsafe_allow_html=True,
 )
-st.markdown('<h1 class="brand-title">MARKET PULSE <span style="color:#38bdf8">·</span> NSE + MCX</h1>', unsafe_allow_html=True)
+st.markdown('<h1 class="brand-title">MARKET PULSE <span style="color:#38bdf8">·</span> NSE + MCX + INDEX OPTIONS</h1>', unsafe_allow_html=True)
 
 trading_prayers = [
     "🙏🐘 O Lord Ganesha, bless my trading with clarity, patience and disciplined decisions. Help me identify quality setups, follow my entry and stop-loss rules, avoid greed and fear, and protect my capital. May my efforts lead to steady, honest success. 📈🙏",
