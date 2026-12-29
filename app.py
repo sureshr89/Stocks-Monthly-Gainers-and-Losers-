@@ -374,6 +374,15 @@ st.markdown(
       .signal-buy,.signal-sell { padding:9px 10px !important; }
       [data-testid="stDataFrame"] { overflow-x:auto !important; }
     }
+    /* Keep the title full-width and centered after removing the side images. */
+    .devotional-header { display:block !important; width:100% !important; grid-template-columns:none !important; }
+    .devotional-header > div { display:block !important; width:100% !important; min-width:0 !important; margin:0 auto !important; text-align:center !important; }
+    .devotional-header .brand-title { display:block !important; width:100% !important; margin:0 auto !important; text-align:center !important; }
+    @media(max-width:768px) {
+      .devotional-header { display:block !important; width:100% !important; padding-left:0 !important; padding-right:0 !important; }
+      .devotional-header > div { width:100% !important; }
+      .devotional-header .brand-title { font-size:clamp(1.15rem,5vw,1.6rem) !important; line-height:1.2 !important; }
+    }
     </style>
     """,
     unsafe_allow_html=True,
