@@ -288,12 +288,10 @@ st.markdown(
     .signal-buy > div:nth-child(4), .signal-sell > div:nth-child(4) { font-size: .82rem !important; line-height: 1.5; gap: 12px !important; }
     .index-neutral { border: 1px solid rgba(128,128,128,.35); background: var(--secondary-background-color); color: var(--text-color); border-radius: 9px; padding: 9px 11px; font-size: .82rem; font-weight: 700; margin: 5px 0; }
     hr { margin: .4rem 0 !important; }
-    .devotional-header { display:grid; grid-template-columns:minmax(68px,112px) minmax(0,1fr) minmax(68px,112px); align-items:center; gap:.65rem; margin:.15rem 0 .7rem; padding:.2rem .25rem .55rem; border-bottom:1px solid rgba(180,150,90,.24); }
-    .devotional-header img { display:block; width:100%; height:104px; object-fit:contain; filter:drop-shadow(0 3px 12px rgba(245,158,11,.22)); }
+    .devotional-header { display:grid; grid-template-columns:minmax(0,1fr); align-items:center; margin:.15rem 0 .7rem; padding:.2rem .25rem .55rem; border-bottom:1px solid rgba(180,150,90,.24); }
     .devotional-header .brand-title { text-align:center; margin:0 !important; font-size:clamp(1.1rem,2.2vw,1.8rem) !important; }
     @media (max-width: 640px) {
-      .devotional-header { grid-template-columns:56px minmax(0,1fr) 56px; gap:.35rem; margin:.05rem 0 .55rem; padding:0 0 .45rem; }
-      .devotional-header img { height:66px; }
+      .devotional-header { margin:.05rem 0 .55rem; padding:0 0 .45rem; }
       .devotional-header .brand-title { font-size:1.08rem !important; line-height:1.3 !important; padding:.1rem 0 !important; }
     }
     @media (max-width: 640px) {
@@ -383,9 +381,7 @@ st.markdown(
 st.markdown(
     """
     <div class="devotional-header">
-      <img src="https://raw.githubusercontent.com/sureshr89/Stocks-Monthly-Gainers-and-Losers-/main/ganesha.webp" alt="Lord Ganesha" loading="lazy">
       <div><h1 class="brand-title">📈 STOCKS – MONTHLY<br>GAINERS AND LOSERS</h1><div class="brand-subtitle">Market Pulse Dashboard</div><div class="brand-tagline">NSE · Index Signals · Index Options<br>MCX Futures · MCX Options</div><div class="brand-divider"></div></div>
-      <img src="https://raw.githubusercontent.com/sureshr89/Stocks-Monthly-Gainers-and-Losers-/main/lakshmi.webp" alt="Goddess Lakshmi" loading="lazy">
     </div>
     """,
     unsafe_allow_html=True,
