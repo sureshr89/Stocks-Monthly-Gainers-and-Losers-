@@ -176,7 +176,7 @@ def select_mcx_option_contract(chain, spot_direction):
             continue
         if abs(strike - underlying) / underlying > 0.02:
             continue
-        option = (sides or {}).get(option_type)
+        option = (sides or {}).get(option_type.lower())
         if not isinstance(option, dict):
             continue
         greeks = option.get("greeks") or {}
