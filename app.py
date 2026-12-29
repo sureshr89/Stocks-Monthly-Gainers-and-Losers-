@@ -479,8 +479,6 @@ def filter_category(row: dict) -> str:
         return "Incomplete current-session candle sequence"
     if "preceding pattern candle" in reason:
         return "Reversal-candle volume below 1.75x five-candle average"
-    if "breakout" in reason and "volume" in reason:
-    if "immediate" in reason and "breakout" in reason or "next completed candle did not close" in reason:
     if "today's open" in reason or "daily open" in reason:
         return "Price on wrong side of daily open"
     if "stop-loss" in reason or signal == "INVALID SETUP":
