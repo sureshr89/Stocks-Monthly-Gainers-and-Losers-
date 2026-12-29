@@ -480,9 +480,13 @@ if index_signals:
     for rank, signal in enumerate(index_signals[:6], start=1):
         is_buy = signal["Signal"] == "BUY"
         css_class = "signal-buy" if is_buy else "signal-sell"
+        op, px = signal.get("Today Open"), signal.get("LTP")
+        move = (px - op) if op is not None and px is not None else None
+        move_line = f'Today open: {move:+,.2f} pts ({move / op * 100:+.2f}%)' if move is not None and op else 'Today open movement unavailable'
         st.markdown(
             f'<div class="{css_class}"><div style="display:flex;justify-content:space-between;gap:8px"><b>#{rank} · {signal["Index"]} SPOT</b><b>{signal["Signal"]}</b></div>'
             f'<div style="font-size:11px;opacity:.78;margin:4px 0">{signal["Pattern"]} · 5m · {signal["Signal Age (min)"]:.1f} min old</div>'
+            f'<div style="font-size:11px;font-weight:700">{move_line}</div>'
             f'<div style="display:flex;flex-wrap:wrap;gap:14px"><b>ENTRY {signal["Entry"]:,.2f}</b><b>SL {signal["Stop Loss"]:,.2f}</b><b>TARGET {signal["Target"]:,.2f}</b></div>'
             f'<div style="font-size:11px;margin-top:4px">SPOT INDEX LEVELS · VOLUME NOT AVAILABLE · Completed {signal["Latest Completed Candle (IST)"]} IST</div></div>',
             unsafe_allow_html=True,
@@ -571,9 +575,13 @@ else:
         is_buy = signal["Signal"] == "BUY"
         css_class = "signal-buy" if is_buy else "signal-sell"
         display_signal = "BUY" if is_buy else "SELL"
+        op, px = signal.get("Today Open"), signal.get("LTP")
+        move = (px - op) if op is not None and px is not None else None
+        move_line = f'Today open: ₹{move:+,.2f} ({move / op * 100:+.2f}%)' if move is not None and op else 'Today open movement unavailable'
         st.markdown(
             f'<div class="{css_class}"><div style="display:flex;justify-content:space-between;gap:8px"><b>#{rank} · {signal["Stock"]} ({signal["Symbol"]})</b><b>{display_signal}</b></div>'
             f'<div style="font-size:11px;opacity:.78;margin:4px 0">{signal["Signal Name"]} · {signal["Signal Time (IST)"]}</div>'
+            f'<div style="font-size:11px;font-weight:700">{move_line}</div>'
             f'<div style="display:flex;flex-wrap:wrap;gap:14px"><b>ENTRY ₹{signal["Entry"]:,.2f}</b><b>SL ₹{signal["Stop Loss"]:,.2f}</b><b>TARGET ₹{signal["Exit / Target (1:2)"]:,.2f}</b></div>'
             f'<div style="font-size:11px;margin-top:4px">QTY {int(signal["Position Size (shares)"])} shares · Vol {signal["Volume vs avg prior 5x"]:.2f}× · Age {signal["Signal Age (min)"]:.1f} min</div></div>',
             unsafe_allow_html=True,
@@ -749,9 +757,13 @@ if mcx_session_active:
             st.caption(f"Showing {min(len(mcx_signals), 6)} latest confirmed MCX signals")
             for rank, signal in enumerate(mcx_signals[:6], start=1):
                 css_class = "signal-buy" if signal["Signal"] == "BUY" else "signal-sell"
+                op, px = signal.get("Today Open"), signal.get("LTP")
+                move = (px - op) if op is not None and px is not None else None
+                move_line = f'Today open: ₹{move:+,.2f} ({move / op * 100:+.2f}%)' if move is not None and op else 'Today open movement unavailable'
                 st.markdown(
                     f'<div class="{css_class}"><div style="display:flex;justify-content:space-between;gap:8px"><b>#{rank} · {signal["Instrument"]} ({signal["Contract"]})</b><b>{signal["Signal"]}</b></div>'
                     f'<div style="font-size:11px;opacity:.78;margin:4px 0">{signal["Pattern"]} · 5m · Age {signal["Signal Age (min)"]:.1f} min</div>'
+                    f'<div style="font-size:11px;font-weight:700">{move_line}</div>'
                     f'<div style="display:flex;flex-wrap:wrap;gap:14px"><b>ENTRY ₹{signal["Entry"]:,.2f}</b><b>SL ₹{signal["Stop Loss"]:,.2f}</b><b>TARGET ₹{signal["Target"]:,.2f}</b></div>'
                     f'<div style="font-size:11px;margin-top:4px">Breakout volume {signal["Volume vs avg prior 5x"]:.2f}× · Confirmed {signal["Latest Completed Candle (IST)"]} IST</div></div>',
                     unsafe_allow_html=True,
