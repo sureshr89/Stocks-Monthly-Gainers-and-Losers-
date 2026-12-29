@@ -556,7 +556,7 @@ st.subheader("🇮🇳 NSE · NIFTY 50")
 st.caption("Latest 6 confirmed stock signals · retained until a fresh confirmed signal replaces each stock")
 st.caption("NSE feed: individual NIFTY 50 stock candles · NIFTY direction and own today's-open confirmation")
 if top_signals.empty:
-    st.info("No qualified NSE 5-minute signals right now.")
+    st.info("No qualified NSE 5m reversal + immediate 1m confirmation signals right now.")
     render_filter_summary(result.to_dict("records"))
 else:
     st.caption(f"Showing {min(len(top_signals), 6)} latest confirmed NIFTY 50 stock signals")
