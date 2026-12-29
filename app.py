@@ -92,7 +92,8 @@ INDEX_NAMES = ["NIFTY 50", "BANK NIFTY", "SENSEX", "FINNIFTY", "MIDCPNIFTY"]
 @st.cache_data(ttl=60, show_spinner=False)
 def load_index_history(index_name: str, interval: str = "5") -> pd.DataFrame:
     minutes = int(interval)
-    frame = get_index_history(index_name, interval=interval)
+    # Pass interval positionally to remain compatible with cached/older helper signatures.
+    frame = get_index_history(index_name, interval)
     if frame is None or frame.empty or not isinstance(frame.index, pd.DatetimeIndex):
         return pd.DataFrame()
     frame = frame.copy()
