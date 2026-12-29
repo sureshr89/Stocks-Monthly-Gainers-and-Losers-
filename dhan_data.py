@@ -117,13 +117,13 @@ def _nse_security_id(symbol):
         raise RuntimeError(f"Expected one Dhan NSE equity match for {symbol}; found {len(matches)}")
     return str(matches.iloc[0]["SEM_SMST_SECURITY_ID"])
 
-def get_dhan_history(symbol, days=5):
+def get_dhan_history(symbol, days=5, interval="5"):
     security_id = _nse_security_id(symbol)
     now = datetime.now(IST)
     start = now - timedelta(days=max(2, min(int(days), 30)))
     payload = {
         "securityId": security_id, "exchangeSegment": "NSE_EQ", "instrument": "EQUITY",
-        "interval": "5", "oi": False,
+        "interval": str(interval), "oi": False,
         "fromDate": start.strftime("%Y-%m-%d %H:%M:%S"),
         "toDate": now.strftime("%Y-%m-%d %H:%M:%S"),
     }
@@ -268,8 +268,8 @@ def get_all_index_quotes():
     return quotes
 
 
-def get_index_history(index_name: str):
-    """Fetch current-session 5-minute OHLC candles for an index spot instrument.
+def get_index_history(index_name: str, interval="5"):
+    """Fetch current-session intraday OHLC candles for an index spot instrument.
 
     Index spot has no dependable traded-volume field, so this deliberately
     returns OHLC only and the index scanner never applies volume filters.
@@ -282,7 +282,7 @@ def get_index_history(index_name: str):
         "securityId": INDEX_SECURITY_IDS[index_name],
         "exchangeSegment": "IDX_I",
         "instrument": "INDEX",
-        "interval": "5",
+        "interval": str(interval),
         "oi": False,
         "fromDate": f"{today} 09:00:00",
         "toDate": now.strftime("%Y-%m-%d %H:%M:%S"),
