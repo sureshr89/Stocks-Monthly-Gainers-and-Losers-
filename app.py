@@ -13,7 +13,7 @@ import streamlit.components.v1 as components
 from streamlit_autorefresh import st_autorefresh
 from dhan_data import get_dhan_client, get_dhan_history, get_mcx_front_contracts, get_mcx_history, get_index_history, get_all_index_quotes
 
-from scanner_logic import (detect_reversal_setup, confirm_immediate_breakout, parse_constituents_csv, valid_stop_for_direction, confirm_pattern_volume, confirm_breakout_volume, confirm_either_volume, validate_ohlcv, has_consecutive_bars, validate_ohlc)
+from scanner_logic import (detect_reversal_setup, confirm_immediate_breakout, parse_constituents_csv, valid_stop_for_direction, confirm_pattern_volume, confirm_breakout_volume, confirm_either_volume, validate_ohlcv, has_consecutive_bars, validate_ohlc, market_direction_allows_signal)
 
 st.set_page_config(
     page_title="Indices + NSE + MCX Trading Signals",
@@ -176,7 +176,7 @@ def load_previous_close(symbol: str):
     return float(values.iloc[-1]) if len(values) else None
 
 
-def scan_stock(name: str, symbol: str) -> dict:
+def scan_stock(name: str, symbol: str, nifty_direction: str = "UNAVAILABLE") -> dict:
     detected_at = datetime.now(IST)
     if not (time(9, 0) <= detected_at.time().replace(tzinfo=None) < time(16, 0)):
         return {
@@ -236,6 +236,10 @@ def scan_stock(name: str, symbol: str) -> dict:
             return base
 
         pattern, direction, stop, reason = setup
+        if not market_direction_allows_signal(direction, nifty_direction):
+            base["Signal"] = "FILTERED"
+            base["Reason"] = f"{direction} blocked: NIFTY 50 direction is {nifty_direction}; matching index direction is required"
+            return base
         pattern_volume_ok = confirm_pattern_volume(p2, p1, pattern_bar, pattern)
         base["Signal Name"] = pattern
 
@@ -447,7 +451,7 @@ else:
 # Scan NIFTY 50 stocks concurrently with bounded workers.
 with ThreadPoolExecutor(max_workers=8) as executor:
     rows = list(executor.map(
-        lambda item: scan_stock(item[0], item[1]),
+        lambda item: scan_stock(item[0], item[1], index_quotes.get("NIFTY 50", {}).get("direction", "UNAVAILABLE")),
         STOCKS,
     ))
 result = pd.DataFrame(rows)
@@ -455,7 +459,8 @@ result = pd.DataFrame(rows)
 # Keep the latest confirmed signal per stock until a fresh confirmed signal replaces it.
 if "retained_signals" not in st.session_state:
     st.session_state.retained_signals = []
-retained_by_symbol = {item["Symbol"]: item for item in st.session_state.retained_signals}
+nifty_direction = index_quotes.get("NIFTY 50", {}).get("direction", "UNAVAILABLE")
+retained_by_symbol = {item["Symbol"]: item for item in st.session_state.retained_signals if market_direction_allows_signal(item.get("Signal", ""), nifty_direction)}
 for _, candidate in result[result["Signal"].isin(["BUY", "SELL"])].iterrows():
     item = candidate.to_dict()
     retained_by_symbol[item["Symbol"]] = item
