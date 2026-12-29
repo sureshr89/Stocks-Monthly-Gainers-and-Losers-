@@ -8,11 +8,25 @@ from io import BytesIO
 from zoneinfo import ZoneInfo
 import pandas as pd
 import requests
-from scanner_logic import classify_index_direction
 
 IST = ZoneInfo("Asia/Kolkata")
 BASE_URL = "https://api.dhan.co/v2"
 INSTRUMENT_URL = "https://images.dhan.co/api-data/api-scrip-master.csv"
+
+
+def _classify_index_direction(ltp, day_open, previous_close):
+    """Classify index direction without importing scanner strategy code."""
+    try:
+        ltp, day_open, previous_close = map(float, (ltp, day_open, previous_close))
+    except (TypeError, ValueError):
+        return "UNAVAILABLE"
+    if not all(pd.notna(value) and value > 0 for value in (ltp, day_open, previous_close)):
+        return "UNAVAILABLE"
+    if ltp > day_open and ltp > previous_close:
+        return "BULLISH"
+    if ltp < day_open and ltp < previous_close:
+        return "BEARISH"
+    return "MIXED"
 
 _REQUEST_LOCK = threading.Lock()
 _LAST_REQUEST_AT = 0.0
@@ -241,7 +255,7 @@ def get_all_index_quotes():
             previous_close = float(ohlc["close"])
             if not all(value > 0 for value in (ltp, day_open, previous_close)):
                 raise ValueError("non-positive LTP/open/previous close")
-            direction = classify_index_direction(ltp, day_open, previous_close)
+            direction = _classify_index_direction(ltp, day_open, previous_close)
             quotes[name] = {
                 "ltp": ltp,
                 "open": day_open,
