@@ -12,11 +12,61 @@ from scanner_logic import (
     parse_constituents_csv,
     valid_stop_for_direction,
     has_consecutive_bars,
+    aggregate_completed_15m_candles,
     market_direction_allows_signal,
 )
 
 def candle(open_, high, low, close):
     return {"Open": open_, "High": high, "Low": low, "Close": close}
+
+
+class MCXTimeframeAggregationTests(unittest.TestCase):
+    def test_only_complete_contiguous_three_bar_groups_are_aggregated(self):
+        index = pd.date_range("2026-12-29 09:00", periods=7, freq="5min", tz="Asia/Kolkata")
+        frame = pd.DataFrame({
+            "Open": [100, 101, 102, 103, 104, 105, 106],
+            "High": [102, 103, 104, 105, 106, 107, 108],
+            "Low": [99, 100, 101, 102, 103, 104, 105],
+            "Close": [101, 102, 103, 104, 105, 106, 107],
+            "Volume": [10, 20, 30, 40, 50, 60, 70],
+        }, index=index)
+        result = aggregate_completed_15m_candles(frame)
+        self.assertEqual(len(result), 2)
+        self.assertEqual(result.iloc[0]["Open"], 100)
+        self.assertEqual(result.iloc[0]["High"], 104)
+        self.assertEqual(result.iloc[0]["Low"], 99)
+        self.assertEqual(result.iloc[0]["Close"], 103)
+        self.assertEqual(result.iloc[0]["Volume"], 60)
+        self.assertEqual(result.index[1], pd.Timestamp("2026-12-29 09:15", tz="Asia/Kolkata"))
+
+    def test_missing_five_minute_bar_discards_affected_fifteen_minute_group(self):
+        index = pd.DatetimeIndex([
+            pd.Timestamp("2026-12-29 09:00", tz="Asia/Kolkata"),
+            pd.Timestamp("2026-12-29 09:05", tz="Asia/Kolkata"),
+            pd.Timestamp("2026-12-29 09:15", tz="Asia/Kolkata"),
+            pd.Timestamp("2026-12-29 09:20", tz="Asia/Kolkata"),
+            pd.Timestamp("2026-12-29 09:25", tz="Asia/Kolkata"),
+        ])
+        frame = pd.DataFrame({
+            "Open": [100, 101, 103, 104, 105],
+            "High": [102, 103, 105, 106, 107],
+            "Low": [99, 100, 102, 103, 104],
+            "Close": [101, 102, 104, 105, 106],
+            "Volume": [10, 20, 40, 50, 60],
+        }, index=index)
+        result = aggregate_completed_15m_candles(frame)
+        self.assertEqual(len(result), 1)
+        self.assertEqual(result.index[0], pd.Timestamp("2026-12-29 09:15", tz="Asia/Kolkata"))
+
+    def test_incomplete_last_group_is_not_used(self):
+        index = pd.date_range("2026-12-29 09:00", periods=5, freq="5min", tz="Asia/Kolkata")
+        frame = pd.DataFrame({
+            "Open": [100] * 5, "High": [101] * 5, "Low": [99] * 5,
+            "Close": [100] * 5, "Volume": [10] * 5,
+        }, index=index)
+        result = aggregate_completed_15m_candles(frame)
+        self.assertEqual(len(result), 1)
+
 
 class MarketDirectionAlignmentTests(unittest.TestCase):
     def test_only_matching_stock_direction_is_allowed(self):
