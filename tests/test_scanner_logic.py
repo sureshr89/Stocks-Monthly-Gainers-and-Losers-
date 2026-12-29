@@ -13,6 +13,7 @@ from scanner_logic import (
     aggregate_completed_15m_candles,
     market_direction_allows_signal,
     select_mcx_option_contract,
+    select_next_mcx_option_expiry,
     calculate_option_position_size,
 )
 
@@ -30,6 +31,33 @@ class ReversalOnlyVolumePolicyTests(unittest.TestCase):
     def test_reversal_volume_below_175x_fails(self):
         self.assertFalse(confirm_breakout_volume([100] * 5, 174.99)[0])
 
+
+
+class MCXOptionExpiryTests(unittest.TestCase):
+    def test_expiry_today_is_skipped_for_next_listed_expiry(self):
+        from datetime import date
+        self.assertEqual(
+            select_next_mcx_option_expiry(["2026-12-29", "2026-12-30", "2027-01-05"], date(2026, 12, 29)),
+            "2026-12-30",
+        )
+
+    def test_tomorrow_expiry_is_selected_when_today_is_day_before_expiry(self):
+        from datetime import date
+        self.assertEqual(
+            select_next_mcx_option_expiry(["2026-12-30", "2027-01-05"], date(2026, 12, 29)),
+            "2026-12-30",
+        )
+
+    def test_skips_past_and_today_and_uses_nearest_future_expiry(self):
+        from datetime import date
+        self.assertEqual(
+            select_next_mcx_option_expiry(["2026-12-28", "2026-12-29", "2027-01-05", "2027-01-12"], date(2026, 12, 29)),
+            "2027-01-05",
+        )
+
+    def test_returns_none_when_no_future_expiry_exists(self):
+        from datetime import date
+        self.assertIsNone(select_next_mcx_option_expiry(["2026-12-28", "2026-12-29"], date(2026, 12, 29)))
 
 
 class MCXOptionSelectionTests(unittest.TestCase):
