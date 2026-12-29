@@ -269,18 +269,16 @@ st.markdown(
     [data-testid="stMetricValue"] { font-size: 1.22rem; line-height: 1.2; }
     h1 { font-size: 1.8rem !important; line-height: 1.4 !important; letter-spacing: -.035em; padding: .22rem 0 .42rem !important; margin: .18rem 0 .12rem !important; overflow: visible !important; }
     .brand-title { display: block; min-height: 2.5rem; line-height: 1.4 !important; padding: .12rem 0 .28rem !important; overflow: visible !important; font-weight: 850; background: linear-gradient(90deg,#22c55e 0%,#38bdf8 48%,#f59e0b 100%); -webkit-background-clip: text; background-clip: text; -webkit-text-fill-color: transparent; color: transparent; }
-    h2 { font-size: 1.12rem !important; letter-spacing: -.02em; margin: .45rem 0 .1rem !important; }
-    h3 { font-size: .96rem !important; }
+    h2 { font-size: 1.12rem !important; letter-spacing: -.02em; margin: .85rem 0 .12rem !important; padding-top: .28rem; }
+    h3 { font-size: .96rem !important; letter-spacing: -.01em; margin: .55rem 0 .12rem !important; }
     p, li, label, [data-testid="stCaptionContainer"] { font-size: .79rem; line-height: 1.42; }
     [data-testid="stAlert"] { padding: .55rem .75rem; }
-    .signal-buy, .signal-sell { border-radius: 13px; padding: 16px 18px; font-size: 1rem; font-weight: 850; margin: 9px 0; box-shadow: 0 0 0 1px rgba(255,255,255,.04); }
-    @keyframes buyPulse { 0%,100% { box-shadow: 0 0 0 1px rgba(34,197,94,.35), 0 0 8px rgba(34,197,94,.12); } 50% { box-shadow: 0 0 0 2px rgba(34,197,94,.9), 0 0 19px rgba(34,197,94,.55); } }
-    @keyframes sellPulse { 0%,100% { box-shadow: 0 0 0 1px rgba(239,68,68,.35), 0 0 8px rgba(239,68,68,.12); } 50% { box-shadow: 0 0 0 2px rgba(239,68,68,.9), 0 0 19px rgba(239,68,68,.55); } }
-    .signal-buy { animation: buyPulse 1.35s ease-in-out infinite; background: rgba(22,163,74,.17); border-width:2px; }
-    .signal-sell { animation: sellPulse 1.35s ease-in-out infinite; background: rgba(220,38,38,.17); border-width:2px; }
-    @media (prefers-reduced-motion: reduce) { .signal-buy, .signal-sell { animation: none; } }
-    .signal-buy { border: 1px solid #239b6a; background: rgba(35,155,106,.09); color: var(--text-color); }
-    .signal-sell { border: 1px solid #d65c5c; background: rgba(214,92,92,.09); color: var(--text-color); }
+    .signal-buy, .signal-sell { border-radius: 12px; padding: 13px 15px; font-size: .9rem; font-weight: 750; margin: 8px 0; box-shadow: none; line-height: 1.45; }
+    .signal-buy { border: 1px solid rgba(35,155,106,.72); background: rgba(35,155,106,.07); color: var(--text-color); }
+    .signal-sell { border: 1px solid rgba(214,92,92,.72); background: rgba(214,92,92,.07); color: var(--text-color); }
+    .signal-buy > div:first-child, .signal-sell > div:first-child { font-size: .88rem !important; line-height: 1.4; }
+    .signal-buy > div:nth-child(2), .signal-sell > div:nth-child(2), .signal-buy > div:nth-child(3), .signal-sell > div:nth-child(3), .signal-buy > div:nth-child(5), .signal-sell > div:nth-child(5) { font-size: .72rem !important; line-height: 1.45; }
+    .signal-buy > div:nth-child(4), .signal-sell > div:nth-child(4) { font-size: .82rem !important; line-height: 1.5; gap: 12px !important; }
     .index-neutral { border: 1px solid rgba(128,128,128,.35); background: var(--secondary-background-color); color: var(--text-color); border-radius: 9px; padding: 9px 11px; font-size: .82rem; font-weight: 700; margin: 5px 0; }
     hr { margin: .4rem 0 !important; }
     @media (max-width: 640px) {
@@ -332,7 +330,7 @@ st.markdown(
     """,
     unsafe_allow_html=True,
 )
-st.caption("Dhan market data · Index, NSE stock and MCX 5-minute signals")
+st.caption("LIVE MARKET DATA  ·  NSE + MCX  ·  60-SECOND REFRESH")
 
 st_autorefresh(interval=60_000, key="nifty50_reversal_refresh")
 now = datetime.now(IST)
@@ -353,8 +351,8 @@ def load_all_index_quotes():
     return get_all_index_quotes()
 
 
-st.subheader("INDEX PRICE DIRECTION · LIVE FILTER")
-st.caption("One batched Dhan quote · BULLISH when LTP is above today's open · BEARISH when below today's open")
+st.subheader("📊 INDEX · LIVE DIRECTION FILTER")
+st.caption("Live LTP versus today’s open · BULLISH above open · BEARISH below open")
 if time(9, 15) <= now.time().replace(tzinfo=None) < time(15, 30):
     try:
         index_quotes = load_all_index_quotes()
@@ -400,7 +398,7 @@ else:
 # entry/SL/target are index points, not option-premium prices.
 st.subheader("📊 INDICES · OPTIONS UNDERLYINGS")
 st.caption("NIFTY 50 · BANK NIFTY · SENSEX · FINNIFTY · MIDCPNIFTY")
-st.caption("5-minute completed reversal patterns only · own LTP vs today's open direction filter · no volume filter (spot index volume unavailable) · 1:2 target · latest 6 signals")
+st.caption("5-minute reversal candle · daily-open alignment · no spot-volume filter · 1:2 risk/reward · latest 6 signals")
 index_rows = [scan_index(name, index_quotes.get(name, {}).get("direction", "UNAVAILABLE")) for name in INDEX_NAMES]
 if "retained_index_signals" not in st.session_state:
     st.session_state.retained_index_signals = {}
@@ -505,8 +503,8 @@ def render_filter_summary(rows: list[dict]) -> None:
 
 
 st.subheader("🇮🇳 NSE · NIFTY 50")
-st.caption("Latest 6 qualified stock signals · retained until a fresh reversal signal replaces each stock")
-st.caption("NSE stocks: completed 5-minute reversal only · reversal-candle volume >1.75x prior-five average · NIFTY direction and own today's-open alignment")
+st.caption("Latest 6 qualified signals · retained until a newer qualified reversal replaces the instrument’s signal")
+st.caption("5-minute reversal candle · volume above 1.75× prior-five average · NIFTY direction and stock daily-open alignment")
 if top_signals.empty:
     st.info("No qualified NSE 5-minute reversal-candle signals right now.")
     render_filter_summary(result.to_dict("records"))
@@ -724,7 +722,7 @@ def scan_mcx_contract(contract: dict) -> dict:
 
 
 st.subheader("🟠 MCX · COMMODITIES")
-st.caption("15-minute completed reversal only · reversal-candle volume >1.75x prior-five average · structure-based stop · 1:2 target")
+st.caption("15-minute reversal candle · volume above 1.75× prior-five average · structure-based stop · 1:2 risk/reward")
 
 
 if mcx_session_active:
@@ -775,7 +773,7 @@ if mcx_session_active:
             if candidate["Signal"] in ("BUY", "SELL"):
                 st.session_state.retained_mcx_signals[candidate["Contract"]] = candidate
         mcx_signals = sorted(st.session_state.retained_mcx_signals.values(), key=lambda item: pd.to_datetime(item.get("Latest Completed Candle (IST)"), format="%d %b %Y %H:%M", errors="coerce"), reverse=True)
-        st.markdown("#### MCX BUY / SELL SIGNALS")
+        st.markdown("#### 🟠 MCX · FUTURES SIGNALS")
         if not mcx_signals:
             st.info("No qualified MCX 15-minute reversal-candle signals right now.")
 
