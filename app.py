@@ -810,7 +810,7 @@ if mcx_session_active:
         else:
             for suggestion in option_suggestions[:6]:
                 if suggestion.get("Status") == "READY":
-                    st.markdown(f'**{suggestion["Underlying"]} · BUY {suggest["Option Contract"]}** · expiry {suggest["Expiry"]}')
+                    st.markdown(f'**{suggestion["Underlying"]} · BUY {suggestion["Option Contract"]}** · expiry {suggest["Expiry"]}')
                     c1, c2, c3, c4 = st.columns(4)
                     c1.metric("Indicative entry", f'₹{suggestion["Entry"]:,.2f}')
                     c2.metric("Stop-loss", f'₹{suggestion["Stop Loss"]:,.2f}')
