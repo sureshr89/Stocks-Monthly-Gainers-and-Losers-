@@ -13,7 +13,7 @@ import streamlit.components.v1 as components
 from streamlit_autorefresh import st_autorefresh
 from dhan_data import get_dhan_client, get_dhan_history, get_mcx_front_contracts, get_mcx_history, get_mcx_option_expiries, get_mcx_option_chain, get_mcx_option_metadata, get_mcx_option_history, get_index_history, get_all_index_quotes
 
-from scanner_logic import (detect_reversal_setup, parse_constituents_csv, valid_stop_for_direction, confirm_breakout_volume, validate_ohlcv, has_consecutive_bars, validate_ohlc, market_direction_allows_signal, aggregate_completed_15m_candles, select_mcx_option_contract, calculate_option_position_size)
+from scanner_logic import (detect_reversal_setup, parse_constituents_csv, valid_stop_for_direction, confirm_breakout_volume, validate_ohlcv, has_consecutive_bars, validate_ohlc, market_direction_allows_signal, aggregate_completed_15m_candles, select_mcx_option_contract, calculate_option_position_size, select_next_mcx_option_expiry)
 
 st.set_page_config(
     page_title="Indices + NSE + MCX Trading Signals",
@@ -269,9 +269,16 @@ st.markdown(
     [data-testid="stMetricValue"] { font-size: 1.22rem; line-height: 1.2; }
     h1 { font-size: 1.8rem !important; line-height: 1.4 !important; letter-spacing: -.035em; padding: .22rem 0 .42rem !important; margin: .18rem 0 .12rem !important; overflow: visible !important; }
     .brand-title { display: block; min-height: 2.5rem; line-height: 1.4 !important; padding: .12rem 0 .28rem !important; overflow: visible !important; font-weight: 850; background: linear-gradient(90deg,#22c55e 0%,#38bdf8 48%,#f59e0b 100%); -webkit-background-clip: text; background-clip: text; -webkit-text-fill-color: transparent; color: transparent; }
-    h2 { font-size: 1.12rem !important; letter-spacing: -.02em; margin: .85rem 0 .12rem !important; padding-top: .28rem; }
-    h3 { font-size: .96rem !important; letter-spacing: -.01em; margin: .55rem 0 .12rem !important; }
-    p, li, label, [data-testid="stCaptionContainer"] { font-size: .79rem; line-height: 1.42; }
+    /* One heading scale across Streamlit subheaders and Markdown headings. */
+    h2, h3, h4, [data-testid="stHeading"] h2, [data-testid="stHeading"] h3, [data-testid="stHeading"] h4 {
+      font-size: 1rem !important; font-weight: 750 !important; line-height: 1.35 !important;
+      letter-spacing: -.015em; margin: .72rem 0 .16rem !important; padding-top: .12rem;
+    }
+    [data-testid="stMarkdownContainer"], [data-testid="stMarkdownContainer"] p,
+    [data-testid="stCaptionContainer"], p, li, label {
+      font-size: .80rem; line-height: 1.45;
+    }
+    [data-testid="stCaptionContainer"] { color: var(--text-color); opacity: .78; }
     [data-testid="stAlert"] { padding: .55rem .75rem; }
     .signal-buy, .signal-sell { border-radius: 12px; padding: 13px 15px; font-size: .9rem; font-weight: 750; margin: 8px 0; box-shadow: none; line-height: 1.45; }
     .signal-buy { border: 1px solid rgba(35,155,106,.72); background: rgba(35,155,106,.07); color: var(--text-color); }
@@ -717,7 +724,12 @@ def scan_mcx_contract(contract: dict) -> dict:
             "Reason": f"{reason}; 15-minute reversal-candle volume passed; reversal candle alone qualifies"})
         return result
     except Exception as exc:
-        result.update({"Signal": "NO DATA", "Feed Status": "ERROR", "Reason": f"MCX Dhan history unavailable: {str(exc)[:160]}"})
+        error_text = str(exc)
+        if "DH-901" in error_text or "Invalid_Authentication" in error_text or "invalid or expired" in error_text.lower():
+            reason = "Dhan authentication failed (DH-901): renew DHAN_ACCESS_TOKEN in Streamlit Secrets, then restart the app."
+        else:
+            reason = f"MCX Dhan history unavailable: {type(exc).__name__}: {error_text[:100]}"
+        result.update({"Signal": "NO DATA", "Feed Status": "ERROR", "Reason": reason})
         return result
 
 
