@@ -13,7 +13,7 @@ import streamlit.components.v1 as components
 from streamlit_autorefresh import st_autorefresh
 from dhan_data import get_dhan_client, get_dhan_history, get_mcx_front_contracts, get_mcx_history, get_index_history, get_all_index_quotes
 
-from scanner_logic import (detect_reversal_setup, confirm_immediate_breakout, parse_constituents_csv, valid_stop_for_direction, confirm_breakout_volume, confirm_either_volume, validate_ohlcv, has_consecutive_bars, validate_ohlc, market_direction_allows_signal, aggregate_completed_15m_candles)
+from scanner_logic import (detect_reversal_setup, parse_constituents_csv, valid_stop_for_direction, confirm_breakout_volume, validate_ohlcv, has_consecutive_bars, validate_ohlc, market_direction_allows_signal, aggregate_completed_15m_candles)
 
 st.set_page_config(
     page_title="Indices + NSE + MCX Trading Signals",
@@ -503,13 +503,13 @@ def render_filter_summary(rows: list[dict]) -> None:
 
 
 st.subheader("🇮🇳 NSE · NIFTY 50")
-st.caption("Latest 6 confirmed stock signals · retained until a fresh confirmed signal replaces each stock")
-st.caption("NSE stocks: 5-minute reversal + immediate 1-minute confirmation · either timeframe can satisfy the 1.75x volume test · NIFTY direction and own today's-open alignment")
+st.caption("Latest 6 qualified stock signals · retained until a fresh confirmed signal replaces each stock")
+st.caption("NSE stocks: completed 5-minute reversal only · reversal-candle volume >1.75x prior-five average · NIFTY direction and own today's-open alignment")
 if top_signals.empty:
-    st.info("No qualified NSE 5m reversal + immediate 1m confirmation signals right now.")
+    st.info("No qualified NSE 5-minute reversal-candle signals right now.")
     render_filter_summary(result.to_dict("records"))
 else:
-    st.caption(f"Showing {min(len(top_signals), 6)} latest confirmed NIFTY 50 stock signals")
+    st.caption(f"Showing {min(len(top_signals), 6)} latest NIFTY 50 stock signals")
     for rank, (_, signal) in enumerate(top_signals.head(6).iterrows(), start=1):
         is_buy = signal["Signal"] == "BUY"
         css_class = "signal-buy" if is_buy else "signal-sell"
@@ -522,7 +522,7 @@ else:
             f'<div style="font-size:11px;opacity:.78;margin:4px 0">{signal["Signal Name"]} · {signal["Signal Time (IST)"]}</div>'
             f'<div style="font-size:11px;font-weight:700">{move_line}</div>'
             f'<div style="display:flex;flex-wrap:wrap;gap:14px"><b>ENTRY ₹{signal["Entry"]:,.2f}</b><b>SL ₹{signal["Stop Loss"]:,.2f}</b><b>TARGET ₹{signal["Exit / Target (1:2)"]:,.2f}</b></div>'
-            f'<div style="font-size:11px;margin-top:4px">QTY {int(signal["Position Size (shares)"])} shares · Vol {signal["Volume vs avg prior 5x"]:.2f}× · Age {signal["Signal Age (min)"]:.1f} min</div></div>',
+            f'<div style="font-size:11px;margin-top:4px">QTY {int(signal["Position Size (shares)"])} shares · Reversal vol {signal["Volume vs avg prior 5x"]:.2f}× · Age {signal["Signal Age (min)"]:.1f} min</div></div>',
             unsafe_allow_html=True,
         )
 
@@ -555,26 +555,19 @@ def load_mcx_history(security_id: str):
 
 def scan_mcx_contract(contract: dict) -> dict:
     now = datetime.now(IST)
-    result = {
-        "Instrument": contract["Instrument"], "Contract": contract["Contract"],
-        "Expiry": str(contract["Expiry"]), "Signal": "NO SIGNAL", "Pattern": "—",
-        "Timeframe": "15m reversal + 5m confirmation", "Entry": None, "Stop Loss": None, "Target": None,
-        "Signal Age (min)": None, "Volume vs avg prior 5x": None,
-        "Feed Status": "NO DATA", "Latest Completed Candle (IST)": None,
-        "Reason": "No completed 15-minute reversal and immediate 5-minute confirmation",
-        "Pattern Volume OK": None, "Breakout Volume OK": None,
-        "Pattern Candle (IST)": None, "Pattern OHLC": None,
-        "Confirmation Candle (IST)": None, "Confirmation OHLC": None,
-        "Today Open": None, "LTP": None,
-    }
+    result = {"Instrument": contract["Instrument"], "Contract": contract["Contract"], "Expiry": str(contract["Expiry"]),
+        "Signal": "NO SIGNAL", "Pattern": "—", "Timeframe": "15m reversal only", "Entry": None, "Stop Loss": None,
+        "Target": None, "Signal Age (min)": None, "Volume vs avg prior 5x": None, "Feed Status": "NO DATA",
+        "Latest Completed Candle (IST)": None, "Reason": "No qualified completed 15-minute reversal pattern",
+        "Pattern Volume OK": None, "Pattern Volume vs prior 5x": None,
+        "Pattern Candle (IST)": None, "Pattern OHLC": None, "Today Open": None, "LTP": None}
     try:
         five_min = load_mcx_history(str(contract["Security ID"]))
         if five_min is None or five_min.empty:
             result.update({"Signal": "NO DATA", "Feed Status": "NO DATA", "Reason": "Dhan returned no usable completed 5-minute candles"})
             return result
         result["Feed Status"] = "CONNECTED"
-        today = now.date()
-        today_5m = five_min[[ts.date() == today for ts in five_min.index]].copy()
+        today_5m = five_min[[ts.date() == now.date() for ts in five_min.index]].copy()
         if today_5m.empty or today_5m.index[0].time().replace(tzinfo=None) != time(9, 0):
             result.update({"Signal": "FILTERED", "Reason": "MCX 09:00 opening candle unavailable; daily-open alignment cannot be verified"})
             return result
@@ -582,92 +575,56 @@ def scan_mcx_contract(contract: dict) -> dict:
         result["Today Open"] = commodity_open
         result["LTP"] = float(today_5m["Close"].iloc[-1])
         result["Latest Completed Candle (IST)"] = (five_min.index[-1] + pd.Timedelta("5min")).strftime("%d %b %Y %H:%M")
-
         fifteen_min = aggregate_completed_15m_candles(today_5m)
         if len(fifteen_min) < 6:
             result.update({"Signal": "NO DATA", "Reason": f"Only {len(fifteen_min)} complete 15-minute candles are available; six are required"})
             return result
-        recent_15m = fifteen_min.iloc[-6:]
-        if any(ts.date() != today for ts in recent_15m.index) or not has_consecutive_bars(recent_15m.index, 15):
+        recent = fifteen_min.iloc[-6:]
+        if any(ts.date() != now.date() for ts in recent.index) or not has_consecutive_bars(recent.index, 15):
             result.update({"Signal": "FILTERED", "Reason": "The latest six 15-minute setup/volume candles must be consecutive and belong to today's MCX session"})
             return result
-
-        # The latest complete 15-minute candle is the reversal candle. Its
-        # immediate next 5-minute candle (not a later 5-minute candle) confirms it.
         pattern_start = fifteen_min.index[-1]
         pattern_end = pattern_start + pd.Timedelta("15min")
-        confirmation_start = pattern_end
-        if confirmation_start not in today_5m.index:
-            result.update({"Signal": "NO SIGNAL", "Reason": "Waiting for the immediate 5-minute candle after the 15-minute reversal to complete"})
-            return result
-        confirmation = today_5m.loc[confirmation_start]
         pattern_bar = fifteen_min.iloc[-1]
         p3, p2, p1 = [fifteen_min.iloc[i] for i in (-4, -3, -2)]
-        confirmation_end = confirmation_start + pd.Timedelta("5min")
         result["Pattern Candle (IST)"] = pattern_start.strftime("%d %b %Y %H:%M")
         result["Pattern OHLC"] = candle_ohlc_text(pattern_bar)
-        result["Confirmation Candle (IST)"] = confirmation_start.strftime("%d %b %Y %H:%M")
-        result["Confirmation OHLC"] = candle_ohlc_text(confirmation)
-        result["Signal Age (min)"] = round(max(0.0, (pd.Timestamp.now(tz=IST) - confirmation_end).total_seconds() / 60), 1)
-
+        result["Signal Age (min)"] = round(max(0.0, (pd.Timestamp.now(tz=IST) - pattern_end).total_seconds() / 60), 1)
         setup = detect_reversal_setup(p3, p2, p1, pattern_bar)
         if setup is None:
             return result
         pattern, direction, stop, reason = setup
         result["Pattern"] = pattern
-        close = float(confirmation["Close"])
-        if not confirm_immediate_breakout(direction, close, float(pattern_bar["Close"])):
-            result.update({"Signal": "FILTERED", "Reason": f"15-minute {pattern} rejected: immediate 5-minute confirmation close did not finish strictly {'above' if direction == 'BUY' else 'below'} the 15-minute reversal close"})
+        prior_volumes = pd.to_numeric(fifteen_min["Volume"].iloc[-6:-1], errors="coerce")
+        volume_ok, volume_ratio = confirm_breakout_volume(prior_volumes, pattern_bar["Volume"])
+        result["Pattern Volume OK"] = volume_ok
+        result["Pattern Volume vs prior 5x"] = round(volume_ratio, 2) if volume_ratio is not None else None
+        result["Volume vs avg prior 5x"] = result["Pattern Volume vs prior 5x"]
+        if not volume_ok:
+            result.update({"Signal": "FILTERED", "Reason": f"15-minute {pattern} rejected: reversal-candle volume must be strictly above 1.75x the average of its five preceding completed 15-minute candles"})
             return result
-        if direction == "BUY" and close <= commodity_open:
-            result.update({"Signal": "FILTERED", "Reason": "BUY blocked: 5-minute confirmation close must be above today's MCX open"})
+        entry = float(pattern_bar["Close"])
+        if (direction == "BUY" and entry <= commodity_open) or (direction == "SELL" and entry >= commodity_open):
+            result.update({"Signal": "FILTERED", "Reason": f"{direction} blocked: 15-minute reversal close is on the wrong side of today's MCX open"})
             return result
-        if direction == "SELL" and close >= commodity_open:
-            result.update({"Signal": "FILTERED", "Reason": "SELL blocked: 5-minute confirmation close must be below today's MCX open"})
+        if not valid_stop_for_direction(direction, entry, stop):
+            result.update({"Signal": "INVALID SETUP", "Reason": "15-minute pattern stop-loss is on the wrong side of the reversal close"})
             return result
-
-        # Compare the 15-minute reversal volume with its five preceding 15m
-        # candles, and the 5-minute confirmation volume with its five preceding
-        # 5m candles. Either independent test may qualify the setup.
-        pattern_prior_volumes = pd.to_numeric(fifteen_min["Volume"].iloc[-6:-1], errors="coerce")
-        pattern_volume_ok, pattern_volume_multiple = confirm_breakout_volume(pattern_prior_volumes, pattern_bar["Volume"])
-        confirmation_position = today_5m.index.get_loc(confirmation_start)
-        if isinstance(confirmation_position, slice) or confirmation_position < 5:
-            result.update({"Signal": "FILTERED", "Reason": "Five preceding completed 5-minute candles are unavailable for confirmation-volume validation"})
-            return result
-        if not has_consecutive_bars(today_5m.index[confirmation_position - 5:confirmation_position + 1], 5):
-            result.update({"Signal": "FILTERED", "Reason": "The immediate 5-minute confirmation and its five volume-baseline candles must be consecutive"})
-            return result
-        confirmation_prior_volumes = pd.to_numeric(today_5m["Volume"].iloc[confirmation_position - 5:confirmation_position], errors="coerce")
-        breakout_volume_ok, confirmation_volume_multiple = confirm_breakout_volume(confirmation_prior_volumes, confirmation["Volume"])
-        result["Pattern Volume OK"] = pattern_volume_ok
-        result["Breakout Volume OK"] = breakout_volume_ok
-        if not confirm_either_volume(pattern_volume_ok, breakout_volume_ok):
-            result.update({"Signal": "FILTERED", "Reason": "Neither the 15-minute reversal nor immediate 5-minute confirmation volume exceeded 1.75x its own preceding-five-candle average"})
-            return result
-        if not valid_stop_for_direction(direction, close, stop):
-            result.update({"Signal": "INVALID SETUP", "Reason": "15-minute pattern stop-loss is on the wrong side of the 5-minute confirmation entry"})
-            return result
-        risk = abs(close - float(stop))
+        risk = abs(entry - float(stop))
         if risk <= 0:
-            result.update({"Signal": "INVALID SETUP", "Reason": "Confirmation entry and 15-minute pattern stop-loss are equal"})
+            result.update({"Signal": "INVALID SETUP", "Reason": "15-minute reversal close and pattern stop-loss are equal"})
             return result
-        ratios = [value for value in (pattern_volume_multiple, confirmation_volume_multiple) if value is not None]
-        result.update({
-            "Signal": direction, "Entry": round(close, 2), "Stop Loss": round(float(stop), 2),
-            "Target": round(close + 2 * risk if direction == "BUY" else close - 2 * risk, 2),
-            "Volume vs avg prior 5x": round(max(ratios), 2) if ratios else None,
-            "Reason": f"{reason}; 15-minute reversal confirmed by immediate 5-minute close",
-        })
+        result.update({"Signal": direction, "Entry": round(entry, 2), "Stop Loss": round(float(stop), 2),
+            "Target": round(entry + 2 * risk if direction == "BUY" else entry - 2 * risk, 2),
+            "Reason": f"{reason}; 15-minute reversal-candle volume confirmed; no confirmation candle required"})
         return result
     except Exception as exc:
         result.update({"Signal": "NO DATA", "Feed Status": "ERROR", "Reason": f"MCX Dhan history unavailable: {str(exc)[:160]}"})
         return result
 
 
-
 st.subheader("🟠 MCX · COMMODITIES")
-st.caption("15-minute completed reversal + immediate 5-minute close confirmation · volume-confirmed · structure-based stop · 1:2 target")
+st.caption("15-minute completed reversal only · reversal-candle volume >1.75x prior-five average · structure-based stop · 1:2 target")
 
 
 if mcx_session_active:
@@ -713,7 +670,7 @@ if mcx_session_active:
         mcx_signals = sorted(st.session_state.retained_mcx_signals.values(), key=lambda item: pd.to_datetime(item.get("Latest Completed Candle (IST)"), format="%d %b %Y %H:%M", errors="coerce"), reverse=True)
         st.markdown("#### MCX BUY / SELL SIGNALS")
         if not mcx_signals:
-            st.info("No qualified MCX 5-minute signals right now.")
+            st.info("No qualified MCX 15-minute reversal-candle signals right now.")
 
             render_filter_summary(mcx_rows)
         else:
@@ -728,7 +685,7 @@ if mcx_session_active:
                     f'<div style="font-size:11px;opacity:.78;margin:4px 0">{signal["Pattern"]} · 15m reversal + 5m confirmation · Age {signal["Signal Age (min)"]:.1f} min</div>'
                     f'<div style="font-size:11px;font-weight:700">{move_line}</div>'
                     f'<div style="display:flex;flex-wrap:wrap;gap:14px"><b>ENTRY ₹{signal["Entry"]:,.2f}</b><b>SL ₹{signal["Stop Loss"]:,.2f}</b><b>TARGET ₹{signal["Target"]:,.2f}</b></div>'
-                    f'<div style="font-size:11px;margin-top:4px">Breakout volume {signal["Volume vs avg prior 5x"]:.2f}× · 5m confirmed {signal["Confirmation Candle (IST)"]} IST</div></div>',
+                    f'<div style="font-size:11px;margin-top:4px">Reversal volume {signal["Volume vs avg prior 5x"]:.2f}× · {signal["Pattern Candle (IST)"]} IST</div></div>',
                     unsafe_allow_html=True,
                 )
     except Exception as exc:
