@@ -23,7 +23,6 @@ st.set_page_config(
 
 # Official NSE Indices Nifty 50 constituent CSV; cached for 24 hours.
 NIFTY50_CONSTITUENTS_URL = "https://www.niftyindices.com/IndexConstituent/ind_nifty50list.csv"
-MIN_BREADTH_COVERAGE = 50  # Require all 50 constituents on one common completed 5-minute bar.
 
 
 @st.cache_data(ttl=24 * 60 * 60, show_spinner=False)
@@ -414,7 +413,7 @@ else:
 # entry/SL/target are index points, not option-premium prices.
 st.subheader("📊 INDICES · OPTIONS UNDERLYINGS")
 st.caption("NIFTY 50 · BANK NIFTY · SENSEX · FINNIFTY · MIDCPNIFTY")
-st.caption("5-minute completed index candles · own LTP/open/previous-close direction filter · no volume filter (spot index volume unavailable) · 1:2 target · max 10 signals")
+st.caption("5-minute completed index candles · own LTP/open/previous-close direction filter · no volume filter (spot index volume unavailable) · 1:2 target · latest 6 signals")
 index_rows = [scan_index(name, index_quotes.get(name, {}).get("direction", "UNAVAILABLE")) for name in INDEX_NAMES]
 if "retained_index_signals" not in st.session_state:
     st.session_state.retained_index_signals = {}
@@ -423,7 +422,8 @@ for candidate in index_rows:
         st.session_state.retained_index_signals[candidate["Index"]] = candidate
 index_signals = sorted(st.session_state.retained_index_signals.values(), key=lambda item: pd.to_datetime(item.get("Latest Completed Candle (IST)"), format="%d %b %Y %H:%M", errors="coerce"), reverse=True)
 if index_signals:
-    for rank, signal in enumerate(index_signals, start=1):
+    st.caption(f"Showing {min(len(index_signals), 6)} latest confirmed index signals")
+    for rank, signal in enumerate(index_signals[:6], start=1):
         is_buy = signal["Signal"] == "BUY"
         css_class = "signal-buy" if is_buy else "signal-sell"
         st.markdown(
@@ -506,13 +506,14 @@ def render_filter_summary(rows: list[dict]) -> None:
 
 
 st.subheader("🇮🇳 NSE · NIFTY 50")
-st.caption("Latest confirmed setup per stock · retained until a fresh confirmed signal replaces it")
+st.caption("Latest 6 confirmed stock signals · retained until a fresh confirmed signal replaces each stock")
 st.caption("NSE feed: individual NIFTY 50 stock candles · own open and previous-close confirmation")
 if top_signals.empty:
     st.info("No qualified NSE 5-minute signals right now.")
     render_filter_summary(result.to_dict("records"))
 else:
-    for rank, (_, signal) in enumerate(top_signals.iterrows(), start=1):
+    st.caption(f"Showing {min(len(top_signals), 6)} latest confirmed NIFTY 50 stock signals")
+    for rank, (_, signal) in enumerate(top_signals.head(6).iterrows(), start=1):
         is_buy = signal["Signal"] == "BUY"
         css_class = "signal-buy" if is_buy else "signal-sell"
         display_signal = "BUY" if is_buy else "SELL"
@@ -687,7 +688,8 @@ if mcx_session_active:
 
             render_filter_summary(mcx_rows)
         else:
-            for rank, signal in enumerate(mcx_signals, start=1):
+            st.caption(f"Showing {min(len(mcx_signals), 6)} latest confirmed MCX signals")
+            for rank, signal in enumerate(mcx_signals[:6], start=1):
                 css_class = "signal-buy" if signal["Signal"] == "BUY" else "signal-sell"
                 st.markdown(
                     f'<div class="{css_class}"><div style="display:flex;justify-content:space-between;gap:8px"><b>#{rank} · {signal["Instrument"]} ({signal["Contract"]})</b><b>{signal["Signal"]}</b></div>'
@@ -700,7 +702,7 @@ if mcx_session_active:
         st.error(f"Dhan MCX live data unavailable: {type(exc).__name__}: {str(exc)[:220]}")
         st.caption("The MCX panel retries automatically. NSE scanning continues independently.")
 else:
-    mcx_signals = sorted(st.session_state.get("retained_mcx_signals", {}).values(), key=lambda item: pd.to_datetime(item.get("Latest Completed Candle (IST)"), format="%d %b %Y %H:%M", errors="coerce"), reverse=True)
+    mcx_signals = sorted(st.session_state.get("retained_mcx_signals", {}).values(), key=lambda item: pd.to_datetime(item.get("Latest Completed Candle (IST)"), format="%d %b %Y %H:%M", errors="coerce"), reverse=True)[:6]
     st.markdown("#### MCX BUY / SELL SIGNALS")
     st.info("MCX scanner is outside its 09:00–21:30 IST operating window.")
 
