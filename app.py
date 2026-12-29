@@ -776,52 +776,67 @@ index_sound_ids = [
 sound_signal_ids = json.dumps(index_sound_ids + nse_sound_ids + mcx_sound_ids)
 sound_html = f"""
 <div style="font-family:Arial,sans-serif;color:var(--text-color);display:flex;align-items:center;gap:10px;flex-wrap:wrap">
-  <button id="sound-enable" style="padding:7px 12px;border-radius:7px;border:1px solid #299764;background:#123b2b;color:#fff;cursor:pointer">Enable signal sound</button>
+  <button id="sound-enable" style="padding:7px 12px;border-radius:7px;border:1px solid #299764;background:#123b2b;color:#fff;cursor:pointer">Enable / test sound</button>
   <button id="sound-disable" style="padding:7px 12px;border-radius:7px;border:1px solid #888;background:transparent;color:var(--text-color);cursor:pointer">Disable</button>
-  <span id="sound-status" style="font-size:12px">Sound alerts off</span>
+  <span id="sound-status" style="font-size:12px">Tap Enable / test sound to allow alerts</span>
 </div>
 <script>
 (() => {{
   const ids = {sound_signal_ids};
   const enabledKey = "marketpulse_signal_sound_enabled";
   const seenKey = "marketpulse_seen_signal_ids";
-  let enabled = localStorage.getItem(enabledKey) === "1";
   const status = document.getElementById("sound-status");
   const enable = document.getElementById("sound-enable");
   const disable = document.getElementById("sound-disable");
+  let storage;
+  try {{ storage = window.parent.localStorage; void storage.length; }}
+  catch (e) {{ try {{ storage = window.localStorage; void storage.length; }} catch (ignored) {{ storage = null; }} }}
+  function read(key) {{ try {{ return storage ? storage.getItem(key) : null; }} catch (e) {{ return null; }} }}
+  function write(key, value) {{ try {{ if (storage) storage.setItem(key, value); }} catch (e) {{ }} }}
+  let enabled = read(enabledKey) === "1";
   let audio = null;
-  function beep() {{
+  async function beep() {{
     try {{
-      audio = audio || new (window.AudioContext || window.webkitAudioContext)();
-      if (audio.state === "suspended") audio.resume();
-      const now = audio.currentTime;
-      [0, 0.22].forEach((offset) => {{
+      const AudioCtor = window.AudioContext || window.webkitAudioContext;
+      if (!AudioCtor) throw new Error("Web Audio is not supported");
+      audio = audio || new AudioCtor();
+      if (audio.state !== "running") await audio.resume();
+      const now = audio.currentTime + 0.03;
+      [0, 0.24].forEach((offset) => {{
         const osc = audio.createOscillator();
         const gain = audio.createGain();
         osc.type = "sine"; osc.frequency.value = 880;
         gain.gain.setValueAtTime(0.0001, now + offset);
-        gain.gain.exponentialRampToValueAtTime(0.45, now + offset + 0.02);
-        gain.gain.exponentialRampToValueAtTime(0.0001, now + offset + 0.16);
+        gain.gain.exponentialRampToValueAtTime(0.32, now + offset + 0.025);
+        gain.gain.exponentialRampToValueAtTime(0.0001, now + offset + 0.20);
         osc.connect(gain); gain.connect(audio.destination);
-        osc.start(now + offset); osc.stop(now + offset + 0.17);
+        osc.start(now + offset); osc.stop(now + offset + 0.21);
       }});
-    }} catch (e) {{ status.textContent = "Sound unavailable in this browser"; }}
+      return true;
+    }} catch (e) {{
+      status.textContent = "Tap Enable / test sound again · " + (e.message || "audio blocked");
+      return false;
+    }}
   }}
-  function showStatus() {{ status.textContent = enabled ? "Sound alerts ON · Indices + NSE + MCX" : "Sound alerts off"; }}
-  enable.addEventListener("click", () => {{
-    enabled = true; localStorage.setItem(enabledKey, "1"); showStatus(); beep();
+  function showStatus(message) {{
+    status.textContent = message || (enabled ? "Sound alerts ON · Indices + NSE + MCX" : "Sound alerts off");
+  }}
+  enable.addEventListener("click", async () => {{
+    enabled = true; write(enabledKey, "1");
+    const ok = await beep();
+    showStatus(ok ? "Sound test played · Alerts ON" : "Sound permission needed · Tap again");
   }});
   disable.addEventListener("click", () => {{
-    enabled = false; localStorage.setItem(enabledKey, "0"); showStatus();
+    enabled = false; write(enabledKey, "0"); showStatus("Sound alerts off");
   }});
-  let previous = [];
-  try {{ previous = JSON.parse(localStorage.getItem(seenKey) || "null"); }} catch (e) {{}}
+  let previous = null;
+  try {{ previous = JSON.parse(read(seenKey) || "null"); }} catch (e) {{ previous = null; }}
   if (Array.isArray(previous)) {{
     const old = new Set(previous);
     const hasNew = ids.some(id => !old.has(id));
     if (enabled && hasNew) beep();
   }}
-  localStorage.setItem(seenKey, JSON.stringify(ids));
+  write(seenKey, JSON.stringify(ids));
   showStatus();
 }})();
 </script>
