@@ -421,7 +421,7 @@ if "retained_index_signals" not in st.session_state:
 for candidate in index_rows:
     if candidate["Signal"] in ("BUY", "SELL"):
         st.session_state.retained_index_signals[candidate["Index"]] = candidate
-index_signals = sorted(st.session_state.retained_index_signals.values(), key=lambda item: item.get("Latest Completed Candle (IST)") or "", reverse=True)
+index_signals = sorted(st.session_state.retained_index_signals.values(), key=lambda item: pd.to_datetime(item.get("Latest Completed Candle (IST)"), format="%d %b %Y %H:%M", errors="coerce"), reverse=True)
 if index_signals:
     for rank, signal in enumerate(index_signals, start=1):
         is_buy = signal["Signal"] == "BUY"
@@ -680,7 +680,7 @@ if mcx_session_active:
         for candidate in mcx_rows:
             if candidate["Signal"] in ("BUY", "SELL"):
                 st.session_state.retained_mcx_signals[candidate["Contract"]] = candidate
-        mcx_signals = sorted(st.session_state.retained_mcx_signals.values(), key=lambda item: item.get("Latest Completed Candle (IST)") or "", reverse=True)
+        mcx_signals = sorted(st.session_state.retained_mcx_signals.values(), key=lambda item: pd.to_datetime(item.get("Latest Completed Candle (IST)"), format="%d %b %Y %H:%M", errors="coerce"), reverse=True)
         st.markdown("#### MCX BUY / SELL SIGNALS")
         if not mcx_signals:
             st.info("No qualified MCX 5-minute signals right now.")
@@ -700,7 +700,7 @@ if mcx_session_active:
         st.error(f"Dhan MCX live data unavailable: {type(exc).__name__}: {str(exc)[:220]}")
         st.caption("The MCX panel retries automatically. NSE scanning continues independently.")
 else:
-    mcx_signals = sorted(st.session_state.get("retained_mcx_signals", {}).values(), key=lambda item: item.get("Latest Completed Candle (IST)") or "", reverse=True)
+    mcx_signals = sorted(st.session_state.get("retained_mcx_signals", {}).values(), key=lambda item: pd.to_datetime(item.get("Latest Completed Candle (IST)"), format="%d %b %Y %H:%M", errors="coerce"), reverse=True)
     st.markdown("#### MCX BUY / SELL SIGNALS")
     st.info("MCX scanner is outside its 09:00–21:30 IST operating window.")
 
