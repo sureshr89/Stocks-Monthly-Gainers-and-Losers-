@@ -27,8 +27,8 @@ MIN_EXPIRY_DAYS = 7
 INDEX_NAMES = list(INDEX_SECURITY_IDS)
 
 
-st.set_page_config(page_title="NSE Index Options", page_icon="📊", layout="wide")
-st.title("NSE INDEX OPTIONS · CE / PE")
+st.set_page_config(page_title="Index Options", page_icon="📊", layout="wide")
+st.title("INDEX OPTIONS · NSE + BSE · CE / PE")
 st.caption(
     "Completed 5-minute spot-index reversal → liquid ATM/ITM option → premium-based "
     "entry, structural stop-loss and 1:2 target. Suggestions only; no orders are placed."
@@ -183,7 +183,11 @@ def scan_spot_signal(index_name: str, market_direction: str) -> dict:
     if any((recent.index[i] - recent.index[i - 1]) != pd.Timedelta(minutes=5) for i in range(1, len(recent))):
         result.update(Signal="FILTERED", Reason="Recent reversal context contains a missing 5-minute candle")
         return result
-    setup = detect_reversal_setup(today.iloc[-4], today.iloc[-3], today.iloc[-2], today.iloc[-1])
+    try:
+        setup = detect_reversal_setup(today.iloc[-4], today.iloc[-3], today.iloc[-2], today.iloc[-1])
+    except (TypeError, ValueError, KeyError) as exc:
+        result.update(Signal="INVALID DATA", Reason=f"Reversal candle validation failed: {type(exc).__name__}")
+        return result
     if setup is None:
         return result
     pattern, direction, spot_stop, reason = setup
