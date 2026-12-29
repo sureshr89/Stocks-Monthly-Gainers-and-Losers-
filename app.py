@@ -400,7 +400,7 @@ else:
 # entry/SL/target are index points, not option-premium prices.
 st.subheader("📊 INDICES · OPTIONS UNDERLYINGS")
 st.caption("NIFTY 50 · BANK NIFTY · SENSEX · FINNIFTY · MIDCPNIFTY")
-st.caption("5-minute reversal patterns + immediate next 1-minute confirmation · own LTP vs today's open direction filter · no volume filter (spot index volume unavailable) · 1:2 target · latest 6 signals")
+st.caption("5-minute completed reversal patterns only · own LTP vs today's open direction filter · no volume filter (spot index volume unavailable) · 1:2 target · latest 6 signals")
 index_rows = [scan_index(name, index_quotes.get(name, {}).get("direction", "UNAVAILABLE")) for name in INDEX_NAMES]
 if "retained_index_signals" not in st.session_state:
     st.session_state.retained_index_signals = {}
@@ -415,7 +415,7 @@ for candidate in index_rows:
         st.session_state.retained_index_signals[candidate["Index"]] = candidate
 index_signals = sorted(st.session_state.retained_index_signals.values(), key=lambda item: pd.to_datetime(item.get("Latest Completed Candle (IST)"), format="%d %b %Y %H:%M", errors="coerce"), reverse=True)
 if index_signals:
-    st.caption(f"Showing {min(len(index_signals), 6)} latest confirmed index signals")
+    st.caption(f"Showing {min(len(index_signals), 6)} latest index reversal signals")
     for rank, signal in enumerate(index_signals[:6], start=1):
         is_buy = signal["Signal"] == "BUY"
         css_class = "signal-buy" if is_buy else "signal-sell"
@@ -431,7 +431,7 @@ if index_signals:
             unsafe_allow_html=True,
         )
 else:
-    st.info("No qualified index signals right now. A valid 5-minute reversal, immediate 1-minute close confirmation, and alignment with that index's own LTP versus today's open are required.")
+    st.info("No qualified index signals right now. A valid completed 5-minute reversal pattern and alignment with that index's own LTP versus today's open are required.")
     rejected = [f'{row["Index"]}: {row["Reason"]}' for row in index_rows if row["Signal"] not in ("NO SIGNAL", "OUTSIDE SESSION")]
     if rejected:
         st.caption(" · ".join(rejected[:3]))
@@ -445,7 +445,7 @@ with ThreadPoolExecutor(max_workers=8) as executor:
     ))
 result = pd.DataFrame(rows)
 
-# Keep the latest confirmed signal per stock until a fresh confirmed signal replaces it.
+# Keep the latest qualified reversal-candle signal per stock until a fresh one replaces it.
 if "retained_signals" not in st.session_state:
     st.session_state.retained_signals = []
 nifty_direction = index_quotes.get("NIFTY 50", {}).get("direction", "UNAVAILABLE")
@@ -478,7 +478,7 @@ def filter_category(row: dict) -> str:
     if "missing inside" in reason or "belong to today's" in reason or "must all belong" in reason:
         return "Incomplete current-session candle sequence"
     if "preceding pattern candle" in reason:
-        return "Reversal-candle volume not confirmed"
+        return "Reversal-candle volume below 1.75x five-candle average"
     if "breakout" in reason and "volume" in reason:
         return "Breakout volume below 1.75x five-candle average"
     if "immediate" in reason and "breakout" in reason or "next completed candle did not close" in reason:
@@ -503,7 +503,7 @@ def render_filter_summary(rows: list[dict]) -> None:
 
 
 st.subheader("🇮🇳 NSE · NIFTY 50")
-st.caption("Latest 6 qualified stock signals · retained until a fresh confirmed signal replaces each stock")
+st.caption("Latest 6 qualified stock signals · retained until a fresh reversal signal replaces each stock")
 st.caption("NSE stocks: completed 5-minute reversal only · reversal-candle volume >1.75x prior-five average · NIFTY direction and own today's-open alignment")
 if top_signals.empty:
     st.info("No qualified NSE 5-minute reversal-candle signals right now.")
@@ -674,7 +674,7 @@ if mcx_session_active:
 
             render_filter_summary(mcx_rows)
         else:
-            st.caption(f"Showing {min(len(mcx_signals), 6)} latest confirmed MCX signals")
+            st.caption(f"Showing {min(len(mcx_signals), 6)} latest MCX reversal signals")
             for rank, signal in enumerate(mcx_signals[:6], start=1):
                 css_class = "signal-buy" if signal["Signal"] == "BUY" else "signal-sell"
                 op, px = signal.get("Today Open"), signal.get("LTP")
@@ -682,7 +682,7 @@ if mcx_session_active:
                 move_line = f'Today open: ₹{move:+,.2f} ({move / op * 100:+.2f}%)' if move is not None and op else 'Today open movement unavailable'
                 st.markdown(
                     f'<div class="{css_class}"><div style="display:flex;justify-content:space-between;gap:8px"><b>#{rank} · {signal["Instrument"]} ({signal["Contract"]})</b><b>{signal["Signal"]}</b></div>'
-                    f'<div style="font-size:11px;opacity:.78;margin:4px 0">{signal["Pattern"]} · 15m reversal + 5m confirmation · Age {signal["Signal Age (min)"]:.1f} min</div>'
+                    f'<div style="font-size:11px;opacity:.78;margin:4px 0">{signal["Pattern"]} · 15m reversal only · Age {signal["Signal Age (min)"]:.1f} min</div>'
                     f'<div style="font-size:11px;font-weight:700">{move_line}</div>'
                     f'<div style="display:flex;flex-wrap:wrap;gap:14px"><b>ENTRY ₹{signal["Entry"]:,.2f}</b><b>SL ₹{signal["Stop Loss"]:,.2f}</b><b>TARGET ₹{signal["Target"]:,.2f}</b></div>'
                     f'<div style="font-size:11px;margin-top:4px">Reversal volume {signal["Volume vs avg prior 5x"]:.2f}× · {signal["Pattern Candle (IST)"]} IST</div></div>',
@@ -701,10 +701,10 @@ else:
 # Unified candle diagnostics for every scanner segment. This table makes it
 # possible to compare the exact Dhan pattern/confirmation candles with a broker chart.
 diagnostic_rows = []
-for segment, rows, instrument_key, pattern_key, confirmation_key in [
-    ("NSE STOCK", result.to_dict("records"), "Symbol", "Signal Name", "Confirmation Candle (IST)"),
-    ("NSE INDEX", index_rows, "Index", "Pattern", "Confirmation Candle (IST)"),
-    ("MCX", mcx_rows, "Contract", "Pattern", "Confirmation Candle (IST)"),
+for segment, rows, instrument_key, pattern_key in [
+    ("NSE STOCK", result.to_dict("records"), "Symbol", "Signal Name"),
+    ("NSE INDEX", index_rows, "Index", "Pattern"),
+    ("MCX", mcx_rows, "Contract", "Pattern"),
 ]:
     for row in rows:
         pattern_time = row.get("Pattern Candle (IST)")
@@ -714,22 +714,18 @@ for segment, rows, instrument_key, pattern_key, confirmation_key in [
             "Segment": segment,
             "Instrument": row.get(instrument_key),
             "Pattern": row.get(pattern_key, row.get("Pattern", "—")),
-            "Pattern Candle (IST)": pattern_time,
-            "Pattern OHLC": row.get("Pattern OHLC"),
-            "Confirmation Candle (IST)": row.get(confirmation_key),
-            "Confirmation OHLC": row.get("Confirmation OHLC"),
-            "Pattern Volume OK": row.get("Pattern Volume OK"),
-            "Pattern Volume vs prior 5x": row.get("Pattern Volume vs prior 5x"),
-            "Breakout Volume OK": row.get("Breakout Volume OK"),
+            "Reversal Candle (IST)": pattern_time,
+            "Reversal OHLC": row.get("Pattern OHLC"),
+            "Reversal Volume OK": row.get("Pattern Volume OK"),
+            "Volume vs prior 5x": row.get("Pattern Volume vs prior 5x"),
             "Result": row.get("Signal"),
             "Reason": row.get("Reason"),
         })
-with st.expander("Candle diagnostics · NSE stocks, indices and MCX", expanded=False):
+with st.expander("Reversal-candle diagnostics · NSE stocks, indices and MCX", expanded=False):
     if diagnostic_rows:
         st.dataframe(pd.DataFrame(diagnostic_rows), use_container_width=True, hide_index=True)
     else:
-        st.caption("No complete pattern/confirmation candle pair is available yet.")
-
+        st.caption("No completed reversal-candle diagnostics are available yet.")
 
 
 # Optional browser sound alert when a genuinely new qualified NSE or MCX signal appears.
