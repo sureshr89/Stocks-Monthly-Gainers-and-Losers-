@@ -234,23 +234,23 @@ class ScannerSafetyTests(unittest.TestCase):
         self.assertFalse(has_consecutive_bars(pd.DatetimeIndex([ts, ts]), 5))
 
 class IndexDirectionTests(unittest.TestCase):
-    def test_bullish_requires_ltp_above_open_and_previous_close(self):
+    def test_bullish_requires_ltp_above_today_open_only(self):
         from scanner_logic import classify_index_direction
-        self.assertEqual(classify_index_direction(102, 100, 101), "BULLISH")
+        self.assertEqual(classify_index_direction(102, 100), "BULLISH")
 
-    def test_bearish_requires_ltp_below_open_and_previous_close(self):
+    def test_bearish_requires_ltp_below_today_open_only(self):
         from scanner_logic import classify_index_direction
-        self.assertEqual(classify_index_direction(98, 100, 99), "BEARISH")
+        self.assertEqual(classify_index_direction(98, 100), "BEARISH")
 
     def test_mixed_when_comparisons_disagree_or_equal(self):
         from scanner_logic import classify_index_direction
-        self.assertEqual(classify_index_direction(100, 99, 101), "MIXED")
-        self.assertEqual(classify_index_direction(100, 100, 99), "MIXED")
+        self.assertEqual(classify_index_direction(100, 100), "MIXED")
+        self.assertEqual(classify_index_direction(100, 100), "MIXED")
 
     def test_missing_or_invalid_quote_is_unavailable(self):
         from scanner_logic import classify_index_direction
-        self.assertEqual(classify_index_direction(None, 100, 99), "UNAVAILABLE")
-        self.assertEqual(classify_index_direction(100, 0, 99), "UNAVAILABLE")
+        self.assertEqual(classify_index_direction(None, 100), "UNAVAILABLE")
+        self.assertEqual(classify_index_direction(100, 0), "UNAVAILABLE")
 
 class IndexOhlcValidationTests(unittest.TestCase):
     def test_valid_ohlc_without_volume(self):
