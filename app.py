@@ -812,6 +812,26 @@ sound_html = f"""
 """
 components.html(sound_html, height=55)
 
+st.markdown(
+    """
+    <style>
+    .mobile-god-blessing { display: none; }
+    @media (max-width: 640px) {
+      .mobile-god-blessing {
+        display: block; position: fixed; left: 0; right: 0; bottom: 0;
+        z-index: 999; padding: 10px 8px calc(10px + env(safe-area-inset-bottom));
+        text-align: center; background: var(--secondary-background-color);
+        color: var(--text-color); border-top: 1px solid rgba(242,198,109,.45);
+        font-size: 13px; font-weight: 700; letter-spacing: .01em;
+      }
+      .block-container { padding-bottom: 4.2rem !important; }
+    }
+    </style>
+    <div class="mobile-god-blessing">🙏 God bless you with wisdom, discipline and success in your trading journey. 🙏</div>
+    """,
+    unsafe_allow_html=True,
+)
+
 st.caption("Verify every setup with your broker before trading. Risk can exceed the planned amount due to gaps, slippage and charges.")
 
 # Rotate a traditional Lakshmi/Ganesha mantra by IST calendar day.
