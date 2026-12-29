@@ -109,21 +109,21 @@ def detect_reversal_setup(p3, p2, p1, pattern_bar):
     if bearish_engulf:
         return ("Bearish Engulfing", "SELL", max(h1, hp), "Bearish engulfing; SL uses higher high of both pattern candles; pattern volume confirmation required")
     if morning_star:
-        return ("Morning Star", "BUY", min(l2, l1, lp), "Morning Star; third-candle volume confirmation required")
+        return ("Morning Star", "BUY", min(l2, l1, lp), "Morning Star; SL uses lowest low of all three reversal candles; third-candle volume confirmation required")
     if evening_star:
-        return ("Evening Star", "SELL", max(h2, h1, hp), "Evening Star; third-candle volume confirmation required")
+        return ("Evening Star", "SELL", max(h2, h1, hp), "Evening Star; SL uses highest high of all three reversal candles; third-candle volume confirmation required")
     if hammer:
-        return ("Hammer", "BUY", lp, "Hammer after a decline; reversal-candle volume confirmation required")
+        return ("Hammer", "BUY", lp, "Hammer; SL uses the reversal candle low; reversal-candle volume confirmation required")
     if shooting_star:
-        return ("Shooting Star", "SELL", hp, "Shooting Star after a rise; reversal-candle volume confirmation required")
+        return ("Shooting Star", "SELL", hp, "Shooting Star; SL uses the reversal candle high; reversal-candle volume confirmation required")
     if piercing:
-        return ("Piercing Line", "BUY", min(l1, lp), "Piercing Line; second-candle volume confirmation required")
+        return ("Piercing Line", "BUY", min(l1, lp), "Piercing Line; SL uses the lower low of both reversal candles; second-candle volume confirmation required")
     if dark_cloud:
-        return ("Dark Cloud Cover", "SELL", max(h1, hp), "Dark Cloud Cover; second-candle volume confirmation required")
+        return ("Dark Cloud Cover", "SELL", max(h1, hp), "Dark Cloud Cover; SL uses the higher high of both reversal candles; second-candle volume confirmation required")
     if tweezer_bottom:
-        return ("Tweezer Bottom", "BUY", min(l1, lp), "Tweezer Bottom; second-candle volume confirmation required")
+        return ("Tweezer Bottom", "BUY", min(l1, lp), "Tweezer Bottom; SL uses the lower low of both reversal candles; second-candle volume confirmation required")
     if tweezer_top:
-        return ("Tweezer Top", "SELL", max(h1, hp), "Tweezer Top; second-candle volume confirmation required")
+        return ("Tweezer Top", "SELL", max(h1, hp), "Tweezer Top; SL uses the higher high of both reversal candles; second-candle volume confirmation required")
     return None
 
 
