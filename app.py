@@ -1042,55 +1042,58 @@ if mcx_session_active:
             if candidate["Signal"] in ("BUY", "SELL"):
                 st.session_state.retained_mcx_signals[candidate["Contract"]] = candidate
         mcx_signals = sorted(st.session_state.retained_mcx_signals.values(), key=lambda item: pd.to_datetime(item.get("Latest Completed Candle (IST)"), format="%d %b %Y %H:%M", errors="coerce"), reverse=True)
-        st.markdown('<div class="panel-heading panel-gold">📈 &nbsp; MCX FUTURES SIGNALS</div>', unsafe_allow_html=True)
-        if not mcx_signals:
-            st.info("No qualified MCX 15-minute reversal-candle signals right now.")
-
-            render_filter_summary(mcx_rows)
-        else:
-            st.caption(f"Showing {min(len(mcx_signals), 6)} latest MCX reversal signals")
-            for rank, signal in enumerate(mcx_signals[:6], start=1):
-                css_class = "signal-buy" if signal["Signal"] == "BUY" else "signal-sell"
-                op, px = signal.get("Today Open"), signal.get("LTP")
-                move = (px - op) if op is not None and px is not None else None
-                move_line = f'Today open: ₹{move:+,.2f} ({move / op * 100:+.2f}%)' if move is not None and op else 'Today open movement unavailable'
-                st.markdown(
-                    f'<div class="{css_class}"><div style="display:flex;justify-content:space-between;gap:8px"><b>#{rank} · {signal["Instrument"]} ({signal["Contract"]})</b><b>{signal["Signal"]}</b></div>'
-                    f'<div style="font-size:11px;opacity:.78;margin:4px 0">{signal["Pattern"]} · 15m reversal only · Age {signal["Signal Age (min)"]:.1f} min</div>'
-                    f'<div style="font-size:11px;font-weight:700">{move_line}</div>'
-                    f'<div style="display:flex;flex-wrap:wrap;gap:14px"><b>ENTRY ₹{signal["Entry"]:,.2f}</b><b>SL ₹{signal["Stop Loss"]:,.2f}</b><b>TARGET ₹{signal["Target"]:,.2f}</b></div>'
-                    f'<div style="font-size:11px;margin-top:4px">LOTS {signal["Lots"]} · QTY {signal["Quantity"]} · Planned risk ₹{signal["Planned Risk (₹)"]:,.0f} · Max ₹2,000/trade · {signal["Pattern Candle (IST)"]} IST</div></div>',
-                    unsafe_allow_html=True,
-                )
-
-        st.markdown('<div class="panel-heading panel-pink">🎯 &nbsp; MCX OPTIONS (CE/PE) SUGGESTIONS</div>', unsafe_allow_html=True)
-        st.caption("Underlying reversal sets direction · BUY CE for bullish / BUY PE for bearish · nearest expiry after today · liquid ATM/ITM contracts · ₹2,000 maximum planned risk")
-        option_suggestions = list(st.session_state.get("retained_mcx_option_signals", {}).values())
-        option_suggestions = sorted(option_suggestions, key=lambda item: pd.to_datetime(item.get("Signal Time (IST)"), format="%d %b %Y %H:%M", errors="coerce"), reverse=True)
-        if not option_suggestions:
-            st.info("No qualified MCX options suggestions right now. A completed underlying reversal signal is required.")
-        else:
-            st.caption(f"Showing {min(len(option_suggestions), 6)} latest MCX options suggestions")
-            for rank, suggestion in enumerate(option_suggestions[:6], start=1):
-                if suggestion.get("Status") == "READY":
-                    st.markdown(
-                        f'<div class="signal-buy"><div style="display:flex;justify-content:space-between;gap:8px"><b>#{rank} · {suggestion["Underlying"]} · BUY {suggestion["Option Contract"]}</b><b>READY</b></div>'
-                        f'<div style="font-size:11px;opacity:.78;margin:4px 0">Expiry {suggestion["Expiry"]} · ATM/ITM · Long option only</div>'
-                        f'<div style="display:flex;flex-wrap:wrap;gap:14px"><b>ENTRY ₹{suggestion["Entry"]:,.2f}</b><b>SL ₹{suggestion["Stop Loss"]:,.2f}</b><b>TARGET ₹{suggestion["Target"]:,.2f}</b><b>QTY {suggestion["Quantity"]:,} ({suggestion["Lots"]} lots)</b></div>'
-                        f'<div style="font-size:11px;margin-top:5px">Planned risk ₹{suggestion["Planned Risk (₹)"]:,.0f} · Premium outlay ₹{suggestion["Premium Outlay (₹)"]:,.0f} · Lot {suggestion["Lot Size"]}</div>'
-                        f'<div style="font-size:11px;margin-top:3px">Delta {suggestion["Delta"]} · Theta {suggestion["Theta"]} · IV {suggestion["IV"]}% · Volume {suggestion["Volume"]:,} · OI {suggestion["OI"]:,} · Spread {suggestion["Spread %"]}%</div></div>',
-                        unsafe_allow_html=True,
-                    )
-                else:
-                    st.warning(f'{suggestion.get("Underlying")}: {suggestion.get("Status")} · {suggestion.get("Reason")}')
 
     except Exception as exc:
+        mcx_signals = sorted(st.session_state.get("retained_mcx_signals", {}).values(), key=lambda item: pd.to_datetime(item.get("Latest Completed Candle (IST)"), format="%d %b %Y %H:%M", errors="coerce"), reverse=True)[:6]
         st.error(f"Dhan MCX live data unavailable: {type(exc).__name__}: {str(exc)[:220]}")
         st.caption("The MCX panel retries automatically. NSE scanning continues independently.")
 else:
     mcx_signals = sorted(st.session_state.get("retained_mcx_signals", {}).values(), key=lambda item: pd.to_datetime(item.get("Latest Completed Candle (IST)"), format="%d %b %Y %H:%M", errors="coerce"), reverse=True)[:6]
-    st.markdown("#### MCX BUY / SELL SIGNALS")
-    st.info("MCX scanner is outside its 09:00–21:30 IST operating window.")
+
+# Render both MCX panels outside the session/scan try block so they remain visible
+# when the market is closed or when the live feed raises an exception.
+st.markdown('<div class="panel-heading panel-gold">📈 &nbsp; MCX FUTURES SIGNALS</div>', unsafe_allow_html=True)
+if not mcx_session_active:
+    st.info("MCX scanner is outside its 09:00–21:30 IST operating window. No new futures signals are generated now.")
+if not mcx_signals:
+    st.info("No retained MCX futures signals right now. A completed 15-minute reversal-candle signal is required.")
+else:
+    st.caption(f"Showing {min(len(mcx_signals), 6)} latest MCX reversal signals")
+    for rank, signal in enumerate(mcx_signals[:6], start=1):
+        css_class = "signal-buy" if signal["Signal"] == "BUY" else "signal-sell"
+        op, px = signal.get("Today Open"), signal.get("LTP")
+        move = (px - op) if op is not None and px is not None else None
+        move_line = f"Today open: ₹{move:+,.2f} ({move / op * 100:+.2f}%)" if move is not None and op else "Today open movement unavailable"
+        st.markdown(
+            f'<div class="{css_class}"><div style="display:flex;justify-content:space-between;gap:8px"><b>#{rank} · {signal["Instrument"]} ({signal["Contract"]})</b><b>{signal["Signal"]}</b></div>'
+            f'<div style="font-size:11px;opacity:.78;margin:4px 0">{signal["Pattern"]} · 15m reversal only · Age {signal["Signal Age (min)"]:.1f} min</div>'
+            f'<div style="font-size:11px;font-weight:700">{move_line}</div>'
+            f'<div style="display:flex;flex-wrap:wrap;gap:14px"><b>ENTRY ₹{signal["Entry"]:,.2f}</b><b>SL ₹{signal["Stop Loss"]:,.2f}</b><b>TARGET ₹{signal["Target"]:,.2f}</b></div>'
+            f'<div style="font-size:11px;margin-top:4px">LOTS {signal["Lots"]} · QTY {signal["Quantity"]} · Planned risk ₹{signal["Planned Risk (₹)"]:,.0f} · Max ₹2,000/trade · {signal["Pattern Candle (IST)"]} IST</div></div>',
+            unsafe_allow_html=True,
+        )
+
+st.markdown('<div class="panel-heading panel-pink">🎯 &nbsp; MCX OPTIONS (CE/PE) SUGGESTIONS</div>', unsafe_allow_html=True)
+st.caption("Underlying reversal sets direction · BUY CE for bullish / BUY PE for bearish · nearest expiry after today · liquid ATM/ITM contracts · ₹2,000 maximum planned risk per trade")
+option_suggestions = sorted(st.session_state.get("retained_mcx_option_signals", {}).values(), key=lambda item: pd.to_datetime(item.get("Signal Time (IST)"), format="%d %b %Y %H:%M", errors="coerce"), reverse=True)
+if not mcx_session_active:
+    st.info("MCX market is outside its 09:00–21:30 IST scanning window. New options suggestions are paused; retained suggestions remain visible.")
+if not option_suggestions:
+    st.info("No retained MCX options suggestions right now. A completed underlying reversal signal and valid option-chain data are required.")
+else:
+    st.caption(f"Showing {min(len(option_suggestions), 6)} latest MCX options suggestions")
+    for rank, suggestion in enumerate(option_suggestions[:6], start=1):
+        if suggestion.get("Status") == "READY":
+            st.markdown(
+                f'<div class="signal-buy"><div style="display:flex;justify-content:space-between;gap:8px"><b>#{rank} · {suggestion["Underlying"]} · BUY {suggestion["Option Contract"]}</b><b>READY</b></div>'
+                f'<div style="font-size:11px;opacity:.78;margin:4px 0">Expiry {suggestion["Expiry"]} · ATM/ITM · Long option only</div>'
+                f'<div style="display:flex;flex-wrap:wrap;gap:14px"><b>ENTRY ₹{suggestion["Entry"]:,.2f}</b><b>SL ₹{suggestion["Stop Loss"]:,.2f}</b><b>TARGET ₹{suggestion["Target"]:,.2f}</b><b>QTY {suggestion["Quantity"]:,} ({suggestion["Lots"]} lots)</b></div>'
+                f'<div style="font-size:11px;margin-top:5px">Planned risk ₹{suggestion["Planned Risk (₹)"]:,.0f} · Premium outlay ₹{suggestion["Premium Outlay (₹)"]:,.0f} · Lot {suggestion["Lot Size"]}</div>'
+                f'<div style="font-size:11px;margin-top:3px">Delta {suggestion["Delta"]} · Theta {suggestion["Theta"]} · IV {suggestion["IV"]}% · Volume {suggestion["Volume"]:,} · OI {suggestion["OI"]:,} · Spread {suggestion["Spread %"]}%</div></div>',
+                unsafe_allow_html=True,
+            )
+        else:
+            st.warning(f'{suggestion.get("Underlying")}: {suggestion.get("Status")} · {suggestion.get("Reason")}')
 
 
 
