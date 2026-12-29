@@ -366,7 +366,7 @@ st.markdown(
       line-height: 1.45;
     }
     </style>
-    <div class="god-blessing-top">🙏🪷 O Lord Ganesha, remove the obstacles in my path. Bless me with wisdom, patience and discipline, and guide me towards right decisions. 🙏✨</div>
+    <div class="god-blessing-top">🙏🐘 O Lord Ganesha, bless my trading with clarity, patience and disciplined decisions. Help me identify quality setups, follow my entry and stop-loss rules, avoid greed and fear, and protect my capital. May my efforts lead to steady, honest success. 📈🙏</div>
     """,
     unsafe_allow_html=True,
 )
@@ -860,6 +860,7 @@ st.markdown(
       <div style="font-size:13px; color:#A8A8A8; margin-top:5px;">{mantra_transliteration}</div>
       <div style="font-size:13px; color:var(--text-color); opacity:.85; margin:9px auto 0; max-width:700px;">{mantra_meaning}</div>
       <div style="font-size:14px; color:#A8A8A8; margin-top:12px;">शुभ लाभ • श्री गणेशाय नमः • श्री महालक्ष्म्यै नमः 🙏</div>
+      <div style="font-size:15px; line-height:1.7; font-weight:600; color:#F2C66D; margin:14px auto 0; max-width:760px;">🙏🪷 माँ महालक्ष्मी, bless me with honest wealth, financial stability and lasting prosperity. Guide me to grow my money wisely, protect my savings and trading capital, avoid unnecessary losses, and use every gain with gratitude and responsibility. 💰✨</div>
       <div style="font-size:11px; color:#A8A8A8; margin-top:10px;">For devotion and positive focus; trading outcomes depend on risk management and market conditions.</div>
     </div>
     """,
