@@ -137,7 +137,7 @@ class BreakoutTests(unittest.TestCase):
         self.assertFalse(confirm_immediate_breakout("SELL", 100, 100))
 
     def test_unknown_direction_never_confirms(self):
-        self.assertFalse(confirm_immediate_breakout("HOLD", 110, 100, 90))
+        self.assertFalse(confirm_immediate_breakout("HOLD", 110, 100))
 
 class EitherVolumeConfirmationTests(unittest.TestCase):
     def test_reversal_candle_volume_alone_is_sufficient(self):
