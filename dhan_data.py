@@ -285,6 +285,49 @@ INDEX_SECURITY_IDS = {
 }
 
 
+def get_all_index_quotes():
+    """Fetch LTP, session open and previous close for all five spot indices in one request."""
+    response = _post(
+        "/marketfeed/quote",
+        {"IDX_I": [int(value) for value in INDEX_SECURITY_IDS.values()]},
+    )
+    data = response.get("data", response)
+    segment = data.get("IDX_I", {}) if isinstance(data, dict) else {}
+    if not isinstance(segment, dict):
+        segment = {}
+    quotes = {}
+    for name, security_id in INDEX_SECURITY_IDS.items():
+        quote = segment.get(str(security_id), segment.get(int(security_id), {}))
+        if not isinstance(quote, dict) or not quote:
+            quotes[name] = {"direction": "UNAVAILABLE", "reason": "Dhan quote missing"}
+            continue
+        try:
+            ohlc = quote.get("ohlc") or {}
+            ltp = float(quote.get("last_price", quote.get("ltp")))
+            day_open = float(ohlc["open"])
+            previous_close = float(ohlc["close"])
+            if not all(value > 0 for value in (ltp, day_open, previous_close)):
+                raise ValueError("non-positive LTP/open/previous close")
+            if ltp > day_open and ltp > previous_close:
+                direction = "BULLISH"
+            elif ltp < day_open and ltp < previous_close:
+                direction = "BEARISH"
+            else:
+                direction = "MIXED"
+            quotes[name] = {
+                "ltp": ltp,
+                "open": day_open,
+                "previous_close": previous_close,
+                "open_change_pct": (ltp - day_open) / day_open * 100,
+                "previous_close_change_pct": (ltp - previous_close) / previous_close * 100,
+                "direction": direction,
+                "reason": "LTP compared with today's open and previous close",
+            }
+        except (KeyError, TypeError, ValueError, ZeroDivisionError):
+            quotes[name] = {"direction": "UNAVAILABLE", "reason": "Invalid LTP/open/previous-close values"}
+    return quotes
+
+
 def get_index_history(index_name: str):
     """Fetch current-session 5-minute OHLC candles for an index spot instrument.
 
