@@ -876,8 +876,18 @@ if mcx_session_active:
         for candidate in mcx_rows:
             if candidate.get("Signal") in ("BUY", "SELL"):
                 option_key = f'{candidate["Contract"]}|{candidate["Signal"]}|{candidate.get("Latest Completed Candle (IST)")}'
-                if option_key not in st.session_state.retained_mcx_option_signals:
+                existing = st.session_state.retained_mcx_option_signals.get(option_key)
+                # Keep READY suggestions fixed to their original signal, but retry
+                # unavailable/rejected suggestions on later refreshes as broker data arrives.
+                if existing is None or existing.get("Status") != "READY":
                     st.session_state.retained_mcx_option_signals[option_key] = scan_mcx_option_suggestion(candidate)
+        st.session_state.retained_mcx_option_signals = dict(
+            sorted(
+                st.session_state.retained_mcx_option_signals.items(),
+                key=lambda item: pd.to_datetime(item[1].get("Signal Time (IST)"), format="%d %b %Y %H:%M", errors="coerce"),
+                reverse=True,
+            )[:30]
+        )
         if "retained_mcx_signals" not in st.session_state:
             st.session_state.retained_mcx_signals = {}
         for candidate in mcx_rows:
@@ -947,9 +957,17 @@ if "retained_index_option_signals" not in st.session_state:
 for candidate in index_rows:
     if candidate.get("Signal") in ("BUY", "SELL"):
         option_key = f'{candidate["Index"]}|{candidate["Signal"]}|{candidate.get("Latest Completed Candle (IST)")}'
-        if option_key not in st.session_state.retained_index_option_signals:
-            suggestion = scan_index_option_suggestion(candidate)
-            st.session_state.retained_index_option_signals[option_key] = suggestion
+        existing = st.session_state.retained_index_option_signals.get(option_key)
+        # Retry non-ready suggestions on the next refresh; preserve READY levels.
+        if existing is None or existing.get("Status") != "READY":
+            st.session_state.retained_index_option_signals[option_key] = scan_index_option_suggestion(candidate)
+st.session_state.retained_index_option_signals = dict(
+    sorted(
+        st.session_state.retained_index_option_signals.items(),
+        key=lambda item: pd.to_datetime(item[1].get("Signal Time (IST)"), format="%d %b %Y %H:%M", errors="coerce"),
+        reverse=True,
+    )[:30]
+)
 index_option_suggestions = list(st.session_state.retained_index_option_signals.values())
 index_option_suggestions = sorted(
     index_option_suggestions,
