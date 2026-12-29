@@ -73,6 +73,13 @@ def completed_intraday_candles(frame: pd.DataFrame) -> pd.DataFrame:
     return frame[(frame.index + pd.Timedelta('5min')) <= now]
 
 
+def candle_ohlc_text(row: pd.Series) -> str:
+    """Compact, consistent OHLC snapshot for signal diagnostics."""
+    return "O={:.2f} H={:.2f} L={:.2f} C={:.2f}".format(
+        *(float(row[key]) for key in ("Open", "High", "Low", "Close"))
+    )
+
+
 @st.cache_data(ttl=60, show_spinner=False)
 def load_history(symbol: str) -> pd.DataFrame:
     return completed_intraday_candles(get_dhan_history(symbol, days=5))
@@ -96,7 +103,7 @@ def load_index_history(index_name: str) -> pd.DataFrame:
 
 def scan_index(index_name: str, market_direction: str = "UNAVAILABLE") -> dict:
     now = datetime.now(IST)
-    result = {"Index": index_name, "Market Direction": market_direction, "Signal": "NO SIGNAL", "Pattern": "—", "Entry": None, "Stop Loss": None, "Target": None, "Signal Age (min)": None, "Latest Completed Candle (IST)": None, "Reason": "No qualified reversal and immediate breakout"}
+    result = {"Index": index_name, "Market Direction": market_direction, "Signal": "NO SIGNAL", "Pattern": "—", "Entry": None, "Stop Loss": None, "Target": None, "Signal Age (min)": None, "Latest Completed Candle (IST)": None, "Pattern Candle (IST)": None, "Pattern OHLC": None, "Confirmation Candle (IST)": None, "Confirmation OHLC": None, "Reason": "No qualified reversal and immediate breakout"}
     if not (time(9, 15) <= now.time().replace(tzinfo=None) < time(15, 30)):
         result.update({"Signal": "OUTSIDE SESSION", "Reason": "Index scanner window is 09:15–15:30 IST"})
         return result
@@ -122,6 +129,7 @@ def scan_index(index_name: str, market_direction: str = "UNAVAILABLE") -> dict:
         age = max(0.0, (pd.Timestamp.now(tz=IST) - signal_time).total_seconds() / 60)
         result["Signal Age (min)"] = round(age, 1)
         p3, p2, p1, pattern_bar, breakout = [today_candles.iloc[i] for i in (-5, -4, -3, -2, -1)]
+        result.update({"Pattern Candle (IST)": today_candles.index[-2].strftime("%d %b %Y %H:%M"), "Pattern OHLC": candle_ohlc_text(pattern_bar), "Confirmation Candle (IST)": today_candles.index[-1].strftime("%d %b %Y %H:%M"), "Confirmation OHLC": candle_ohlc_text(breakout)})
         setup = detect_reversal_setup(p3, p2, p1, pattern_bar)
         if setup is None:
             return result
@@ -166,16 +174,6 @@ def _session_date(index_value) -> object:
     return ts.date()
 
 
-@st.cache_data(ttl=60, show_spinner=False)
-def load_previous_close(symbol: str):
-    """Use the latest Dhan candle close strictly before today's IST date."""
-    candles = load_history(symbol)
-    today = datetime.now(IST).date()
-    prior = candles[[_session_date(idx) < today for idx in candles.index]]
-    values = pd.to_numeric(prior["Close"], errors="coerce").dropna()
-    return float(values.iloc[-1]) if len(values) else None
-
-
 def scan_stock(name: str, symbol: str, nifty_direction: str = "UNAVAILABLE") -> dict:
     detected_at = datetime.now(IST)
     if not (time(9, 0) <= detected_at.time().replace(tzinfo=None) < time(16, 0)):
@@ -192,14 +190,10 @@ def scan_stock(name: str, symbol: str, nifty_direction: str = "UNAVAILABLE") -> 
         "Signal Age (min)": None, "Entry": None, "Stop Loss": None, "Exit / Target (1:2)": None,
         "Position Size (shares)": 0, "Planned Risk (₹)": 0.0, "Volume vs avg prior 5x": None, "LTP": None,
         "Reason": "No reversal pattern followed by a confirmed next-candle breakout",
+        "Pattern Candle (IST)": None, "Pattern OHLC": None, "Confirmation Candle (IST)": None, "Confirmation OHLC": None, "Pattern Volume OK": None, "Breakout Volume OK": None,
     }
     try:
         candles = load_history(symbol)
-        previous_close = load_previous_close(symbol)
-        if previous_close is None:
-            base["Signal"] = "FILTERED"
-            base["Reason"] = "Previous-session close unavailable; price alignment cannot be verified"
-            return base
         if len(candles) < 6:
             base["Signal"] = "NO DATA"
             base["Reason"] = "Need six completed 5-minute candles for pattern, breakout and volume checks"
@@ -228,6 +222,7 @@ def scan_stock(name: str, symbol: str, nifty_direction: str = "UNAVAILABLE") -> 
         base["Signal Time (IST)"] = signal_time.strftime("%d %b %Y %H:%M:%S")
         base["Signal Age (min)"] = round(age, 1)
 
+        base.update({"Pattern Candle (IST)": pattern_time.strftime("%d %b %Y %H:%M"), "Pattern OHLC": candle_ohlc_text(pattern_bar), "Confirmation Candle (IST)": candles.index[-1].strftime("%d %b %Y %H:%M"), "Confirmation OHLC": candle_ohlc_text(breakout)})
         setup = detect_reversal_setup(p3, p2, p1, pattern_bar)
 
         breakout_close = float(breakout["Close"])
@@ -241,6 +236,7 @@ def scan_stock(name: str, symbol: str, nifty_direction: str = "UNAVAILABLE") -> 
             base["Reason"] = f"{direction} blocked: NIFTY 50 direction is {nifty_direction}; matching index direction is required"
             return base
         pattern_volume_ok = confirm_pattern_volume(p2, p1, pattern_bar, pattern)
+        base["Pattern Volume OK"] = pattern_volume_ok
         base["Signal Name"] = pattern
 
         # Breakout is mandatory on the immediately following completed candle.
@@ -250,8 +246,10 @@ def scan_stock(name: str, symbol: str, nifty_direction: str = "UNAVAILABLE") -> 
         if not breakout_confirmed:
             base["Signal"] = "FILTERED"
             base["Reason"] = (
-                f"{pattern} detected on {pattern_time.strftime('%H:%M')} but next completed "
-                f"candle did not close {'above pattern high' if direction == 'BUY' else 'below pattern low'}"
+                f"{pattern} detected on {pattern_time.strftime('%H:%M')}; reversal close "
+                f"{float(pattern_bar['Close']):.2f}, next completed candle close "
+                f"{breakout_close:.2f} did not close strictly "
+                f"{'above' if direction == 'BUY' else 'below'} the reversal close"
             )
             return base
 
@@ -268,16 +266,16 @@ def scan_stock(name: str, symbol: str, nifty_direction: str = "UNAVAILABLE") -> 
             return base
         stock_today_open = float(today_candles["Open"].iloc[0])
         open_ok = breakout_close > stock_today_open if direction == "BUY" else breakout_close < stock_today_open
-        previous_close_ok = breakout_close > previous_close if direction == "BUY" else breakout_close < previous_close
-        if not open_ok or not previous_close_ok:
+        if not open_ok:
             base["Signal"] = "FILTERED"
-            base["Reason"] = f"{pattern} breakout rejected: close must be on the correct side of today's open and previous close"
+            base["Reason"] = f"{pattern} breakout rejected: close must be on the correct side of today's open"
             return base
 
         # Breakout volume must be at least 1.75x the average of the five completed candles immediately before it.
         prior_volumes = pd.to_numeric(candles["Volume"].iloc[-6:-1], errors="coerce")
         breakout_volume = pd.to_numeric(pd.Series([breakout.get("Volume")]), errors="coerce").iloc[0]
         breakout_volume_ok, volume_multiple = confirm_breakout_volume(prior_volumes, breakout_volume)
+        base["Breakout Volume OK"] = breakout_volume_ok
         base["Volume vs avg prior 5x"] = round(volume_multiple, 2) if volume_multiple is not None else None
         if not confirm_either_volume(pattern_volume_ok, breakout_volume_ok):
             base["Signal"] = "FILTERED"
@@ -375,7 +373,7 @@ def load_all_index_quotes():
 
 
 st.subheader("INDEX PRICE DIRECTION · LIVE FILTER")
-st.caption("One batched Dhan quote · BULLISH only when LTP is above today's open and previous close · BEARISH only when below both")
+st.caption("One batched Dhan quote · BULLISH when LTP is above today's open · BEARISH when below today's open")
 if time(9, 15) <= now.time().replace(tzinfo=None) < time(15, 30):
     try:
         index_quotes = load_all_index_quotes()
@@ -400,8 +398,8 @@ if time(9, 15) <= now.time().replace(tzinfo=None) < time(15, 30):
         if direction in ("BULLISH", "BEARISH"):
             details = (
                 f'LTP {quote["ltp"]:,.2f}<br>'
-                f'Open {quote["open"]:,.2f} · Prev close {quote["previous_close"]:,.2f}<br>'
-                f'vs open {quote["open_change_pct"]:+.2f}% · vs prev close {quote["previous_close_change_pct"]:+.2f}%'
+                f'Open {quote["open"]:,.2f}<br>'
+                f'vs open {quote["open_change_pct"]:+.2f}%'
             )
         else:
             details = quote.get("reason", "Direction unavailable")
@@ -421,7 +419,7 @@ else:
 # entry/SL/target are index points, not option-premium prices.
 st.subheader("📊 INDICES · OPTIONS UNDERLYINGS")
 st.caption("NIFTY 50 · BANK NIFTY · SENSEX · FINNIFTY · MIDCPNIFTY")
-st.caption("5-minute completed index candles · own LTP/open/previous-close direction filter · no volume filter (spot index volume unavailable) · 1:2 target · latest 6 signals")
+st.caption("5-minute completed index candles · own LTP vs today's open direction filter · no volume filter (spot index volume unavailable) · 1:2 target · latest 6 signals")
 index_rows = [scan_index(name, index_quotes.get(name, {}).get("direction", "UNAVAILABLE")) for name in INDEX_NAMES]
 if "retained_index_signals" not in st.session_state:
     st.session_state.retained_index_signals = {}
@@ -510,7 +508,7 @@ def render_filter_summary(rows: list[dict]) -> None:
 
 st.subheader("🇮🇳 NSE · NIFTY 50")
 st.caption("Latest 6 confirmed stock signals · retained until a fresh confirmed signal replaces each stock")
-st.caption("NSE feed: individual NIFTY 50 stock candles · own open and previous-close confirmation")
+st.caption("NSE feed: individual NIFTY 50 stock candles · NIFTY direction and own today's-open confirmation")
 if top_signals.empty:
     st.info("No qualified NSE 5-minute signals right now.")
     render_filter_summary(result.to_dict("records"))
@@ -563,7 +561,9 @@ def scan_mcx_contract(contract: dict) -> dict:
         "Timeframe": "5m", "Entry": None, "Stop Loss": None, "Target": None,
         "Signal Age (min)": None, "Volume vs avg prior 5x": None,
         "Feed Status": "NO DATA", "Latest Completed Candle (IST)": None,
-        "Reason": "No completed reversal pattern and immediate breakout",
+        "Reason": "No completed reversal pattern and immediate breakout", "Pattern Volume OK": None, "Breakout Volume OK": None,
+        "Pattern Candle (IST)": None, "Pattern OHLC": None,
+        "Breakout Candle (IST)": None, "Breakout OHLC": None,
     }
     try:
         candles = load_mcx_history(str(contract["Security ID"]))
@@ -589,6 +589,7 @@ def scan_mcx_contract(contract: dict) -> dict:
             return result
         commodity_open = float(today_candles["Open"].iloc[0])
         p3, p2, p1, pattern_bar, breakout = [candles.iloc[i] for i in (-5, -4, -3, -2, -1)]
+        result.update({"Pattern Candle (IST)": candles.index[-2].strftime("%d %b %Y %H:%M"), "Pattern OHLC": candle_ohlc_text(pattern_bar), "Confirmation Candle (IST)": candles.index[-1].strftime("%d %b %Y %H:%M"), "Confirmation OHLC": candle_ohlc_text(breakout)})
         signal_time = candles.index[-1] + pd.Timedelta("5min")
         age = max(0.0, (pd.Timestamp.now(tz=IST) - signal_time).total_seconds() / 60)
         result["Signal Age (min)"] = round(age, 1)
@@ -597,25 +598,26 @@ def scan_mcx_contract(contract: dict) -> dict:
             return result
         pattern, direction, stop, reason = setup
         result["Pattern"] = pattern
+        result["Pattern Candle (IST)"] = candles.index[-2].strftime("%d %b %Y %H:%M")
+        result["Pattern OHLC"] = "O={:.2f} H={:.2f} L={:.2f} C={:.2f}".format(*(float(pattern_bar[k]) for k in ("Open", "High", "Low", "Close")))
+        result["Breakout Candle (IST)"] = candles.index[-1].strftime("%d %b %Y %H:%M")
+        result["Breakout OHLC"] = "O={:.2f} H={:.2f} L={:.2f} C={:.2f}".format(*(float(breakout[k]) for k in ("Open", "High", "Low", "Close")))
         pattern_volume_ok = confirm_pattern_volume(p2, p1, pattern_bar, pattern)
+        result["Pattern Volume OK"] = pattern_volume_ok
         close = float(breakout["Close"])
         if not confirm_immediate_breakout(direction, close, float(pattern_bar["Close"])):
             result.update({"Signal": "FILTERED", "Reason": "Immediate next 5-minute candle did not close above/below the reversal candle close"})
             return result
-        prior_session = candles[[ts.date() < today for ts in candles.index]]
-        if prior_session.empty:
-            result.update({"Signal": "FILTERED", "Reason": "Previous-session close unavailable; price alignment cannot be verified"})
+        if direction == "BUY" and close <= commodity_open:
+            result.update({"Signal": "FILTERED", "Reason": "BUY blocked: breakout close must be above today's open"})
             return result
-        previous_close = float(prior_session["Close"].iloc[-1])
-        if direction == "BUY" and (close <= commodity_open or close <= previous_close):
-            result.update({"Signal": "FILTERED", "Reason": "BUY blocked: breakout close must be above today's open and previous close"})
-            return result
-        if direction == "SELL" and (close >= commodity_open or close >= previous_close):
-            result.update({"Signal": "FILTERED", "Reason": "SELL blocked: breakout close must be below today's open and previous close"})
+        if direction == "SELL" and close >= commodity_open:
+            result.update({"Signal": "FILTERED", "Reason": "SELL blocked: breakout close must be below today's open"})
             return result
         prior_volumes = pd.to_numeric(candles["Volume"].iloc[-6:-1], errors="coerce")
         breakout_volume = pd.to_numeric(pd.Series([breakout.get("Volume")]), errors="coerce").iloc[0]
         breakout_volume_ok, volume_multiple = confirm_breakout_volume(prior_volumes, breakout_volume)
+        result["Breakout Volume OK"] = breakout_volume_ok
         if not confirm_either_volume(pattern_volume_ok, breakout_volume_ok):
             result.update({"Signal": "FILTERED", "Reason": "Neither reversal-candle volume (above its preceding pattern candle) nor breakout volume (at least 1.75x the prior-five average) was confirmed"})
             return result
