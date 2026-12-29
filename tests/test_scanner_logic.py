@@ -3,9 +3,7 @@ import unittest
 import pandas as pd
 
 from scanner_logic import (
-    confirm_immediate_breakout,
     confirm_breakout_volume,
-    confirm_either_volume,
     breakout_volume_ratio,
     validate_ohlcv,
     detect_reversal_setup,
