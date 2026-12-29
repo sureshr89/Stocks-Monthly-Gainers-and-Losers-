@@ -383,9 +383,9 @@ st.markdown(
 st.markdown(
     """
     <div class="devotional-header">
-      <img src="https://commons.wikimedia.org/wiki/Special:FilePath/Lord_Ganesha.jpg?width=330" alt="Lord Ganesha" loading="lazy">
+      <img src="https://raw.githubusercontent.com/sureshr89/Stocks-Monthly-Gainers-and-Losers-/main/ganesha.webp" alt="Lord Ganesha" loading="lazy">
       <div><h1 class="brand-title">📈 STOCKS – MONTHLY<br>GAINERS AND LOSERS</h1><div class="brand-subtitle">Market Pulse Dashboard</div><div class="brand-tagline">NSE · Index Signals · Index Options<br>MCX Futures · MCX Options</div><div class="brand-divider"></div></div>
-      <img src="https://commons.wikimedia.org/wiki/Special:FilePath/GoddessLakshmi.jpg?width=330" alt="Goddess Lakshmi" loading="lazy">
+      <img src="https://raw.githubusercontent.com/sureshr89/Stocks-Monthly-Gainers-and-Losers-/main/lakshmi.webp" alt="Goddess Lakshmi" loading="lazy">
     </div>
     """,
     unsafe_allow_html=True,
