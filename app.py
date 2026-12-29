@@ -804,7 +804,7 @@ if mcx_session_active:
         st.markdown("#### MCX OPTIONS SUGGESTIONS · ₹2,000 MAX PLANNED RISK")
         st.caption("Spot reversal supplies direction · next available expiry at least 7 days away · liquid ATM/ITM options · option-candle levels · no orders placed")
         option_suggestions = list(st.session_state.get("retained_mcx_option_signals", {}).values())
-        option_suggestions = sorted(option_suggestions, key=lambda item: item.get("Signal Time (IST)") or "", reverse=True)
+        option_suggestions = sorted(option_suggestions, key=lambda item: pd.to_datetime(item.get("Signal Time (IST)"), format="%d %b %Y %H:%M", errors="coerce"), reverse=True)
         if not option_suggestions:
             st.caption("No options suggestions yet. A qualified MCX underlying reversal is required.")
         else:
@@ -812,7 +812,7 @@ if mcx_session_active:
                 if suggestion.get("Status") == "READY":
                     st.markdown(f'**{suggestion["Underlying"]} · BUY {suggest["Option Contract"]}** · expiry {suggest["Expiry"]}')
                     c1, c2, c3, c4 = st.columns(4)
-                    c1.metric("Entry premium", f'₹{suggestion["Entry"]:,.2f}')
+                    c1.metric("Indicative entry", f'₹{suggestion["Entry"]:,.2f}')
                     c2.metric("Stop-loss", f'₹{suggestion["Stop Loss"]:,.2f}')
                     c3.metric("Target (1:2)", f'₹{suggestion["Target"]:,.2f}')
                     c4.metric("Quantity", f'{suggestion["Quantity"]:,} ({suggestion["Lots"]} lots)')
