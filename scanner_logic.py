@@ -127,21 +127,6 @@ def detect_reversal_setup(p3, p2, p1, pattern_bar):
     return None
 
 
-def confirm_pattern_volume(p2, p1, pattern_bar, pattern_name):
-    """Require the key reversal candle to out-volume its preceding pattern candle."""
-    key_volume = pattern_bar.get("Volume")
-    comparison_volume = p1.get("Volume")
-    try:
-        key_volume, comparison_volume = float(key_volume), float(comparison_volume)
-    except (TypeError, ValueError):
-        return False
-    return (
-        math.isfinite(key_volume) and math.isfinite(comparison_volume)
-        and key_volume >= 0 and comparison_volume >= 0
-        and key_volume > comparison_volume
-    )
-
-
 def breakout_volume_ratio(prior_volumes, breakout_volume):
     """Return breakout volume divided by the prior-five mean; None when data is invalid."""
     try:
