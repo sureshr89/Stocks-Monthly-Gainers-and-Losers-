@@ -818,16 +818,19 @@ st.markdown(
     .mobile-god-blessing { display: none; }
     @media (max-width: 640px) {
       .mobile-god-blessing {
-        display: block; position: fixed; left: 0; right: 0; bottom: 0;
-        z-index: 999; padding: 10px 8px calc(10px + env(safe-area-inset-bottom));
-        text-align: center; background: var(--secondary-background-color);
-        color: var(--text-color); border-top: 1px solid rgba(242,198,109,.45);
-        font-size: 13px; font-weight: 700; letter-spacing: .01em;
+        display: block; position: fixed; left: 6px; right: 6px;
+        bottom: calc(76px + env(safe-area-inset-bottom));
+        z-index: 9999; padding: 9px 5px;
+        text-align: center; white-space: nowrap; overflow: hidden;
+        background: var(--secondary-background-color);
+        color: var(--text-color); border: 1px solid rgba(242,198,109,.55);
+        border-radius: 9px; font-size: clamp(10px, 2.6vw, 12px);
+        font-weight: 750; letter-spacing: 0;
       }
-      .block-container { padding-bottom: 4.2rem !important; }
+      .block-container { padding-bottom: 5.5rem !important; }
     }
     </style>
-    <div class="mobile-god-blessing">🙏 God bless you with wisdom, discipline and success in your trading journey. 🙏</div>
+    <div class="mobile-god-blessing">🙏 God bless you with wisdom, discipline &amp; success. 🙏</div>
     """,
     unsafe_allow_html=True,
 )
