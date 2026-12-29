@@ -442,7 +442,7 @@ else:
         st.caption(" · ".join(rejected[:3]))
 
 
-# Scan stocks concurrently with bounded workers; breadth requests are also bounded.
+# Scan NIFTY 50 stocks concurrently with bounded workers.
 with ThreadPoolExecutor(max_workers=8) as executor:
     rows = list(executor.map(
         lambda item: scan_stock(item[0], item[1]),
@@ -488,10 +488,6 @@ def filter_category(row: dict) -> str:
         return "Immediate breakout not confirmed"
     if "today's open" in reason or "daily open" in reason:
         return "Price on wrong side of daily open"
-    if "breadth" in reason or "nifty is" in reason:
-        return "Nifty breadth alignment blocked"
-    if "synchronized nifty breadth timestamp" in reason:
-        return "No synchronized Nifty breadth candle"
     if "position size" in reason or signal == "POSITION SIZE TOO SMALL":
         return "Position-size risk limit"
     if "stop-loss" in reason or signal == "INVALID SETUP":
@@ -512,13 +508,8 @@ def render_filter_summary(rows: list[dict]) -> None:
 
 
 st.subheader("🇮🇳 NSE · NIFTY 50")
-st.caption("Up to 10 qualified setups")
-nse_feed_status = (
-    f"CONNECTED · {breadth['coverage']}/50 constituents synchronized"
-    if breadth["coverage"] == 50 else
-    f"DEGRADED · {breadth['coverage']}/50 constituents synchronized"
-)
-st.caption(f"NSE feed: {nse_feed_status}")
+st.caption("Latest confirmed setup per stock · retained until a fresh confirmed signal replaces it")
+st.caption("NSE feed: individual NIFTY 50 stock candles · own open and previous-close confirmation")
 if top_signals.empty:
     st.info("No qualified NSE 5-minute signals right now.")
     render_filter_summary(result.to_dict("records"))
