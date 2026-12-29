@@ -229,6 +229,60 @@ def select_mcx_option_contract(chain, spot_direction):
     return min(candidates, key=lambda item: item["score"]) if candidates else None
 
 
+def diagnose_mcx_option_rejections(chain, spot_direction):
+    """Summarize why near-ATM/ITM options fail the selector's gates."""
+    counts = {"outside ATM/ITM range": 0, "missing/invalid quote or Greeks": 0,
+              "liquidity/quotes": 0, "spread or Theta": 0, "Delta": 0}
+    if not isinstance(chain, dict) or not isinstance(chain.get("oc"), dict):
+        return counts
+    try:
+        underlying = float(chain.get("last_price"))
+    except (TypeError, ValueError):
+        return counts
+    option_type = "CE" if spot_direction == "BUY" else "PE" if spot_direction == "SELL" else None
+    if not option_type or not math.isfinite(underlying) or underlying <= 0:
+        return counts
+    for strike_text, sides in chain["oc"].items():
+        try:
+            strike = float(strike_text)
+        except (TypeError, ValueError):
+            counts["missing/invalid quote or Greeks"] += 1
+            continue
+        itm = strike <= underlying if option_type == "CE" else strike >= underlying
+        if not itm or abs(strike - underlying) / underlying > 0.02:
+            counts["outside ATM/ITM range"] += 1
+            continue
+        option = (sides or {}).get(option_type.lower())
+        if not isinstance(option, dict):
+            counts["missing/invalid quote or Greeks"] += 1
+            continue
+        greeks = option.get("greeks") or {}
+        try:
+            premium, bid, ask = (float(option.get(k)) for k in ("last_price", "top_bid_price", "top_ask_price"))
+            volume, oi = int(option.get("volume") or 0), int(option.get("oi") or 0)
+            bid_qty, ask_qty = int(option.get("top_bid_quantity") or 0), int(option.get("top_ask_quantity") or 0)
+            delta, theta = float(greeks.get("delta")), float(greeks.get("theta"))
+            iv, security_id = float(option.get("implied_volatility")), str(option.get("security_id") or "")
+        except (TypeError, ValueError):
+            counts["missing/invalid quote or Greeks"] += 1
+            continue
+        values = (premium, bid, ask, delta, theta, iv)
+        if not all(math.isfinite(v) for v in values) or not security_id or premium <= 0 or bid <= 0 or ask < bid:
+            counts["missing/invalid quote or Greeks"] += 1
+            continue
+        if volume <= 0 or oi <= 0 or bid_qty <= 0 or ask_qty <= 0:
+            counts["liquidity/quotes"] += 1
+            continue
+        spread = (ask - bid) / ((ask + bid) / 2) * 100
+        decay = abs(theta) / premium * 100
+        if spread > 2.0 or decay > 2.0:
+            counts["spread or Theta"] += 1
+            continue
+        if (option_type == "CE" and not 0.50 <= delta <= 0.80) or (option_type == "PE" and not -0.80 <= delta <= -0.50):
+            counts["Delta"] += 1
+    return counts
+
+
 def calculate_option_position_size(entry, stop, lot_size, risk_budget=2000):
     """Return whole lots, quantity and one-lot planned risk under a fixed risk budget."""
     try:
