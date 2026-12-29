@@ -12,7 +12,7 @@ A Streamlit dashboard for manual monitoring of NIFTY 50 stocks, NSE spot indices
 - NSE spot-index signals use a completed 5-minute reversal candle. No volume filter is applied because dependable spot-index volume is unavailable.
 - MCX underlying signals use a completed 15-minute reversal candle and require that candle's volume to be strictly greater than 1.75× the average volume of its five preceding completed 15-minute candles.
 - MCX Options Suggestions translate a qualified underlying direction into a CE/PE idea; option premium candles determine the indicative entry, stop and target. No orders are placed.
-- A separate **Index Options** page translates qualified NSE/BSE spot-index reversals into NIFTY, BANKNIFTY, FINNIFTY, MIDCPNIFTY and SENSEX CE/PE suggestions with premium-based entry, structural stop, 1:2 target and whole-lot sizing.
+- A separate **INDICES · OPTIONS BUY SUGGESTIONS** section in the main dashboard mirrors the MCX options cards and translates qualified spot-index reversals into NIFTY, BANKNIFTY, FINNIFTY, MIDCPNIFTY and SENSEX CE/PE suggestions with premium-based entry, structural stop, 1:2 target and whole-lot sizing.
 - Existing direction alignment, pattern-based stop-loss and 1:2 risk/reward target rules remain. Risk-based share quantity is shown for NIFTY 50 stocks only.
 - Optional browser sound alerts for new signals. The browser must remain open and sound must be enabled by a user click.
 
@@ -38,7 +38,7 @@ The 1.75× threshold is strict: exactly 1.75× does not pass. The reversal candl
 
 ## NSE/BSE index options
 
-Open **Index Options** from the Streamlit page navigation. The page checks the same five-minute completed-candle reversal pattern and today's-open / index-direction alignment used for spot-index signals. A qualified bullish signal selects a CE; a bearish signal selects a PE. It uses Dhan's index option-chain API, requires at least 7 calendar days to expiry, filters for liquid ATM/ITM contracts with usable Greeks and tight spreads, and derives entry from the latest completed option candle available at the spot-signal time. The stop is the lowest low of the last three completed option candles, with a 1:2 target. Position size is rounded down to whole lots under a ₹2,000 planned-loss budget; if one lot exceeds the budget, no suggestion is shown. SENSEX options use the BSE derivatives segment; the other supported indices use NSE derivatives. Missing chain data, contract metadata, candles or liquidity fails closed. This is a suggestion-only scanner and never places orders.
+The main dashboard's **INDICES · OPTIONS BUY SUGGESTIONS** section checks the same five-minute completed-candle reversal pattern and today's-open / index-direction alignment used for spot-index signals. A qualified bullish signal selects a CE; a bearish signal selects a PE. It uses Dhan's index option-chain API, requires at least 7 calendar days to expiry, filters for liquid ATM/ITM contracts with usable Greeks and tight spreads, and derives entry from the latest completed option candle available at the spot-signal time. The stop is the lowest low of the last three completed option candles, with a 1:2 target. Position size is rounded down to whole lots under a ₹2,000 planned-loss budget; if one lot exceeds the budget, no suggestion is shown. SENSEX options use the BSE derivatives segment; the other supported indices use NSE derivatives. Missing chain data, contract metadata, candles or liquidity fails closed. This is a suggestion-only scanner and never places orders.
 
 ## Operating windows
 
