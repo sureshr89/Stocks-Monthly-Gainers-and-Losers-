@@ -105,9 +105,9 @@ def detect_reversal_setup(p3, p2, p1, pattern_bar):
 
     # Prefer the most structurally specific matching setup.
     if bullish_engulf:
-        return ("Bullish Engulfing", "BUY", lp, "Bullish engulfing; pattern volume confirmation required")
+        return ("Bullish Engulfing", "BUY", min(l1, lp), "Bullish engulfing; SL uses lower low of both pattern candles; pattern volume confirmation required")
     if bearish_engulf:
-        return ("Bearish Engulfing", "SELL", hp, "Bearish engulfing; pattern volume confirmation required")
+        return ("Bearish Engulfing", "SELL", max(h1, hp), "Bearish engulfing; SL uses higher high of both pattern candles; pattern volume confirmation required")
     if morning_star:
         return ("Morning Star", "BUY", min(l2, l1, lp), "Morning Star; third-candle volume confirmation required")
     if evening_star:
