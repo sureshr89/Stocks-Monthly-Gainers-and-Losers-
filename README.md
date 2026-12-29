@@ -1,36 +1,38 @@
 # MARKET PULSE · NSE + MCX
 
-A Streamlit dashboard for manual monitoring of NIFTY 50 stocks, NSE spot indices and MCX futures. It reads Dhan 5-minute market data, displays confirmed setups and does not place orders.
+A Streamlit dashboard for manual monitoring of NIFTY 50 stocks, NSE spot indices and MCX futures. It reads Dhan market data and does not place orders.
 
 ## Dashboard
 
-- Up to six latest confirmed signals in each segment: NIFTY 50 stocks, NSE spot indices and MCX commodities.
-- Signals are retained per instrument until a newer confirmed signal replaces them.
-- Completed 5-minute candles only; dashboard refreshes every 60 seconds.
-- BUY/SELL requires the breakout close to align with that instrument's own session open and previous close.
-- NIFTY 50 stocks and MCX require reversal-pattern volume and breakout-volume confirmation.
-- Spot indices do not use volume confirmation because dependable spot-index volume is unavailable.
-- Risk-based share quantity is shown for NIFTY 50 stocks only. No position-size recommendation is made for indices or MCX.
-- Optional browser sound alerts for new confirmed signals. The browser must remain open and sound must be enabled by a user click.
+- Up to six latest qualified reversal-candle signals in each segment: NIFTY 50 stocks, NSE spot indices and MCX commodities.
+- Signals are retained per instrument until a newer qualified reversal signal replaces them.
+- Only completed candles are evaluated; the dashboard refreshes every 60 seconds.
+- Entry is the reversal candle close. No following candle is required for price confirmation or volume confirmation.
+- NSE stock signals use a completed 5-minute reversal candle and require that candle's volume to be strictly greater than 1.75× the average volume of its five preceding completed 5-minute candles.
+- NSE spot-index signals use a completed 5-minute reversal candle. No volume filter is applied because dependable spot-index volume is unavailable.
+- MCX signals use a completed 15-minute reversal candle and require that candle's volume to be strictly greater than 1.75× the average volume of its five preceding completed 15-minute candles.
+- Existing direction alignment, pattern-based stop-loss and 1:2 risk/reward target rules remain. Risk-based share quantity is shown for NIFTY 50 stocks only.
+- Optional browser sound alerts for new signals. The browser must remain open and sound must be enabled by a user click.
 
 ## Signal method
 
-1. Detect a reversal pattern using the completed candles and trend context.
-2. Require the key reversal candle's volume to exceed the preceding pattern candle for stocks and MCX.
-3. Confirm only with the immediately following completed 5-minute candle closing beyond the pattern high (BUY) or low (SELL).
-4. Require breakout volume of at least 1.75× the average volume of the five preceding completed candles for stocks and MCX.
-5. Require the breakout close to be above both today's open and previous close for BUY, or below both for SELL.
-6. Use the pattern structure for stop-loss and a 1:2 risk/reward target.
+1. Detect a reversal pattern from completed candles and trend context.
+2. For NSE stocks, test only the 5-minute reversal candle's volume against the average of the five immediately preceding completed 5-minute candles. The ratio must be strictly greater than 1.75×.
+3. For NSE spot indices, use the completed 5-minute reversal pattern without a volume test.
+4. For MCX, test only the 15-minute reversal candle's volume against the average of the five immediately preceding completed 15-minute candles. The ratio must be strictly greater than 1.75×.
+5. Generate the signal when the reversal candle completes. No immediate 1-minute or 5-minute confirmation candle is fetched or required.
+6. Keep the existing NIFTY 50 direction alignment for stock signals and each instrument's own today's-open alignment.
+7. Use the reversal pattern's structural stop-loss and a 1:2 risk/reward target.
 
-Spot indices use the same reversal, immediate-breakout, own-open/previous-close alignment, stop and target method, without volume checks.
+The 1.75× threshold is strict: exactly 1.75× does not pass. The reversal candle is excluded from its own five-candle baseline.
 
 ## Operating windows
 
-- NSE stocks: 09:00–16:00 IST scanner window; the 09:15 opening candle is required for price alignment.
+- NSE stocks: 09:00–16:00 IST scanner window; the 09:15 opening candle is required for today's-open alignment.
 - NSE spot indices: 09:15–15:30 IST.
-- MCX: 09:00–21:30 IST; the 09:00 opening candle is required for price alignment.
+- MCX: 09:00–21:30 IST; the 09:00 opening candle is required for today's-open alignment.
 
-A displayed confirmed signal remains retained even if the live price later moves back across the open or previous close. A newer confirmed signal for that instrument replaces it.
+A retained signal remains displayed until a newer qualifying reversal signal for that instrument replaces it. A later move in live price does not retroactively change the signal's entry.
 
 ## Data and risk limitations
 

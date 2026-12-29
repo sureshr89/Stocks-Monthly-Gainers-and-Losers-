@@ -7,10 +7,10 @@ from io import StringIO
 
 
 def detect_reversal_setup(p3, p2, p1, pattern_bar):
-    """Return a confirmed candidate from four context candles and the pattern candle.
+    """Return a reversal candidate from four context candles and the completed pattern candle.
 
-    The caller must still validate pattern volume and the immediately following
-    breakout candle. Pattern definitions intentionally use OHLC bodies/wicks,
+    The caller validates only the reversal candle's volume where available.
+    No following candle is needed. Pattern definitions use OHLC bodies/wicks,
     trend context and explicit invalid-data guards.
     """
     def values(row):
@@ -105,25 +105,25 @@ def detect_reversal_setup(p3, p2, p1, pattern_bar):
 
     # Prefer the most structurally specific matching setup.
     if bullish_engulf:
-        return ("Bullish Engulfing", "BUY", lp, "Bullish engulfing; pattern volume confirmation required")
+        return ("Bullish Engulfing", "BUY", lp, "Bullish engulfing; reversal-candle volume confirmation required")
     if bearish_engulf:
-        return ("Bearish Engulfing", "SELL", hp, "Bearish engulfing; pattern volume confirmation required")
+        return ("Bearish Engulfing", "SELL", hp, "Bearish engulfing; reversal-candle volume confirmation required")
     if morning_star:
-        return ("Morning Star", "BUY", min(l2, l1, lp), "Morning Star; third-candle volume confirmation required")
+        return ("Morning Star", "BUY", min(l2, l1, lp), "Morning Star; reversal-candle volume confirmation required")
     if evening_star:
-        return ("Evening Star", "SELL", max(h2, h1, hp), "Evening Star; third-candle volume confirmation required")
+        return ("Evening Star", "SELL", max(h2, h1, hp), "Evening Star; reversal-candle volume confirmation required")
     if hammer:
         return ("Hammer", "BUY", lp, "Hammer after a decline; reversal-candle volume confirmation required")
     if shooting_star:
         return ("Shooting Star", "SELL", hp, "Shooting Star after a rise; reversal-candle volume confirmation required")
     if piercing:
-        return ("Piercing Line", "BUY", min(l1, lp), "Piercing Line; second-candle volume confirmation required")
+        return ("Piercing Line", "BUY", min(l1, lp), "Piercing Line; reversal-candle volume confirmation required")
     if dark_cloud:
-        return ("Dark Cloud Cover", "SELL", max(h1, hp), "Dark Cloud Cover; second-candle volume confirmation required")
+        return ("Dark Cloud Cover", "SELL", max(h1, hp), "Dark Cloud Cover; reversal-candle volume confirmation required")
     if tweezer_bottom:
-        return ("Tweezer Bottom", "BUY", min(l1, lp), "Tweezer Bottom; second-candle volume confirmation required")
+        return ("Tweezer Bottom", "BUY", min(l1, lp), "Tweezer Bottom; reversal-candle volume confirmation required")
     if tweezer_top:
-        return ("Tweezer Top", "SELL", max(h1, hp), "Tweezer Top; second-candle volume confirmation required")
+        return ("Tweezer Top", "SELL", max(h1, hp), "Tweezer Top; reversal-candle volume confirmation required")
     return None
 
 
@@ -151,34 +151,9 @@ def confirm_breakout_volume(prior_volumes, breakout_volume, minimum_multiple=1.7
     return ratio is not None and ratio > minimum_multiple, ratio
 
 
-def confirm_either_volume(pattern_volume_ok, breakout_volume_ok):
-    """Pass volume confirmation when either the reversal or breakout candle qualifies."""
-    return bool(pattern_volume_ok or breakout_volume_ok)
-
-
-
 def market_direction_allows_signal(signal_direction, market_direction):
     """Allow stock signals only when they agree with the NIFTY 50 direction."""
     return ((signal_direction == "BUY" and market_direction == "BULLISH") or (signal_direction == "SELL" and market_direction == "BEARISH"))
-
-def confirm_immediate_breakout(direction, breakout_close, pattern_close):
-    """Confirm only when the next completed candle closes strictly beyond the reversal candle close.
-
-    Invalid, missing, non-finite or non-positive prices fail closed.
-    """
-    try:
-        breakout_close, pattern_close = float(breakout_close), float(pattern_close)
-    except (TypeError, ValueError, OverflowError):
-        return False
-    if not all(math.isfinite(value) and value > 0 for value in (breakout_close, pattern_close)):
-        return False
-    if direction == "BUY":
-        return breakout_close > pattern_close
-    if direction == "SELL":
-        return breakout_close < pattern_close
-    return False
-
-
 
 def parse_constituents_csv(csv_text):
     """Parse NSE Indices constituent CSV into (company name, symbol) pairs."""

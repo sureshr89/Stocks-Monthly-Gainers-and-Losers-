@@ -3,9 +3,7 @@ import unittest
 import pandas as pd
 
 from scanner_logic import (
-    confirm_immediate_breakout,
     confirm_breakout_volume,
-    confirm_either_volume,
     breakout_volume_ratio,
     validate_ohlcv,
     detect_reversal_setup,
@@ -20,21 +18,15 @@ def candle(open_, high, low, close):
     return {"Open": open_, "High": high, "Low": low, "Close": close}
 
 
-class NSETimeframePolicyTests(unittest.TestCase):
-    def test_nse_confirmation_is_immediate_next_minute(self):
-        pattern = pd.Timestamp("2026-12-29 10:00", tz="Asia/Kolkata")
-        confirmation = pattern + pd.Timedelta(minutes=5)
-        bars = pd.date_range("2026-12-29 10:00", periods=6, freq="1min", tz="Asia/Kolkata")
-        self.assertEqual(confirmation, bars[5])
-        self.assertEqual(confirmation, bars[4] + pd.Timedelta(minutes=1))
+class ReversalOnlyVolumePolicyTests(unittest.TestCase):
+    def test_reversal_volume_above_175x_passes(self):
+        self.assertTrue(confirm_breakout_volume([100] * 5, 175.01)[0])
 
-    def test_stock_volume_checks_use_independent_timeframe_baselines(self):
-        from scanner_logic import confirm_breakout_volume, confirm_either_volume
-        five_min_ok = confirm_breakout_volume([100] * 5, 176)[0]
-        one_min_ok = confirm_breakout_volume([200] * 5, 350)[0]
-        self.assertTrue(five_min_ok)
-        self.assertFalse(one_min_ok)
-        self.assertTrue(confirm_either_volume(five_min_ok, one_min_ok))
+    def test_reversal_volume_exactly_175x_fails(self):
+        self.assertFalse(confirm_breakout_volume([100] * 5, 175)[0])
+
+    def test_reversal_volume_below_175x_fails(self):
+        self.assertFalse(confirm_breakout_volume([100] * 5, 174.99)[0])
 
 
 class MCXTimeframeAggregationTests(unittest.TestCase):
@@ -198,42 +190,9 @@ class PatternVolumeTests(unittest.TestCase):
         self.assertFalse(confirm_breakout_volume([100, 100, 100, 100, 100], 175)[0])
         self.assertTrue(confirm_breakout_volume([100, 100, 100, 100, 100], 175.01)[0])
 
-    def test_confirmation_candle_volume_requires_175x_its_previous_five(self):
+    def test_reversal_candle_volume_requires_175x_its_previous_five(self):
         self.assertFalse(confirm_breakout_volume([100, 100, 100, 100, 100], 175)[0])
         self.assertTrue(confirm_breakout_volume([100, 100, 100, 100, 100], 175.01)[0])
-
-class BreakoutTests(unittest.TestCase):
-    def test_buy_requires_strict_close_above_reversal_candle_close(self):
-        # Reversal high is irrelevant: closing above the reversal close confirms.
-        self.assertTrue(confirm_immediate_breakout("BUY", 100.01, 100))
-        self.assertFalse(confirm_immediate_breakout("BUY", 100, 100))
-
-    def test_sell_requires_strict_close_below_reversal_candle_close(self):
-        # Reversal low is irrelevant: closing below the reversal close confirms.
-        self.assertTrue(confirm_immediate_breakout("SELL", 99.99, 100))
-        self.assertFalse(confirm_immediate_breakout("SELL", 100, 100))
-
-    def test_unknown_direction_never_confirms(self):
-        self.assertFalse(confirm_immediate_breakout("HOLD", 110, 100))
-
-    def test_invalid_prices_fail_closed(self):
-        for value in (None, 0, -1, float("nan"), float("inf")):
-            self.assertFalse(confirm_immediate_breakout("BUY", value, 100))
-            self.assertFalse(confirm_immediate_breakout("SELL", 100, value))
-
-class EitherVolumeConfirmationTests(unittest.TestCase):
-    def test_reversal_candle_volume_alone_is_sufficient(self):
-        self.assertTrue(confirm_either_volume(True, False))
-
-    def test_breakout_candle_volume_alone_is_sufficient(self):
-        self.assertTrue(confirm_either_volume(False, True))
-
-    def test_both_volume_confirmations_can_pass(self):
-        self.assertTrue(confirm_either_volume(True, True))
-
-    def test_signal_is_rejected_when_neither_candle_confirms_volume(self):
-        self.assertFalse(confirm_either_volume(False, False))
-
 
 class BreakoutVolumeTests(unittest.TestCase):
     def test_example_volume_ratio_passes(self):
