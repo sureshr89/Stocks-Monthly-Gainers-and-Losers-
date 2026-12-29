@@ -279,7 +279,7 @@ def scan_stock(name: str, symbol: str, nifty_direction: str = "UNAVAILABLE") -> 
         breakout_volume = pd.to_numeric(pd.Series([breakout.get("Volume")]), errors="coerce").iloc[0]
         breakout_volume_ok, volume_multiple = confirm_breakout_volume(prior_volumes, breakout_volume)
         base["Breakout Volume OK"] = breakout_volume_ok
-        base["Volume vs avg prior 5x"] = round(volume_multiple, 2) if volume_multiple is not None else None
+        base["Volume vs avg prior 5x"] = round(max(v for v in (pattern_volume_multiple, volume_multiple) if v is not None), 2) if any(v is not None for v in (pattern_volume_multiple, volume_multiple)) else None
         if not confirm_either_volume(pattern_volume_ok, breakout_volume_ok):
             base["Signal"] = "FILTERED"
             base["Reason"] = f"{pattern} rejected: neither reversal nor confirmation candle reached 1.75x its own preceding-five-candle average"
@@ -637,7 +637,7 @@ def scan_mcx_contract(contract: dict) -> dict:
         result.update({
             "Signal": direction, "Entry": round(close, 2), "Stop Loss": round(float(stop), 2),
             "Target": round(close + 2 * risk if direction == "BUY" else close - 2 * risk, 2),
-            "Volume vs avg prior 5x": round(volume_multiple, 2),
+            "Volume vs avg prior 5x": round(max(v for v in (pattern_volume_multiple, volume_multiple) if v is not None), 2),
             "Reason": reason,
         })
         return result
