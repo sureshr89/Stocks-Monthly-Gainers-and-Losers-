@@ -569,7 +569,6 @@ def scan_mcx_contract(contract: dict) -> dict:
         "Expiry": str(contract["Expiry"]), "Signal": "NO SIGNAL", "Pattern": "—",
         "Timeframe": "5m", "Entry": None, "Stop Loss": None, "Target": None,
         "Signal Age (min)": None, "Volume vs avg prior 5x": None,
-        "Lots": 0, "Risk per lot (₹)": None, "Planned Risk (₹)": 0.0,
         "₹ per point per lot": MCX_RUPEES_PER_POINT_PER_LOT.get(contract["Instrument"]),
         "Feed Status": "NO DATA", "Latest Completed Candle (IST)": None,
         "Reason": "No completed reversal pattern and immediate breakout",
@@ -613,11 +612,16 @@ def scan_mcx_contract(contract: dict) -> dict:
         if not confirm_immediate_breakout(direction, close, float(pattern_bar["High"]), float(pattern_bar["Low"])):
             result.update({"Signal": "FILTERED", "Reason": "Immediate next 5-minute candle did not close beyond the pattern high/low"})
             return result
-        if direction == "BUY" and close <= commodity_open:
-            result.update({"Signal": "FILTERED", "Reason": "BUY blocked: completed breakout close is not above this contract's today's open"})
+        prior_session = candles[[ts.date() < today for ts in candles.index]]
+        if prior_session.empty:
+            result.update({"Signal": "FILTERED", "Reason": "Previous-session close unavailable; price alignment cannot be verified"})
             return result
-        if direction == "SELL" and close >= commodity_open:
-            result.update({"Signal": "FILTERED", "Reason": "SELL blocked: completed breakout close is not below this contract's today's open"})
+        previous_close = float(prior_session["Close"].iloc[-1])
+        if direction == "BUY" and (close <= commodity_open or close <= previous_close):
+            result.update({"Signal": "FILTERED", "Reason": "BUY blocked: breakout close must be above today's open and previous close"})
+            return result
+        if direction == "SELL" and (close >= commodity_open or close >= previous_close):
+            result.update({"Signal": "FILTERED", "Reason": "SELL blocked: breakout close must be below today's open and previous close"})
             return result
         prior_volumes = pd.to_numeric(candles["Volume"].iloc[-6:-1], errors="coerce")
         breakout_volume = pd.to_numeric(pd.Series([breakout.get("Volume")]), errors="coerce").iloc[0]
@@ -632,26 +636,11 @@ def scan_mcx_contract(contract: dict) -> dict:
         if risk <= 0:
             result.update({"Signal": "INVALID SETUP", "Reason": "Entry and stop-loss are equal"})
             return result
-        # Position sizing is advisory only: it must never suppress a valid market signal.
-        rupees_per_point = MCX_RUPEES_PER_POINT_PER_LOT.get(contract["Instrument"])
-        sizing = (
-            calculate_mcx_position_size(close, stop, rupees_per_point, max_risk=2000.0)
-            if rupees_per_point is not None else
-            {"lots": 0, "risk_per_lot": None, "planned_risk": 0.0}
-        )
-        sizing_note = ""
-        if rupees_per_point is None:
-            sizing_note = " Position size unavailable: contract multiplier not verified."
-        elif sizing["lots"] < 1:
-            sizing_note = f" One lot risk ₹{sizing['risk_per_lot']:,.2f} exceeds ₹2,000 planned-risk guide; signal retained, lots not suggested."
         result.update({
             "Signal": direction, "Entry": round(close, 2), "Stop Loss": round(float(stop), 2),
             "Target": round(close + 2 * risk if direction == "BUY" else close - 2 * risk, 2),
             "Volume vs avg prior 5x": round(volume_multiple, 2),
-            "Lots": sizing["lots"], "Risk per lot (₹)": sizing["risk_per_lot"],
-            "Planned Risk (₹)": sizing["planned_risk"],
-            "Position Size Note": sizing_note.strip(),
-            "Reason": reason + sizing_note,
+            "Reason": reason,
         })
         return result
     except Exception as exc:
@@ -716,7 +705,7 @@ if mcx_session_active:
                     f'<div class="{css_class}"><div style="display:flex;justify-content:space-between;gap:8px"><b>#{rank} · {signal["Instrument"]} ({signal["Contract"]})</b><b>{signal["Signal"]}</b></div>'
                     f'<div style="font-size:11px;opacity:.78;margin:4px 0">{signal["Pattern"]} · 5m · Age {signal["Signal Age (min)"]:.1f} min</div>'
                     f'<div style="display:flex;flex-wrap:wrap;gap:14px"><b>ENTRY ₹{signal["Entry"]:,.2f}</b><b>SL ₹{signal["Stop Loss"]:,.2f}</b><b>TARGET ₹{signal["Target"]:,.2f}</b></div>'
-                    f'<div style="font-size:11px;margin-top:4px">LOTS {int(signal["Lots"])} · Planned risk ₹{signal["Planned Risk (₹)"]:,.0f} · Risk/lot {("₹{:,.0f}".format(signal["Risk per lot (₹)"])) if signal["Risk per lot (₹)"] is not None else "N/A"} · Vol {signal["Volume vs avg prior 5x"]:.2f}×</div></div>',
+                    f'<div style="font-size:11px;margin-top:4px">Breakout volume {signal["Volume vs avg prior 5x"]:.2f}× · Confirmed {signal["Latest Completed Candle (IST)"]} IST</div></div>',
                     unsafe_allow_html=True,
                 )
     except Exception as exc:
