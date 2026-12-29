@@ -147,6 +147,8 @@ def scan_index(index_name: str, market_direction: str = "UNAVAILABLE") -> dict:
             })
             return result
         index_open = float(today_candles["Open"].iloc[0])
+        result["Today Open"] = index_open
+        result["LTP"] = float(today_candles["Close"].iloc[-1])
         if direction == "BUY" and close <= index_open:
             result.update({"Signal": "FILTERED", "Reason": "BUY blocked: breakout close is not above this index's 09:15 open"})
             return result
@@ -464,6 +466,12 @@ index_rows = [scan_index(name, index_quotes.get(name, {}).get("direction", "UNAV
 if "retained_index_signals" not in st.session_state:
     st.session_state.retained_index_signals = {}
 for candidate in index_rows:
+    quote = index_quotes.get(candidate["Index"], {})
+    candidate["Today Open"] = quote.get("open", candidate.get("Today Open"))
+    candidate["LTP"] = quote.get("ltp", candidate.get("LTP"))
+    old = st.session_state.retained_index_signals.get(candidate["Index"])
+    if old:
+        old.update({"Today Open": candidate["Today Open"], "LTP": candidate["LTP"]})
     if candidate["Signal"] in ("BUY", "SELL"):
         st.session_state.retained_index_signals[candidate["Index"]] = candidate
 index_signals = sorted(st.session_state.retained_index_signals.values(), key=lambda item: pd.to_datetime(item.get("Latest Completed Candle (IST)"), format="%d %b %Y %H:%M", errors="coerce"), reverse=True)
@@ -472,9 +480,13 @@ if index_signals:
     for rank, signal in enumerate(index_signals[:6], start=1):
         is_buy = signal["Signal"] == "BUY"
         css_class = "signal-buy" if is_buy else "signal-sell"
+        op, px = signal.get("Today Open"), signal.get("LTP")
+        move = (px - op) if op is not None and px is not None else None
+        move_line = f'Today open: {move:+,.2f} pts ({move / op * 100:+.2f}%)' if move is not None and op else 'Today open movement unavailable'
         st.markdown(
             f'<div class="{css_class}"><div style="display:flex;justify-content:space-between;gap:8px"><b>#{rank} · {signal["Index"]} SPOT</b><b>{signal["Signal"]}</b></div>'
             f'<div style="font-size:11px;opacity:.78;margin:4px 0">{signal["Pattern"]} · 5m · {signal["Signal Age (min)"]:.1f} min old</div>'
+            f'<div style="font-size:11px;font-weight:700">{move_line}</div>'
             f'<div style="display:flex;flex-wrap:wrap;gap:14px"><b>ENTRY {signal["Entry"]:,.2f}</b><b>SL {signal["Stop Loss"]:,.2f}</b><b>TARGET {signal["Target"]:,.2f}</b></div>'
             f'<div style="font-size:11px;margin-top:4px">SPOT INDEX LEVELS · VOLUME NOT AVAILABLE · Completed {signal["Latest Completed Candle (IST)"]} IST</div></div>',
             unsafe_allow_html=True,
@@ -499,9 +511,14 @@ if "retained_signals" not in st.session_state:
     st.session_state.retained_signals = []
 nifty_direction = index_quotes.get("NIFTY 50", {}).get("direction", "UNAVAILABLE")
 retained_by_symbol = {item["Symbol"]: item for item in st.session_state.retained_signals if market_direction_allows_signal(item.get("Signal", ""), nifty_direction)}
-for _, candidate in result[result["Signal"].isin(["BUY", "SELL"])].iterrows():
-    item = candidate.to_dict()
-    retained_by_symbol[item["Symbol"]] = item
+for _, candidate in result.iterrows():
+    symbol = candidate["Symbol"]
+    if symbol in retained_by_symbol:
+        for field in ("Today Open", "LTP"):
+            if pd.notna(candidate.get(field)):
+                retained_by_symbol[symbol][field] = candidate[field]
+    if candidate["Signal"] in ("BUY", "SELL"):
+        retained_by_symbol[symbol] = candidate.to_dict()
 st.session_state.retained_signals = sorted(retained_by_symbol.values(), key=lambda item: pd.to_datetime(item.get("Signal Time (IST)"), format="%d %b %Y %H:%M:%S", errors="coerce"), reverse=True)
 top_signals = pd.DataFrame(st.session_state.retained_signals)
 if top_signals.empty:
@@ -558,9 +575,13 @@ else:
         is_buy = signal["Signal"] == "BUY"
         css_class = "signal-buy" if is_buy else "signal-sell"
         display_signal = "BUY" if is_buy else "SELL"
+        op, px = signal.get("Today Open"), signal.get("LTP")
+        move = (px - op) if op is not None and px is not None else None
+        move_line = f'Today open: ₹{move:+,.2f} ({move / op * 100:+.2f}%)' if move is not None and op else 'Today open movement unavailable'
         st.markdown(
             f'<div class="{css_class}"><div style="display:flex;justify-content:space-between;gap:8px"><b>#{rank} · {signal["Stock"]} ({signal["Symbol"]})</b><b>{display_signal}</b></div>'
             f'<div style="font-size:11px;opacity:.78;margin:4px 0">{signal["Signal Name"]} · {signal["Signal Time (IST)"]}</div>'
+            f'<div style="font-size:11px;font-weight:700">{move_line}</div>'
             f'<div style="display:flex;flex-wrap:wrap;gap:14px"><b>ENTRY ₹{signal["Entry"]:,.2f}</b><b>SL ₹{signal["Stop Loss"]:,.2f}</b><b>TARGET ₹{signal["Exit / Target (1:2)"]:,.2f}</b></div>'
             f'<div style="font-size:11px;margin-top:4px">QTY {int(signal["Position Size (shares)"])} shares · Vol {signal["Volume vs avg prior 5x"]:.2f}× · Age {signal["Signal Age (min)"]:.1f} min</div></div>',
             unsafe_allow_html=True,
@@ -604,6 +625,7 @@ def scan_mcx_contract(contract: dict) -> dict:
         "Reason": "No completed reversal pattern and immediate breakout", "Pattern Volume OK": None, "Breakout Volume OK": None,
         "Pattern Candle (IST)": None, "Pattern OHLC": None,
         "Confirmation Candle (IST)": None, "Confirmation OHLC": None,
+        "Today Open": None, "LTP": None,
     }
     try:
         candles = load_mcx_history(str(contract["Security ID"]))
@@ -628,6 +650,8 @@ def scan_mcx_contract(contract: dict) -> dict:
             result.update({"Signal": "FILTERED", "Reason": "MCX 09:00 opening candle unavailable; daily-open alignment cannot be verified"})
             return result
         commodity_open = float(today_candles["Open"].iloc[0])
+        result["Today Open"] = commodity_open
+        result["LTP"] = float(candles["Close"].iloc[-1])
         p3, p2, p1, pattern_bar, breakout = [candles.iloc[i] for i in (-5, -4, -3, -2, -1)]
         result.update({"Pattern Candle (IST)": candles.index[-2].strftime("%d %b %Y %H:%M"), "Pattern OHLC": candle_ohlc_text(pattern_bar), "Confirmation Candle (IST)": candles.index[-1].strftime("%d %b %Y %H:%M"), "Confirmation OHLC": candle_ohlc_text(breakout)})
         signal_time = candles.index[-1] + pd.Timedelta("5min")
@@ -718,6 +742,9 @@ if mcx_session_active:
         if "retained_mcx_signals" not in st.session_state:
             st.session_state.retained_mcx_signals = {}
         for candidate in mcx_rows:
+            old = st.session_state.retained_mcx_signals.get(candidate["Contract"])
+            if old:
+                old.update({"Today Open": candidate.get("Today Open", old.get("Today Open")), "LTP": candidate.get("LTP", old.get("LTP"))})
             if candidate["Signal"] in ("BUY", "SELL"):
                 st.session_state.retained_mcx_signals[candidate["Contract"]] = candidate
         mcx_signals = sorted(st.session_state.retained_mcx_signals.values(), key=lambda item: pd.to_datetime(item.get("Latest Completed Candle (IST)"), format="%d %b %Y %H:%M", errors="coerce"), reverse=True)
@@ -730,9 +757,13 @@ if mcx_session_active:
             st.caption(f"Showing {min(len(mcx_signals), 6)} latest confirmed MCX signals")
             for rank, signal in enumerate(mcx_signals[:6], start=1):
                 css_class = "signal-buy" if signal["Signal"] == "BUY" else "signal-sell"
+                op, px = signal.get("Today Open"), signal.get("LTP")
+                move = (px - op) if op is not None and px is not None else None
+                move_line = f'Today open: ₹{move:+,.2f} ({move / op * 100:+.2f}%)' if move is not None and op else 'Today open movement unavailable'
                 st.markdown(
                     f'<div class="{css_class}"><div style="display:flex;justify-content:space-between;gap:8px"><b>#{rank} · {signal["Instrument"]} ({signal["Contract"]})</b><b>{signal["Signal"]}</b></div>'
                     f'<div style="font-size:11px;opacity:.78;margin:4px 0">{signal["Pattern"]} · 5m · Age {signal["Signal Age (min)"]:.1f} min</div>'
+                    f'<div style="font-size:11px;font-weight:700">{move_line}</div>'
                     f'<div style="display:flex;flex-wrap:wrap;gap:14px"><b>ENTRY ₹{signal["Entry"]:,.2f}</b><b>SL ₹{signal["Stop Loss"]:,.2f}</b><b>TARGET ₹{signal["Target"]:,.2f}</b></div>'
                     f'<div style="font-size:11px;margin-top:4px">Breakout volume {signal["Volume vs avg prior 5x"]:.2f}× · Confirmed {signal["Latest Completed Candle (IST)"]} IST</div></div>',
                     unsafe_allow_html=True,
