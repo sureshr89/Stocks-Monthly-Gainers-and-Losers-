@@ -14,19 +14,20 @@ BASE_URL = "https://api.dhan.co/v2"
 INSTRUMENT_URL = "https://images.dhan.co/api-data/api-scrip-master.csv"
 
 
-def _classify_index_direction(ltp, day_open, previous_close):
-    """Classify index direction without importing scanner strategy code."""
+def _classify_index_direction(ltp, day_open):
+    """Classify direction using LTP versus today's session open only."""
     try:
-        ltp, day_open, previous_close = map(float, (ltp, day_open, previous_close))
+        ltp, day_open = map(float, (ltp, day_open))
     except (TypeError, ValueError):
         return "UNAVAILABLE"
-    if not all(pd.notna(value) and value > 0 for value in (ltp, day_open, previous_close)):
+    if not all(pd.notna(value) and value > 0 for value in (ltp, day_open)):
         return "UNAVAILABLE"
-    if ltp > day_open and ltp > previous_close:
+    if ltp > day_open:
         return "BULLISH"
-    if ltp < day_open and ltp < previous_close:
+    if ltp < day_open:
         return "BEARISH"
     return "MIXED"
+
 
 _REQUEST_LOCK = threading.Lock()
 _LAST_REQUEST_AT = 0.0
@@ -233,7 +234,7 @@ INDEX_SECURITY_IDS = {
 
 
 def get_all_index_quotes():
-    """Fetch LTP, session open and previous close for all five spot indices in one request."""
+    """Fetch LTP and session open for all five spot indices in one request."""
     response = _post(
         "/marketfeed/quote",
         {"IDX_I": [int(value) for value in INDEX_SECURITY_IDS.values()]},
@@ -252,21 +253,18 @@ def get_all_index_quotes():
             ohlc = quote.get("ohlc") or {}
             ltp = float(quote.get("last_price", quote.get("ltp")))
             day_open = float(ohlc["open"])
-            previous_close = float(ohlc["close"])
-            if not all(value > 0 for value in (ltp, day_open, previous_close)):
-                raise ValueError("non-positive LTP/open/previous close")
-            direction = _classify_index_direction(ltp, day_open, previous_close)
+            if not all(value > 0 for value in (ltp, day_open)):
+                raise ValueError("non-positive LTP/open")
+            direction = _classify_index_direction(ltp, day_open)
             quotes[name] = {
                 "ltp": ltp,
                 "open": day_open,
-                "previous_close": previous_close,
                 "open_change_pct": (ltp - day_open) / day_open * 100,
-                "previous_close_change_pct": (ltp - previous_close) / previous_close * 100,
                 "direction": direction,
-                "reason": "LTP compared with today's open and previous close",
+                "reason": "LTP compared with today's open",
             }
         except (KeyError, TypeError, ValueError, ZeroDivisionError):
-            quotes[name] = {"direction": "UNAVAILABLE", "reason": "Invalid LTP/open/previous-close values"}
+            quotes[name] = {"direction": "UNAVAILABLE", "reason": "Invalid LTP/open values"}
     return quotes
 
 
