@@ -309,3 +309,22 @@ def calculate_mcx_position_size(entry, stop, rupees_per_point_per_lot, max_risk=
         "risk_per_lot": round(risk_per_lot, 2),
         "planned_risk": round(lots * risk_per_lot, 2),
     }
+
+
+def validate_ohlc(frame):
+    """Validate index OHLC candles without requiring a volume column."""
+    required = ("Open", "High", "Low", "Close")
+    if frame is None or frame.empty or any(column not in frame.columns for column in required):
+        return False
+    values = frame.loc[:, required].apply(pd.to_numeric, errors="coerce")
+    if values.isna().any().any() or not values.index.is_unique:
+        return False
+    if (values <= 0).any().any():
+        return False
+    if (values["High"] < values[["Open", "Close"]].max(axis=1)).any():
+        return False
+    if (values["Low"] > values[["Open", "Close"]].min(axis=1)).any():
+        return False
+    if (values["High"] < values["Low"]).any():
+        return False
+    return True
