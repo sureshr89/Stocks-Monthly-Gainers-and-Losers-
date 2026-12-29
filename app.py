@@ -497,7 +497,7 @@ if index_signals:
             unsafe_allow_html=True,
         )
 else:
-    st.info("No qualified index 5-minute signals right now. Mixed or unavailable index direction blocks new signals.")
+    st.info("No confirmed index 5-minute signals right now. A signal requires a qualified reversal pattern, an immediate next-candle close confirmation, and alignment with that index’s own LTP-versus-today’s-open direction.")
     rejected = [f'{row["Index"]}: {row["Reason"]}' for row in index_rows if row["Signal"] not in ("NO SIGNAL", "OUTSIDE SESSION")]
     if rejected:
         st.caption(" · ".join(rejected[:3]))
