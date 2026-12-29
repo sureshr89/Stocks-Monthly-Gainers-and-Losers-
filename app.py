@@ -11,7 +11,7 @@ import requests
 import streamlit as st
 import streamlit.components.v1 as components
 from streamlit_autorefresh import st_autorefresh
-from dhan_data import get_dhan_client, get_dhan_history, get_mcx_front_contracts, get_mcx_history, get_mcx_option_expiries, get_mcx_option_chain, get_mcx_option_metadata, get_mcx_option_history, get_index_history, get_all_index_quotes
+from dhan_data import get_dhan_client, get_dhan_history, get_mcx_front_contracts, get_mcx_history, get_mcx_option_expiries, get_mcx_option_chain, get_mcx_option_metadata, get_mcx_option_history, get_index_history, get_all_index_quotes, get_index_option_expiries, get_index_option_chain, get_index_option_metadata, get_index_option_history
 
 from scanner_logic import (detect_reversal_setup, parse_constituents_csv, valid_stop_for_direction, confirm_breakout_volume, validate_ohlcv, has_consecutive_bars, validate_ohlc, market_direction_allows_signal, aggregate_completed_15m_candles, select_mcx_option_contract, calculate_option_position_size, select_next_mcx_option_expiry)
 
@@ -658,6 +658,108 @@ def scan_mcx_option_suggestion(spot_signal: dict) -> dict:
         return result
 
 
+
+@st.cache_data(ttl=300, show_spinner=False)
+def load_index_option_expiries(index_name: str):
+    return get_index_option_expiries(index_name)
+
+
+@st.cache_data(ttl=60, show_spinner=False)
+def load_index_option_chain(index_name: str, expiry: str):
+    return get_index_option_chain(index_name, expiry)
+
+
+@st.cache_data(ttl=60, show_spinner=False)
+def load_index_option_metadata(index_name: str, security_id: str, expiry: str, strike: float, option_type: str):
+    return get_index_option_metadata(index_name, security_id, expiry, strike, option_type)
+
+
+@st.cache_data(ttl=60, show_spinner=False)
+def load_index_option_history(index_name: str, security_id: str):
+    return completed_mcx_candles(get_index_option_history(index_name, security_id, interval="5", days=2))
+
+
+def scan_index_option_suggestion(spot_signal: dict) -> dict:
+    """Mirror MCX option suggestions for a qualified NSE/BSE spot-index reversal."""
+    index_name = spot_signal.get("Index")
+    direction = spot_signal.get("Signal")
+    result = {
+        "Underlying": index_name, "Spot Signal": direction, "Status": "NOT AVAILABLE",
+        "Option Type": "CE" if direction == "BUY" else "PE",
+        "Expiry": None, "Option Contract": None, "Security ID": None, "Strike": None,
+        "Entry": None, "Stop Loss": None, "Target": None, "Lot Size": None,
+        "Lots": 0, "Quantity": 0, "Planned Risk (₹)": None, "Premium Outlay (₹)": None,
+        "Delta": None, "Theta": None, "IV": None, "Volume": None, "OI": None,
+        "Spread %": None, "Signal Time (IST)": spot_signal.get("Latest Completed Candle (IST)"),
+        "Reason": "Waiting for a qualified index spot signal",
+    }
+    if index_name not in INDEX_NAMES or direction not in ("BUY", "SELL"):
+        return result
+    try:
+        expiries = load_index_option_expiries(index_name)
+        expiry = select_next_mcx_option_expiry(expiries, datetime.now(IST).date(), min_days=7)
+        if expiry is None:
+            result.update({"Status": "REJECTED", "Reason": "No listed index-option expiry has at least 7 calendar days remaining"})
+            return result
+        chain = load_index_option_chain(index_name, expiry)
+        selection = select_mcx_option_contract(chain, direction)
+        if selection is None:
+            result.update({"Status": "REJECTED", "Expiry": expiry, "Reason": "No ATM/ITM CE/PE passed liquidity, spread, Delta and Theta filters"})
+            return result
+        metadata = load_index_option_metadata(
+            index_name, selection["security_id"], expiry, selection["strike"], selection["option_type"]
+        )
+        option_candles = load_index_option_history(index_name, selection["security_id"])
+        if option_candles is None or option_candles.empty:
+            result.update({"Status": "REJECTED", "Expiry": expiry, "Option Contract": metadata["Contract"], "Reason": "No completed 5-minute candles returned for selected index option"})
+            return result
+        signal_end = pd.to_datetime(spot_signal["Latest Completed Candle (IST)"])
+        signal_end = signal_end.tz_localize(IST) if signal_end.tzinfo is None else signal_end.tz_convert(IST)
+        eligible_candles = option_candles[(option_candles.index + pd.Timedelta(minutes=5)) <= signal_end]
+        if eligible_candles.empty:
+            result.update({"Status": "REJECTED", "Expiry": expiry, "Option Contract": metadata["Contract"], "Reason": "No completed option candle exists at or before index signal completion"})
+            return result
+        latest_end = eligible_candles.index[-1] + pd.Timedelta(minutes=5)
+        if latest_end < signal_end - pd.Timedelta(minutes=10):
+            result.update({"Status": "REJECTED", "Expiry": expiry, "Option Contract": metadata["Contract"], "Reason": "Index-option candle data is more than 10 minutes stale at spot signal time"})
+            return result
+        recent = eligible_candles.tail(3)
+        entry = float(eligible_candles["Close"].iloc[-1])
+        stop = float(recent["Low"].min())
+        tick = float(metadata["Tick Size"])
+        entry = round(round(entry / tick) * tick, 2)
+        stop = round(round(stop / tick) * tick, 2)
+        if not valid_stop_for_direction("BUY", entry, stop):
+            result.update({"Status": "REJECTED", "Expiry": expiry, "Option Contract": metadata["Contract"], "Reason": "Last three option candles do not provide a valid structural low below premium entry"})
+            return result
+        lot_size = int(metadata["Lot Size"])
+        lots, quantity, one_lot_risk = calculate_option_position_size(entry, stop, lot_size, 2000)
+        if lots < 1:
+            result.update({
+                "Status": "REJECTED", "Expiry": expiry, "Option Contract": metadata["Contract"],
+                "Entry": entry, "Stop Loss": stop, "Lot Size": lot_size,
+                "Planned Risk (₹)": round(one_lot_risk or 0, 2),
+                "Reason": f"One lot risks ₹{one_lot_risk:,.2f}, above the ₹2,000 planned-risk limit",
+            })
+            return result
+        risk = entry - stop
+        result.update({
+            "Status": "READY", "Expiry": expiry, "Option Contract": metadata["Contract"],
+            "Security ID": selection["security_id"], "Strike": selection["strike"],
+            "Entry": entry, "Stop Loss": stop, "Target": round(round((entry + 2 * risk) / tick) * tick, 2),
+            "Lot Size": lot_size, "Lots": lots, "Quantity": quantity,
+            "Planned Risk (₹)": round(risk * quantity, 2), "Premium Outlay (₹)": round(entry * quantity, 2),
+            "Delta": round(selection["delta"], 3), "Theta": round(selection["theta"], 3),
+            "IV": round(selection["iv"], 2), "Volume": selection["volume"],
+            "OI": selection["oi"], "Spread %": round(selection["spread_pct"], 2),
+            "Reason": "Index reversal sets CE/PE direction; completed option candles set premium entry, structural SL and 1:2 target",
+        })
+        return result
+    except Exception as exc:
+        result.update({"Status": "ERROR", "Reason": f"Index option data unavailable: {type(exc).__name__}: {str(exc)[:150]}"})
+        return result
+
+
 def scan_mcx_contract(contract: dict) -> dict:
     now = datetime.now(IST)
     result = {"Instrument": contract["Instrument"], "Contract": contract["Contract"], "Security ID": str(contract["Security ID"]), "Expiry": str(contract["Expiry"]),
@@ -835,6 +937,41 @@ else:
     st.markdown("#### MCX BUY / SELL SIGNALS")
     st.info("MCX scanner is outside its 09:00–21:30 IST operating window.")
 
+
+
+# INDEX OPTIONS · separate panel matching the MCX options suggestion cards.
+st.subheader("📊 INDICES · OPTIONS BUY SUGGESTIONS")
+st.caption("Qualified 5-minute index reversal sets direction · BUY CE for bullish / BUY PE for bearish · liquid ATM/ITM contracts · premium entry, structural SL and 1:2 target · ₹2,000 maximum planned risk")
+if "retained_index_option_signals" not in st.session_state:
+    st.session_state.retained_index_option_signals = {}
+for candidate in index_rows:
+    if candidate.get("Signal") in ("BUY", "SELL"):
+        option_key = f'{candidate["Index"]}|{candidate["Signal"]}|{candidate.get("Latest Completed Candle (IST)")}'
+        if option_key not in st.session_state.retained_index_option_signals:
+            suggestion = scan_index_option_suggestion(candidate)
+            st.session_state.retained_index_option_signals[option_key] = suggestion
+index_option_suggestions = list(st.session_state.retained_index_option_signals.values())
+index_option_suggestions = sorted(
+    index_option_suggestions,
+    key=lambda item: pd.to_datetime(item.get("Signal Time (IST)"), format="%d %b %Y %H:%M", errors="coerce"),
+    reverse=True,
+)
+if not index_option_suggestions:
+    st.info("No qualified index-options suggestions right now. A completed index reversal signal is required.")
+else:
+    st.caption(f"Showing {min(len(index_option_suggestions), 6)} latest index-options suggestions")
+    for rank, suggestion in enumerate(index_option_suggestions[:6], start=1):
+        if suggestion.get("Status") == "READY":
+            st.markdown(
+                f'<div class="signal-buy"><div style="display:flex;justify-content:space-between;gap:8px"><b>#{rank} · {suggestion["Underlying"]} · BUY {suggestion["Option Contract"]}</b><b>READY</b></div>'
+                f'<div style="font-size:11px;opacity:.78;margin:4px 0">Expiry {suggestion["Expiry"]} · {suggestion["Option Type"]} · Strike {suggestion["Strike"]:,.2f}</div>'
+                f'<div style="display:flex;flex-wrap:wrap;gap:14px"><b>ENTRY ₹{suggestion["Entry"]:,.2f}</b><b>SL ₹{suggestion["Stop Loss"]:,.2f}</b><b>TARGET ₹{suggestion["Target"]:,.2f}</b><b>QTY {suggestion["Quantity"]:,} ({suggestion["Lots"]} lots)</b></div>'
+                f'<div style="font-size:11px;margin-top:5px">Planned risk ₹{suggestion["Planned Risk (₹)"]:,.0f} · Premium outlay ₹{suggestion["Premium Outlay (₹)"]:,.0f} · Lot {suggestion["Lot Size"]}</div>'
+                f'<div style="font-size:11px;margin-top:3px">Delta {suggestion["Delta"]} · Theta {suggestion["Theta"]} · IV {suggestion["IV"]}% · Volume {suggestion["Volume"]:,} · OI {suggestion["OI"]:,} · Spread {suggestion["Spread %"]}%</div></div>',
+                unsafe_allow_html=True,
+            )
+        else:
+            st.warning(f'{suggestion.get("Underlying")}: {suggestion.get("Status")} · {suggestion.get("Reason")}')
 
 
 # Unified candle diagnostics for every scanner segment. This table makes it
