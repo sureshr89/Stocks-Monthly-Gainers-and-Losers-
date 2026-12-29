@@ -423,7 +423,7 @@ if "retained_index_signals" not in st.session_state:
 for candidate in index_rows:
     if candidate["Signal"] in ("BUY", "SELL"):
         st.session_state.retained_index_signals[candidate["Index"]] = candidate
-index_signals = list(st.session_state.retained_index_signals.values())
+index_signals = sorted(st.session_state.retained_index_signals.values(), key=lambda item: item.get("Latest Completed Candle (IST)") or "", reverse=True)
 if index_signals:
     for rank, signal in enumerate(index_signals, start=1):
         is_buy = signal["Signal"] == "BUY"
@@ -458,7 +458,7 @@ for _, candidate in result[result["Signal"].isin(["BUY", "SELL"])].iterrows():
     item = candidate.to_dict()
     item["Signal Key"] = f'{item["Symbol"]}|{item["Signal"]}|{item["Signal Time (IST)"]}'
     retained_by_symbol[item["Symbol"]] = item
-st.session_state.retained_signals = sorted(retained_by_symbol.values(), key=lambda item: item.get("Signal Time (IST)", ""), reverse=True)
+st.session_state.retained_signals = sorted(retained_by_symbol.values(), key=lambda item: pd.to_datetime(item.get("Signal Time (IST)"), format="%d %b %Y %H:%M:%S", errors="coerce"), reverse=True)
 top_signals = pd.DataFrame(st.session_state.retained_signals)
 if top_signals.empty:
     top_signals = pd.DataFrame(columns=result.columns.tolist() + ["Signal Key"])
@@ -683,7 +683,7 @@ if mcx_session_active:
         for candidate in mcx_rows:
             if candidate["Signal"] in ("BUY", "SELL"):
                 st.session_state.retained_mcx_signals[candidate["Contract"]] = candidate
-        mcx_signals = list(st.session_state.retained_mcx_signals.values())
+        mcx_signals = sorted(st.session_state.retained_mcx_signals.values(), key=lambda item: item.get("Latest Completed Candle (IST)") or "", reverse=True)
         st.markdown("#### MCX BUY / SELL SIGNALS")
         if not mcx_signals:
             st.info("No qualified MCX 5-minute signals right now.")
@@ -703,7 +703,7 @@ if mcx_session_active:
         st.error(f"Dhan MCX live data unavailable: {type(exc).__name__}: {str(exc)[:220]}")
         st.caption("The MCX panel retries automatically. NSE scanning continues independently.")
 else:
-    mcx_signals = []
+    mcx_signals = sorted(st.session_state.get("retained_mcx_signals", {}).values(), key=lambda item: item.get("Latest Completed Candle (IST)") or "", reverse=True)
     st.markdown("#### MCX BUY / SELL SIGNALS")
     st.info("MCX scanner is outside its 09:00–21:30 IST operating window.")
 
