@@ -168,12 +168,6 @@ def scan_index(index_name: str, market_direction: str = "UNAVAILABLE") -> dict:
         return result
 
 
-def _session_date(index_value) -> object:
-    ts = pd.Timestamp(index_value)
-    if ts.tzinfo is not None:
-        ts = ts.tz_convert(IST)
-    return ts.date()
-
 
 def scan_stock(name: str, symbol: str, nifty_direction: str = "UNAVAILABLE") -> dict:
     detected_at = datetime.now(IST)
@@ -1092,8 +1086,7 @@ else:
 
 
 
-# Unified candle diagnostics for every scanner segment. This table makes it
-# to compare the exact Dhan reversal candle with a broker chart.
+# Unified diagnostics show the exact Dhan reversal candle for broker-chart comparison.
 diagnostic_rows = []
 for segment, rows, instrument_key, pattern_key in [
     ("NSE STOCK", result.to_dict("records"), "Symbol", "Signal Name"),

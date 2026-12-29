@@ -259,10 +259,6 @@ class PatternVolumeTests(unittest.TestCase):
         self.assertFalse(confirm_breakout_volume([100, 100, 100, 100, 100], 175)[0])
         self.assertTrue(confirm_breakout_volume([100, 100, 100, 100, 100], 175.01)[0])
 
-    def test_reversal_candle_volume_requires_175x_its_previous_five(self):
-        self.assertFalse(confirm_breakout_volume([100, 100, 100, 100, 100], 175)[0])
-        self.assertTrue(confirm_breakout_volume([100, 100, 100, 100, 100], 175.01)[0])
-
 class BreakoutVolumeTests(unittest.TestCase):
     def test_example_volume_ratio_passes(self):
         prior = [10000, 12000, 11000, 13000, 14000]
