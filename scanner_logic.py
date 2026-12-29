@@ -166,6 +166,11 @@ def confirm_either_volume(pattern_volume_ok, breakout_volume_ok):
     return bool(pattern_volume_ok or breakout_volume_ok)
 
 
+
+def market_direction_allows_signal(signal_direction, market_direction):
+    """Allow stock signals only when they agree with the NIFTY 50 direction."""
+    return ((signal_direction == "BUY" and market_direction == "BULLISH") or (signal_direction == "SELL" and market_direction == "BEARISH"))
+
 def confirm_immediate_breakout(direction, breakout_close, pattern_close):
     """Confirm only when the next completed candle closes beyond the reversal candle close."""
     if direction == "BUY":
