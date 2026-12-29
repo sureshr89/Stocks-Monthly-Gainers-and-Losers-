@@ -122,9 +122,6 @@ def scan_index(index_name: str, market_direction: str = "UNAVAILABLE") -> dict:
         signal_time = recent.index[-1] + pd.Timedelta("5min")
         age = max(0.0, (pd.Timestamp.now(tz=IST) - signal_time).total_seconds() / 60)
         result["Signal Age (min)"] = round(age, 1)
-        if age > 10:
-            result.update({"Signal": "STALE", "Reason": "Latest completed breakout candle is older than 10 minutes"})
-            return result
         p3, p2, p1, pattern_bar, breakout = [today_candles.iloc[i] for i in (-5, -4, -3, -2, -1)]
         setup = detect_reversal_setup(p3, p2, p1, pattern_bar)
         if setup is None:
@@ -394,11 +391,11 @@ st.markdown(
     h3 { font-size: .96rem !important; }
     p, li, label, [data-testid="stCaptionContainer"] { font-size: .79rem; line-height: 1.42; }
     [data-testid="stAlert"] { padding: .55rem .75rem; }
-    .signal-buy, .signal-sell { border-radius: 9px; padding: 9px 11px; font-size: .82rem; font-weight: 700; margin: 5px 0; box-shadow: 0 0 0 1px rgba(255,255,255,.04); }
+    .signal-buy, .signal-sell { border-radius: 13px; padding: 16px 18px; font-size: 1rem; font-weight: 850; margin: 9px 0; box-shadow: 0 0 0 1px rgba(255,255,255,.04); }
     @keyframes buyPulse { 0%,100% { box-shadow: 0 0 0 1px rgba(34,197,94,.35), 0 0 8px rgba(34,197,94,.12); } 50% { box-shadow: 0 0 0 2px rgba(34,197,94,.9), 0 0 19px rgba(34,197,94,.55); } }
     @keyframes sellPulse { 0%,100% { box-shadow: 0 0 0 1px rgba(239,68,68,.35), 0 0 8px rgba(239,68,68,.12); } 50% { box-shadow: 0 0 0 2px rgba(239,68,68,.9), 0 0 19px rgba(239,68,68,.55); } }
-    .signal-buy { animation: buyPulse 1.35s ease-in-out infinite; }
-    .signal-sell { animation: sellPulse 1.35s ease-in-out infinite; }
+    .signal-buy { animation: buyPulse 1.35s ease-in-out infinite; background: rgba(22,163,74,.17); border-width:2px; }
+    .signal-sell { animation: sellPulse 1.35s ease-in-out infinite; background: rgba(220,38,38,.17); border-width:2px; }
     @media (prefers-reduced-motion: reduce) { .signal-buy, .signal-sell { animation: none; } }
     .signal-buy { border: 1px solid #239b6a; background: rgba(35,155,106,.09); color: var(--text-color); }
     .signal-sell { border: 1px solid #d65c5c; background: rgba(214,92,92,.09); color: var(--text-color); }
@@ -506,9 +503,14 @@ st.subheader("📊 INDICES · OPTIONS UNDERLYINGS")
 st.caption("NIFTY 50 · BANK NIFTY · SENSEX · FINNIFTY · MIDCPNIFTY")
 st.caption("5-minute completed index candles · own LTP/open/previous-close direction filter · no volume filter (spot index volume unavailable) · 1:2 target · max 10 signals")
 index_rows = [scan_index(name, index_quotes.get(name, {}).get("direction", "UNAVAILABLE")) for name in INDEX_NAMES]
-index_signals = [row for row in index_rows if row["Signal"] in ("BUY", "SELL")]
+if "retained_index_signals" not in st.session_state:
+    st.session_state.retained_index_signals = {}
+for candidate in index_rows:
+    if candidate["Signal"] in ("BUY", "SELL"):
+        st.session_state.retained_index_signals[candidate["Index"]] = candidate
+index_signals = list(st.session_state.retained_index_signals.values())
 if index_signals:
-    for rank, signal in enumerate(index_signals[:10], start=1):
+    for rank, signal in enumerate(index_signals, start=1):
         is_buy = signal["Signal"] == "BUY"
         css_class = "signal-buy" if is_buy else "signal-sell"
         st.markdown(
@@ -735,9 +737,6 @@ def scan_mcx_contract(contract: dict) -> dict:
         signal_time = candles.index[-1] + pd.Timedelta("5min")
         age = max(0.0, (pd.Timestamp.now(tz=IST) - signal_time).total_seconds() / 60)
         result["Signal Age (min)"] = round(age, 1)
-        if age > 10:
-            result.update({"Signal": "STALE", "Reason": "Latest completed 5-minute breakout candle is older than 10 minutes"})
-            return result
         setup = detect_reversal_setup(p3, p2, p1, pattern_bar)
         if setup is None:
             return result
@@ -797,7 +796,7 @@ def scan_mcx_contract(contract: dict) -> dict:
 
 
 st.subheader("🟠 MCX · COMMODITIES")
-st.caption("5-minute completed-candle signals · structure-based stop · 1:2 target · optional ₹2,000 position-size guide (never suppresses signals)")
+st.caption("5-minute completed-candle signals · volume-confirmed breakout · structure-based stop · 1:2 target")
 @st.cache_data(ttl=60, show_spinner=False)
 def load_mcx_quotes():
     return get_mcx_live_quotes()
@@ -835,8 +834,12 @@ if mcx_session_active:
         if error_count and connected_count == 0:
             examples = [row["Reason"] for row in mcx_rows if row.get("Feed Status") == "ERROR"][:2]
             st.caption("Feed error: " + " · ".join(examples))
-        mcx_signals = [row for row in mcx_rows if row["Signal"] in ("BUY", "SELL") and row["Signal Age (min)"] is not None and row["Signal Age (min)"] <= 10]
-        mcx_signals = sorted(mcx_signals, key=lambda row: (-(row["Volume vs avg prior 5x"] or 0), row["Signal Age (min)"]))[:10]
+        if "retained_mcx_signals" not in st.session_state:
+            st.session_state.retained_mcx_signals = {}
+        for candidate in mcx_rows:
+            if candidate["Signal"] in ("BUY", "SELL"):
+                st.session_state.retained_mcx_signals[candidate["Contract"]] = candidate
+        mcx_signals = list(st.session_state.retained_mcx_signals.values())
         st.markdown("#### MCX BUY / SELL SIGNALS")
         if not mcx_signals:
             st.info("No qualified MCX 5-minute signals right now.")
