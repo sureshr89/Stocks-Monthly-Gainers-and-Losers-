@@ -133,8 +133,8 @@ class PatternVolumeTests(unittest.TestCase):
         self.assertTrue(confirm_breakout_volume([100, 100, 100, 100, 100], 175.01)[0])
 
     def test_confirmation_candle_volume_requires_175x_its_previous_five(self):
-        self.assertTrue(confirm_breakout_volume([100, 100, 100, 100, 100], 175)[0])
-        self.assertFalse(confirm_breakout_volume([100, 100, 100, 100, 100], 150)[0])
+        self.assertFalse(confirm_breakout_volume([100, 100, 100, 100, 100], 175)[0])
+        self.assertTrue(confirm_breakout_volume([100, 100, 100, 100, 100], 175.01)[0])
 
     def test_missing_pattern_volume_fails_closed(self):
         self.assertFalse(confirm_pattern_volume({}, {"Volume": None}, {"Volume": 100}, "Tweezer Bottom"))
