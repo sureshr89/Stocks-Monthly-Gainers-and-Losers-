@@ -938,6 +938,48 @@ def scan_mcx_contract(contract: dict) -> dict:
         return result
 
 
+# INDEX OPTIONS · separate panel matching the MCX options suggestion cards.
+st.markdown('<div class="panel-heading panel-purple">🎯 &nbsp; INDEX OPTIONS (CE/PE) SUGGESTIONS</div>', unsafe_allow_html=True)
+st.caption("Qualified 5-minute index reversal sets direction · BUY CE for bullish / BUY PE for bearish · liquid ATM/ITM contracts · premium entry, structural SL and 1:2 target · ₹2,000 maximum planned risk")
+if "retained_index_option_signals" not in st.session_state:
+    st.session_state.retained_index_option_signals = {}
+for candidate in index_rows:
+    if candidate.get("Signal") in ("BUY", "SELL"):
+        option_key = f'{candidate["Index"]}|{candidate["Signal"]}|{candidate.get("Latest Completed Candle (IST)")}'
+        existing = st.session_state.retained_index_option_signals.get(option_key)
+        # Retry non-ready suggestions on the next refresh; preserve READY levels.
+        if existing is None or existing.get("Status") != "READY":
+            st.session_state.retained_index_option_signals[option_key] = scan_index_option_suggestion(candidate)
+st.session_state.retained_index_option_signals = dict(
+    sorted(
+        st.session_state.retained_index_option_signals.items(),
+        key=lambda item: pd.to_datetime(item[1].get("Signal Time (IST)"), format="%d %b %Y %H:%M", errors="coerce"),
+        reverse=True,
+    )[:30]
+)
+index_option_suggestions = list(st.session_state.retained_index_option_signals.values())
+index_option_suggestions = sorted(
+    index_option_suggestions,
+    key=lambda item: pd.to_datetime(item.get("Signal Time (IST)"), format="%d %b %Y %H:%M", errors="coerce"),
+    reverse=True,
+)
+if not index_option_suggestions:
+    st.info("No qualified index-options suggestions right now. A completed index reversal signal is required.")
+else:
+    st.caption(f"Showing {min(len(index_option_suggestions), 6)} latest index-options suggestions")
+    for rank, suggestion in enumerate(index_option_suggestions[:6], start=1):
+        if suggestion.get("Status") == "READY":
+            st.markdown(
+                f'<div class="signal-buy"><div style="display:flex;justify-content:space-between;gap:8px"><b>#{rank} · {suggestion["Underlying"]} · BUY {suggestion["Option Contract"]}</b><b>READY</b></div>'
+                f'<div style="font-size:11px;opacity:.78;margin:4px 0">Expiry {suggestion["Expiry"]} · {suggestion["Option Type"]} · Strike {suggestion["Strike"]:,.2f}</div>'
+                f'<div style="display:flex;flex-wrap:wrap;gap:14px"><b>ENTRY ₹{suggestion["Entry"]:,.2f}</b><b>SL ₹{suggestion["Stop Loss"]:,.2f}</b><b>TARGET ₹{suggestion["Target"]:,.2f}</b><b>QTY {suggestion["Quantity"]:,} ({suggestion["Lots"]} lots)</b></div>'
+                f'<div style="font-size:11px;margin-top:5px">Planned risk ₹{suggestion["Planned Risk (₹)"]:,.0f} · Premium outlay ₹{suggestion["Premium Outlay (₹)"]:,.0f} · Lot {suggestion["Lot Size"]}</div>'
+                f'<div style="font-size:11px;margin-top:3px">Delta {suggestion["Delta"]} · Theta {suggestion["Theta"]} · IV {suggestion["IV"]}% · Volume {suggestion["Volume"]:,} · OI {suggestion["OI"]:,} · Spread {suggestion["Spread %"]}%</div></div>',
+                unsafe_allow_html=True,
+            )
+        else:
+            st.warning(f'{suggestion.get("Underlying")}: {suggestion.get("Status")} · {suggestion.get("Reason")}')
+
 st.markdown('<div class="panel-heading panel-gold">🪙 &nbsp; MCX COMMODITIES</div>', unsafe_allow_html=True)
 st.caption("15-minute reversal candle · volume above 1.75× prior-five average · structure-based stop · 1:2 risk/reward · ₹2,000 maximum planned loss per trade")
 
@@ -1054,49 +1096,6 @@ else:
     st.markdown("#### MCX BUY / SELL SIGNALS")
     st.info("MCX scanner is outside its 09:00–21:30 IST operating window.")
 
-
-
-# INDEX OPTIONS · separate panel matching the MCX options suggestion cards.
-st.markdown('<div class="panel-heading panel-purple">🎯 &nbsp; INDEX OPTIONS (CE/PE) SUGGESTIONS</div>', unsafe_allow_html=True)
-st.caption("Qualified 5-minute index reversal sets direction · BUY CE for bullish / BUY PE for bearish · liquid ATM/ITM contracts · premium entry, structural SL and 1:2 target · ₹2,000 maximum planned risk")
-if "retained_index_option_signals" not in st.session_state:
-    st.session_state.retained_index_option_signals = {}
-for candidate in index_rows:
-    if candidate.get("Signal") in ("BUY", "SELL"):
-        option_key = f'{candidate["Index"]}|{candidate["Signal"]}|{candidate.get("Latest Completed Candle (IST)")}'
-        existing = st.session_state.retained_index_option_signals.get(option_key)
-        # Retry non-ready suggestions on the next refresh; preserve READY levels.
-        if existing is None or existing.get("Status") != "READY":
-            st.session_state.retained_index_option_signals[option_key] = scan_index_option_suggestion(candidate)
-st.session_state.retained_index_option_signals = dict(
-    sorted(
-        st.session_state.retained_index_option_signals.items(),
-        key=lambda item: pd.to_datetime(item[1].get("Signal Time (IST)"), format="%d %b %Y %H:%M", errors="coerce"),
-        reverse=True,
-    )[:30]
-)
-index_option_suggestions = list(st.session_state.retained_index_option_signals.values())
-index_option_suggestions = sorted(
-    index_option_suggestions,
-    key=lambda item: pd.to_datetime(item.get("Signal Time (IST)"), format="%d %b %Y %H:%M", errors="coerce"),
-    reverse=True,
-)
-if not index_option_suggestions:
-    st.info("No qualified index-options suggestions right now. A completed index reversal signal is required.")
-else:
-    st.caption(f"Showing {min(len(index_option_suggestions), 6)} latest index-options suggestions")
-    for rank, suggestion in enumerate(index_option_suggestions[:6], start=1):
-        if suggestion.get("Status") == "READY":
-            st.markdown(
-                f'<div class="signal-buy"><div style="display:flex;justify-content:space-between;gap:8px"><b>#{rank} · {suggestion["Underlying"]} · BUY {suggestion["Option Contract"]}</b><b>READY</b></div>'
-                f'<div style="font-size:11px;opacity:.78;margin:4px 0">Expiry {suggestion["Expiry"]} · {suggestion["Option Type"]} · Strike {suggestion["Strike"]:,.2f}</div>'
-                f'<div style="display:flex;flex-wrap:wrap;gap:14px"><b>ENTRY ₹{suggestion["Entry"]:,.2f}</b><b>SL ₹{suggestion["Stop Loss"]:,.2f}</b><b>TARGET ₹{suggestion["Target"]:,.2f}</b><b>QTY {suggestion["Quantity"]:,} ({suggestion["Lots"]} lots)</b></div>'
-                f'<div style="font-size:11px;margin-top:5px">Planned risk ₹{suggestion["Planned Risk (₹)"]:,.0f} · Premium outlay ₹{suggestion["Premium Outlay (₹)"]:,.0f} · Lot {suggestion["Lot Size"]}</div>'
-                f'<div style="font-size:11px;margin-top:3px">Delta {suggestion["Delta"]} · Theta {suggestion["Theta"]} · IV {suggestion["IV"]}% · Volume {suggestion["Volume"]:,} · OI {suggestion["OI"]:,} · Spread {suggestion["Spread %"]}%</div></div>',
-                unsafe_allow_html=True,
-            )
-        else:
-            st.warning(f'{suggestion.get("Underlying")}: {suggestion.get("Status")} · {suggestion.get("Reason")}')
 
 
 # Unified candle diagnostics for every scanner segment. This table makes it
