@@ -115,13 +115,15 @@ class PatternVolumeTests(unittest.TestCase):
         self.assertFalse(confirm_pattern_volume({}, {"Volume": None}, {"Volume": 100}, "Tweezer Bottom"))
 
 class BreakoutTests(unittest.TestCase):
-    def test_buy_requires_strict_close_above_pattern_high(self):
-        self.assertTrue(confirm_immediate_breakout("BUY", 101.01, 101, 95))
-        self.assertFalse(confirm_immediate_breakout("BUY", 101, 101, 95))
+    def test_buy_requires_strict_close_above_reversal_candle_close(self):
+        # Reversal high is irrelevant: closing above the reversal close confirms.
+        self.assertTrue(confirm_immediate_breakout("BUY", 100.01, 100))
+        self.assertFalse(confirm_immediate_breakout("BUY", 100, 100))
 
-    def test_sell_requires_strict_close_below_pattern_low(self):
-        self.assertTrue(confirm_immediate_breakout("SELL", 94.99, 101, 95))
-        self.assertFalse(confirm_immediate_breakout("SELL", 95, 101, 95))
+    def test_sell_requires_strict_close_below_reversal_candle_close(self):
+        # Reversal low is irrelevant: closing below the reversal close confirms.
+        self.assertTrue(confirm_immediate_breakout("SELL", 99.99, 100))
+        self.assertFalse(confirm_immediate_breakout("SELL", 100, 100))
 
     def test_unknown_direction_never_confirms(self):
         self.assertFalse(confirm_immediate_breakout("HOLD", 110, 100, 90))
