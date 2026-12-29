@@ -263,16 +263,16 @@ def validate_ohlc(frame):
 
 
 
-def classify_index_direction(ltp, day_open, previous_close):
-    """Require LTP to agree with both today's open and previous close."""
+def classify_index_direction(ltp, day_open):
+    """Classify direction using LTP versus today's session open only."""
     try:
-        ltp, day_open, previous_close = map(float, (ltp, day_open, previous_close))
+        ltp, day_open = map(float, (ltp, day_open))
     except (TypeError, ValueError):
         return "UNAVAILABLE"
-    if not all(math.isfinite(value) and value > 0 for value in (ltp, day_open, previous_close)):
+    if not all(math.isfinite(value) and value > 0 for value in (ltp, day_open)):
         return "UNAVAILABLE"
-    if ltp > day_open and ltp > previous_close:
+    if ltp > day_open:
         return "BULLISH"
-    if ltp < day_open and ltp < previous_close:
+    if ltp < day_open:
         return "BEARISH"
     return "MIXED"
