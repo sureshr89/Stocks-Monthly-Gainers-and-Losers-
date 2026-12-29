@@ -362,9 +362,9 @@ st.markdown(
     [data-testid="stDataFrame"],[data-testid="stTable"] { border:1px solid #4b83d7 !important; border-radius:12px !important; overflow:hidden !important; }
     @media(max-width:768px) {
       .block-container { padding:.42rem .55rem .8rem !important; }
-      .devotional-header { grid-template-columns:66px minmax(0,1fr) 66px !important; gap:.3rem !important; }
-      .devotional-header img { height:82px !important; }
-      .devotional-header .brand-title { font-size:clamp(.92rem,4vw,1.25rem) !important; line-height:1.15 !important; }
+      .devotional-header { grid-template-columns:minmax(0,1fr) !important; gap:0 !important; }
+      .devotional-header > div { width:100% !important; min-width:0 !important; text-align:center !important; }
+      .devotional-header .brand-title { display:block !important; width:100% !important; text-align:center !important; font-size:clamp(1.15rem,5vw,1.6rem) !important; line-height:1.2 !important; }
       .brand-subtitle { font-size:.98rem; }
       .brand-tagline { font-size:.66rem; }
       .panel-heading { font-size:.98rem !important; padding:.52rem .62rem !important; }
