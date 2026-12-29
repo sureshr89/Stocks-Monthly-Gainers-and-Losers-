@@ -288,9 +288,9 @@ st.markdown(
     .signal-buy > div:nth-child(4), .signal-sell > div:nth-child(4) { font-size: .82rem !important; line-height: 1.5; gap: 12px !important; }
     .index-neutral { border: 1px solid rgba(128,128,128,.35); background: var(--secondary-background-color); color: var(--text-color); border-radius: 9px; padding: 9px 11px; font-size: .82rem; font-weight: 700; margin: 5px 0; }
     hr { margin: .4rem 0 !important; }
-    .devotional-header { display:grid; grid-template-columns:minmax(68px,112px) minmax(0,1fr) minmax(68px,112px); align-items:center; gap:.65rem; margin:.15rem 0 .7rem; padding:.2rem .25rem .55rem; border-bottom:1px solid rgba(180,150,90,.24); }
-    .devotional-header img { display:block; width:100%; height:104px; object-fit:contain; filter:drop-shadow(0 3px 12px rgba(245,158,11,.22)); }
-    .devotional-header .brand-title { text-align:center; margin:0 !important; font-size:clamp(1.1rem,2.2vw,1.8rem) !important; }
+    .devotional-header { display:grid; grid-template-columns:minmax(120px,180px) minmax(0,1fr) minmax(120px,180px); align-items:center; gap:1rem; width:100%; margin:.35rem 0 1rem; padding:.5rem .5rem .8rem; border-bottom:1px solid rgba(180,150,90,.34); }
+    .devotional-header img { display:block; width:100%; height:150px; object-fit:contain; object-position:center; filter:drop-shadow(0 4px 16px rgba(245,158,11,.32)); }
+    .devotional-header > div { min-width:0; text-align:center; align-self:center; }\n    .devotional-header .brand-title { text-align:center; margin:0 auto .35rem !important; max-width:100%; font-size:clamp(1.25rem,2.4vw,2rem) !important; line-height:1.12 !important; overflow-wrap:normal; }\n    .devotional-header .brand-subtitle { text-align:center; line-height:1.2; margin:.2rem 0; }\n    .devotional-header .brand-tagline { text-align:center; line-height:1.35; }
     @media (max-width: 640px) {
       .devotional-header { grid-template-columns:56px minmax(0,1fr) 56px; gap:.35rem; margin:.05rem 0 .55rem; padding:0 0 .45rem; }
       .devotional-header img { height:66px; }
