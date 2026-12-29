@@ -240,9 +240,9 @@ def scan_stock(name: str, symbol: str, nifty_direction: str = "UNAVAILABLE") -> 
         if risk <= 0:
             base.update({"Signal": "INVALID SETUP", "Reason": "Reversal close and pattern stop-loss are equal"})
             return base
-        qty = int(2000 // risk)
+        qty = int(1000 // risk)
         if qty < 1:
-            base.update({"Signal": "POSITION SIZE TOO SMALL", "Entry": round(entry, 2), "Stop Loss": round(stop, 2), "Reason": "One share would exceed the ₹2,000 planned-risk limit"})
+            base.update({"Signal": "POSITION SIZE TOO SMALL", "Entry": round(entry, 2), "Stop Loss": round(stop, 2), "Reason": "One share would exceed the ₹1,000 per-trade planned-risk limit"})
             return base
         signal_end = pattern_time + pd.Timedelta("5min")
         base["Signal Time (IST)"] = signal_end.strftime("%d %b %Y %H:%M:%S")
@@ -344,6 +344,38 @@ st.markdown(
       .signal-buy,.signal-sell { padding:9px 10px; overflow-wrap:anywhere; }
       .panel-heading { font-size:1rem; padding:.52rem .65rem; }
     }
+    /* Screenshot-inspired six-panel dashboard header and responsive cards. */
+    .devotional-header { grid-template-columns:minmax(86px,170px) minmax(0,1fr) minmax(86px,170px) !important; gap:clamp(.45rem,2vw,1.2rem) !important; }
+    .devotional-header img { height:clamp(92px,13vw,174px) !important; object-fit:contain !important; }
+    .devotional-header .brand-title { color:#fff !important; -webkit-text-fill-color:#fff !important; background:none !important; font-size:clamp(1.3rem,3vw,2.25rem) !important; font-weight:900 !important; line-height:1.13 !important; text-align:center; }
+    .brand-subtitle { color:#ffe11a; font-size:clamp(1rem,2.2vw,1.55rem); font-weight:900; text-align:center; margin:.12rem 0; }
+    .brand-tagline { color:#edf4ff; font-size:clamp(.7rem,1.5vw,1rem); line-height:1.35; text-align:center; }
+    .brand-divider { width:min(72%,360px); height:2px; margin:.48rem auto; background:linear-gradient(90deg,transparent,#f2c45d,#fff0ad,#f2c45d,transparent); }
+    .panel-heading { margin-top:1rem !important; margin-bottom:.28rem !important; padding:.62rem .9rem !important; font-size:clamp(1rem,1.8vw,1.25rem) !important; border-radius:13px !important; }
+    .panel-blue { background:linear-gradient(100deg,#1b58c9,#09285f) !important; border-color:#4b94ff !important; }
+    .panel-purple { background:linear-gradient(100deg,#7131df,#351078) !important; border-color:#b184ff !important; }
+    .panel-gold { background:linear-gradient(100deg,#a76b08,#4a3007) !important; border-color:#f0c238 !important; }
+    .panel-pink { background:linear-gradient(100deg,#aa198e,#4b0c60) !important; border-color:#ed5bd5 !important; }
+    .signal-buy { background:linear-gradient(110deg,rgba(0,91,57,.92),rgba(0,34,33,.94)) !important; border:1.5px solid #19db70 !important; color:#fff !important; }
+    .signal-sell { background:linear-gradient(110deg,rgba(118,20,36,.94),rgba(45,9,27,.94)) !important; border:1.5px solid #ff5c68 !important; color:#fff !important; }
+    .index-neutral { background:linear-gradient(110deg,#182c4e,#091a33) !important; border:1px solid #5e81b6 !important; color:#f2f6ff !important; }
+    [data-testid="stMetric"] { background:linear-gradient(145deg,rgba(0,67,51,.92),rgba(0,25,27,.96)) !important; border:1.5px solid #17cf78 !important; border-radius:16px !important; }
+    [data-testid="stMetricLabel"],[data-testid="stMetricValue"] { color:#fff !important; }
+    [data-testid="stDataFrame"],[data-testid="stTable"] { border:1px solid #4b83d7 !important; border-radius:12px !important; overflow:hidden !important; }
+    @media(max-width:768px) {
+      .block-container { padding:.42rem .55rem .8rem !important; }
+      .devotional-header { grid-template-columns:66px minmax(0,1fr) 66px !important; gap:.3rem !important; }
+      .devotional-header img { height:82px !important; }
+      .devotional-header .brand-title { font-size:clamp(.92rem,4vw,1.25rem) !important; line-height:1.15 !important; }
+      .brand-subtitle { font-size:.98rem; }
+      .brand-tagline { font-size:.66rem; }
+      .panel-heading { font-size:.98rem !important; padding:.52rem .62rem !important; }
+      [data-testid="stMetric"] { padding:8px 7px !important; }
+      [data-testid="stMetricLabel"] { font-size:.68rem !important; }
+      [data-testid="stMetricValue"] { font-size:1rem !important; }
+      .signal-buy,.signal-sell { padding:9px 10px !important; }
+      [data-testid="stDataFrame"] { overflow-x:auto !important; }
+    }
     </style>
     """,
     unsafe_allow_html=True,
@@ -351,9 +383,9 @@ st.markdown(
 st.markdown(
     """
     <div class="devotional-header">
-      <img src="https://thumb.wikimedia.org/wikipedia/commons/thumb/5/58/Lord_Ganesha.jpg/330px-Lord_Ganesha.jpg" alt="Lord Ganesha" loading="lazy">
-      <h1 class="brand-title">MARKET PULSE <span style="color:#38bdf8">·</span> NSE + MCX + INDEX OPTIONS</h1>
-      <img src="https://thumb.wikimedia.org/wikipedia/commons/thumb/1/14/GoddessLakshmi.jpg/500px-GoddessLakshmi.jpg" alt="Goddess Lakshmi" loading="lazy">
+      <img src="https://commons.wikimedia.org/wiki/Special:FilePath/Lord_Ganesha.jpg?width=330" alt="Lord Ganesha" loading="lazy">
+      <div><h1 class="brand-title">📈 STOCKS – MONTHLY<br>GAINERS AND LOSERS</h1><div class="brand-subtitle">Market Pulse Dashboard</div><div class="brand-tagline">NSE · Index Signals · Index Options<br>MCX Futures · MCX Options</div><div class="brand-divider"></div></div>
+      <img src="https://commons.wikimedia.org/wiki/Special:FilePath/GoddessLakshmi.jpg?width=330" alt="Goddess Lakshmi" loading="lazy">
     </div>
     """,
     unsafe_allow_html=True,
@@ -443,7 +475,7 @@ if time(9, 15) <= now.time().replace(tzinfo=None) < time(15, 30):
             details = (
                 f'LTP {quote["ltp"]:,.2f}<br>'
                 f'Open {quote["open"]:,.2f}<br>'
-                f'vs open {quote["open_change_pct"]:+.2f}%'
+                f'vs open {quote["open_change_points"]:+,.2f} pts ({quote["open_change_pct"]:+.2f}%)'
             )
         else:
             details = quote.get("reason", "Direction unavailable")
@@ -569,7 +601,7 @@ def render_filter_summary(rows: list[dict]) -> None:
 
 st.markdown('<div class="panel-heading panel-blue">🇮🇳 &nbsp; NSE STOCK SIGNALS</div>', unsafe_allow_html=True)
 st.caption("Latest 6 qualified signals · retained until a newer qualified reversal replaces the instrument’s signal")
-st.caption("5-minute reversal candle · volume above 1.75× prior-five average · NIFTY direction and stock daily-open alignment")
+st.caption("5-minute reversal candle · volume above 1.75× prior-five average · NIFTY direction and stock daily-open alignment · ₹1,000 maximum planned loss per trade")
 if top_signals.empty:
     st.info("No qualified NSE 5-minute reversal-candle signals right now.")
     render_filter_summary(result.to_dict("records"))
@@ -587,7 +619,7 @@ else:
             f'<div style="font-size:11px;opacity:.78;margin:4px 0">{signal["Signal Name"]} · {signal["Signal Time (IST)"]}</div>'
             f'<div style="font-size:11px;font-weight:700">{move_line}</div>'
             f'<div style="display:flex;flex-wrap:wrap;gap:14px"><b>ENTRY ₹{signal["Entry"]:,.2f}</b><b>SL ₹{signal["Stop Loss"]:,.2f}</b><b>TARGET ₹{signal["Exit / Target (1:2)"]:,.2f}</b></div>'
-            f'<div style="font-size:11px;margin-top:4px">QTY {int(signal["Position Size (shares)"])} shares · Reversal vol {signal["Volume vs avg prior 5x"]:.2f}× · Age {signal["Signal Age (min)"]:.1f} min</div></div>',
+            f'<div style="font-size:11px;margin-top:4px">QTY {int(signal["Position Size (shares)"])} shares · Planned risk ₹{signal["Planned Risk (₹)"]:,.0f} · Reversal vol {signal["Volume vs avg prior 5x"]:.2f}× · Age {signal["Signal Age (min)"]:.1f} min</div></div>',
             unsafe_allow_html=True,
         )
 
@@ -823,6 +855,7 @@ def scan_mcx_contract(contract: dict) -> dict:
     result = {"Instrument": contract["Instrument"], "Contract": contract["Contract"], "Security ID": str(contract["Security ID"]), "Expiry": str(contract["Expiry"]),
         "Signal": "NO SIGNAL", "Pattern": "—", "Timeframe": "15m reversal only", "Entry": None, "Stop Loss": None,
         "Target": None, "Signal Age (min)": None, "Volume vs avg prior 5x": None, "Feed Status": "NO DATA",
+        "Lot Size": int(contract.get("Lot Size") or 0), "Lots": 0, "Quantity": 0, "Planned Risk (₹)": 0.0,
         "Latest Completed Candle (IST)": None, "Reason": "No qualified completed 15-minute reversal pattern",
         "Pattern Volume OK": None, "Pattern Volume vs prior 5x": None,
         "Pattern Candle (IST)": None, "Pattern OHLC": None, "Today Open": None, "LTP": None}
@@ -879,9 +912,21 @@ def scan_mcx_contract(contract: dict) -> dict:
         if risk <= 0:
             result.update({"Signal": "INVALID SETUP", "Reason": "15-minute reversal close and pattern stop-loss are equal"})
             return result
+        lot_size = int(contract.get("Lot Size") or 0)
+        if lot_size <= 0:
+            result.update({"Signal": "NO DATA", "Reason": "MCX lot size unavailable from Dhan instrument master; position sizing cannot be verified"})
+            return result
+        risk_per_lot = risk * lot_size
+        lots = int(2000 // risk_per_lot) if risk_per_lot > 0 else 0
+        if lots < 1:
+            result.update({"Signal": "POSITION SIZE TOO SMALL", "Entry": round(entry, 2), "Stop Loss": round(float(stop), 2),
+                "Reason": f"One MCX lot would exceed the ₹2,000 per-trade planned-loss limit (one-lot risk ₹{risk_per_lot:,.2f})"})
+            return result
+        quantity = lots * lot_size
         result.update({"Signal": direction, "Entry": round(entry, 2), "Stop Loss": round(float(stop), 2),
             "Target": round(entry + 2 * risk if direction == "BUY" else entry - 2 * risk, 2),
-            "Reason": f"{reason}; 15-minute reversal-candle volume passed; reversal candle alone qualifies"})
+            "Lots": lots, "Quantity": quantity, "Planned Risk (₹)": round(risk * quantity, 2),
+            "Reason": f"{reason}; 15-minute reversal-candle volume passed; ₹2,000 maximum planned loss per trade"})
         return result
     except Exception as exc:
         error_text = str(exc)
@@ -894,7 +939,7 @@ def scan_mcx_contract(contract: dict) -> dict:
 
 
 st.markdown('<div class="panel-heading panel-gold">🪙 &nbsp; MCX COMMODITIES</div>', unsafe_allow_html=True)
-st.caption("15-minute reversal candle · volume above 1.75× prior-five average · structure-based stop · 1:2 risk/reward")
+st.caption("15-minute reversal candle · volume above 1.75× prior-five average · structure-based stop · 1:2 risk/reward · ₹2,000 maximum planned loss per trade")
 
 # Keep diagnostics and sound-alert data defined even when the MCX market is closed
 # or the broker request fails before the contract scan is initialized.
@@ -976,7 +1021,7 @@ if mcx_session_active:
                     f'<div style="font-size:11px;opacity:.78;margin:4px 0">{signal["Pattern"]} · 15m reversal only · Age {signal["Signal Age (min)"]:.1f} min</div>'
                     f'<div style="font-size:11px;font-weight:700">{move_line}</div>'
                     f'<div style="display:flex;flex-wrap:wrap;gap:14px"><b>ENTRY ₹{signal["Entry"]:,.2f}</b><b>SL ₹{signal["Stop Loss"]:,.2f}</b><b>TARGET ₹{signal["Target"]:,.2f}</b></div>'
-                    f'<div style="font-size:11px;margin-top:4px">Reversal volume {signal["Volume vs avg prior 5x"]:.2f}× · {signal["Pattern Candle (IST)"]} IST</div></div>',
+                    f'<div style="font-size:11px;margin-top:4px">LOTS {signal["Lots"]} · QTY {signal["Quantity"]} · Planned risk ₹{signal["Planned Risk (₹)"]:,.0f} · Max ₹2,000/trade · {signal["Pattern Candle (IST)"]} IST</div></div>',
                     unsafe_allow_html=True,
                 )
 
@@ -1060,7 +1105,7 @@ diagnostic_rows = []
 for segment, rows, instrument_key, pattern_key in [
     ("NSE STOCK", result.to_dict("records"), "Symbol", "Signal Name"),
     ("NSE INDEX", index_rows, "Index", "Pattern"),
-    ("MCX", mcx_rows, "Contract", "Pattern"),
+    ("MCX", locals().get("mcx_rows", []), "Contract", "Pattern"),
 ]:
     for row in rows:
         pattern_time = row.get("Pattern Candle (IST)")

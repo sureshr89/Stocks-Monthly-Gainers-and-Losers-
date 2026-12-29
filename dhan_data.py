@@ -225,7 +225,7 @@ def get_mcx_front_contracts():
         if not candidates.empty:
             row = candidates.sort_values("expiry").iloc[0]
             chosen.append({
-                "Instrument": label, "Contract": row["SEM_TRADING_SYMBOL"],
+                "Instrument": label, "Contract": row["SEM_TRADING_SYMBOL"], "Lot Size": int(float(row["SEM_LOT_UNITS"])),
                 "Security ID": str(row["SEM_SMST_SECURITY_ID"]), "Expiry": row["expiry"],
             })
     if not chosen:
@@ -390,6 +390,7 @@ def get_all_index_quotes():
             quotes[name] = {
                 "ltp": ltp,
                 "open": day_open,
+                "open_change_points": ltp - day_open,
                 "open_change_pct": (ltp - day_open) / day_open * 100,
                 "direction": direction,
                 "reason": "LTP compared with today's open",
