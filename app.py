@@ -128,8 +128,8 @@ def scan_index(index_name: str, market_direction: str = "UNAVAILABLE") -> dict:
         pattern, direction, stop, _ = setup
         result["Pattern"] = pattern
         close = float(breakout["Close"])
-        if not confirm_immediate_breakout(direction, close, float(pattern_bar["High"]), float(pattern_bar["Low"])):
-            result.update({"Signal": "FILTERED", "Reason": "Immediate next 5-minute candle did not close beyond the pattern high/low"})
+        if not confirm_immediate_breakout(direction, close, float(pattern_bar["Close"])):
+            result.update({"Signal": "FILTERED", "Reason": "Immediate next 5-minute candle did not close above/below the reversal candle close"})
             return result
         required_market_direction = "BULLISH" if direction == "BUY" else "BEARISH"
         if market_direction != required_market_direction:
@@ -241,7 +241,7 @@ def scan_stock(name: str, symbol: str) -> dict:
 
         # Breakout is mandatory on the immediately following completed candle.
         breakout_confirmed = confirm_immediate_breakout(
-            direction, breakout_close, float(pattern_bar["High"]), float(pattern_bar["Low"])
+            direction, breakout_close, float(pattern_bar["Close"])
         )
         if not breakout_confirmed:
             base["Signal"] = "FILTERED"
@@ -594,8 +594,8 @@ def scan_mcx_contract(contract: dict) -> dict:
         result["Pattern"] = pattern
         pattern_volume_ok = confirm_pattern_volume(p2, p1, pattern_bar, pattern)
         close = float(breakout["Close"])
-        if not confirm_immediate_breakout(direction, close, float(pattern_bar["High"]), float(pattern_bar["Low"])):
-            result.update({"Signal": "FILTERED", "Reason": "Immediate next 5-minute candle did not close beyond the pattern high/low"})
+        if not confirm_immediate_breakout(direction, close, float(pattern_bar["Close"])):
+            result.update({"Signal": "FILTERED", "Reason": "Immediate next 5-minute candle did not close above/below the reversal candle close"})
             return result
         prior_session = candles[[ts.date() < today for ts in candles.index]]
         if prior_session.empty:
