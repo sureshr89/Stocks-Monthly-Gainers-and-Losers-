@@ -8,6 +8,7 @@ from io import BytesIO
 from zoneinfo import ZoneInfo
 import pandas as pd
 import requests
+from scanner_logic import classify_index_direction
 
 IST = ZoneInfo("Asia/Kolkata")
 BASE_URL = "https://api.dhan.co/v2"
@@ -308,12 +309,7 @@ def get_all_index_quotes():
             previous_close = float(ohlc["close"])
             if not all(value > 0 for value in (ltp, day_open, previous_close)):
                 raise ValueError("non-positive LTP/open/previous close")
-            if ltp > day_open and ltp > previous_close:
-                direction = "BULLISH"
-            elif ltp < day_open and ltp < previous_close:
-                direction = "BEARISH"
-            else:
-                direction = "MIXED"
+            direction = classify_index_direction(ltp, day_open, previous_close)
             quotes[name] = {
                 "ltp": ltp,
                 "open": day_open,
