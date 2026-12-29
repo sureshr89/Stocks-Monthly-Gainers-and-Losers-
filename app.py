@@ -450,7 +450,7 @@ else:
 # entry/SL/target are index points, not option-premium prices.
 st.subheader("📊 INDICES · OPTIONS UNDERLYINGS")
 st.caption("NIFTY 50 · BANK NIFTY · SENSEX · FINNIFTY · MIDCPNIFTY")
-st.caption("5-minute completed index candles · own LTP vs today's open direction filter · no volume filter (spot index volume unavailable) · 1:2 target · latest 6 signals")
+st.caption("5-minute reversal patterns + immediate next 1-minute confirmation · own LTP vs today's open direction filter · no volume filter (spot index volume unavailable) · 1:2 target · latest 6 signals")
 index_rows = [scan_index(name, index_quotes.get(name, {}).get("direction", "UNAVAILABLE")) for name in INDEX_NAMES]
 if "retained_index_signals" not in st.session_state:
     st.session_state.retained_index_signals = {}
@@ -481,7 +481,7 @@ if index_signals:
             unsafe_allow_html=True,
         )
 else:
-    st.info("No qualified index 5-minute signals right now. Mixed or unavailable index direction blocks new signals.")
+    st.info("No qualified index signals right now. A valid 5-minute reversal, immediate 1-minute close confirmation, and alignment with that index's own LTP versus today's open are required.")
     rejected = [f'{row["Index"]}: {row["Reason"]}' for row in index_rows if row["Signal"] not in ("NO SIGNAL", "OUTSIDE SESSION")]
     if rejected:
         st.caption(" · ".join(rejected[:3]))
@@ -554,7 +554,7 @@ def render_filter_summary(rows: list[dict]) -> None:
 
 st.subheader("🇮🇳 NSE · NIFTY 50")
 st.caption("Latest 6 confirmed stock signals · retained until a fresh confirmed signal replaces each stock")
-st.caption("NSE feed: individual NIFTY 50 stock candles · NIFTY direction and own today's-open confirmation")
+st.caption("NSE stocks: 5-minute reversal + immediate 1-minute confirmation · either timeframe can satisfy the 1.75x volume test · NIFTY direction and own today's-open alignment")
 if top_signals.empty:
     st.info("No qualified NSE 5m reversal + immediate 1m confirmation signals right now.")
     render_filter_summary(result.to_dict("records"))
