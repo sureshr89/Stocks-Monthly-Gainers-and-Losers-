@@ -170,23 +170,6 @@ def confirm_immediate_breakout(direction, breakout_close, pattern_high, pattern_
     return False
 
 
-def fetch_constituent_safely(item, previous_close_loader, history_loader, empty_frame_factory):
-    """Fetch one constituent and retain a safe, concise provider diagnostic."""
-    _, symbol = item
-    errors = []
-    try:
-        previous_close = previous_close_loader(symbol)
-    except Exception as exc:
-        previous_close = None
-        errors.append(f"previous close: {type(exc).__name__}: {str(exc)[:140]}")
-    try:
-        candles = history_loader(symbol)
-        if candles is None:
-            candles = empty_frame_factory()
-    except Exception as exc:
-        candles = empty_frame_factory()
-        errors.append(f"candles: {type(exc).__name__}: {str(exc)[:140]}")
-    return symbol, previous_close, candles, "; ".join(errors) or None
 
 def parse_constituents_csv(csv_text):
     """Parse NSE Indices constituent CSV into (company name, symbol) pairs."""
@@ -205,18 +188,6 @@ def parse_constituents_csv(csv_text):
             seen.add(symbol)
     return pairs
 
-
-
-def latest_common_timestamp(frames):
-    """Return the latest timestamp shared by every constituent frame."""
-    if not frames or any(frame is None or frame.empty for frame in frames):
-        return None
-    common = set(frames[0].index)
-    for frame in frames[1:]:
-        common.intersection_update(frame.index)
-        if not common:
-            return None
-    return max(common)
 
 
 
@@ -260,55 +231,6 @@ def has_consecutive_bars(index, minutes):
     return all((ordered[i] - ordered[i - 1]) == expected for i in range(1, len(ordered)))
 
 
-def classify_breadth(advances, declines, unchanged, minimum_directional=25, minimum_ratio=1.2):
-    """Avoid assigning a strong market bias from a tiny directional minority."""
-    directional = int(advances) + int(declines)
-    if directional < minimum_directional:
-        return "MIXED / SIDEWAYS", "Too few advancing/declining constituents for a reliable breadth bias"
-    if advances > declines and advances / max(declines, 1) >= minimum_ratio:
-        return "BULLISH", "Broad participation: advances materially exceed declines"
-    if declines > advances and declines / max(advances, 1) >= minimum_ratio:
-        return "BEARISH", "Broad participation: declines materially exceed advances"
-    return "MIXED / SIDEWAYS", "Advances and declines are not sufficiently separated"
-
-
-# MCX futures P&L multiplier: rupees gained/lost for a ₹1 move in the
-# quoted price for one exchange lot. Based on current MCX contract units
-# and quotation units; review these against the active contract specification.
-MCX_RUPEES_PER_POINT_PER_LOT = {
-    "Crude Oil": 100.0,       # 100 barrels, quoted per barrel
-    "Crude Oil Mini": 10.0,   # 10 barrels, quoted per barrel
-    "Gold": 100.0,            # 1 kg, quoted per 10 grams
-    "Gold Mini": 10.0,        # 100 grams, quoted per 10 grams
-    "Silver": 30.0,           # 30 kg, quoted per kg
-    "Silver Mini": 5.0,       # 5 kg, quoted per kg
-    "Silver Micro": 1.0,      # 1 kg, quoted per kg
-    "Natural Gas": 1250.0,    # 1,250 mmBtu, quoted per mmBtu
-    "Natural Gas Mini": 250.0,# 250 mmBtu, quoted per mmBtu
-}
-
-
-def calculate_mcx_position_size(entry, stop, rupees_per_point_per_lot, max_risk=2000.0):
-    """Return whole MCX lots within planned risk, or zero if one lot is too risky."""
-    try:
-        entry = float(entry)
-        stop = float(stop)
-        multiplier = float(rupees_per_point_per_lot)
-        max_risk = float(max_risk)
-    except (TypeError, ValueError):
-        return {"lots": 0, "risk_per_lot": None, "planned_risk": 0.0}
-    values = (entry, stop, multiplier, max_risk)
-    if not all(math.isfinite(value) for value in values):
-        return {"lots": 0, "risk_per_lot": None, "planned_risk": 0.0}
-    if entry <= 0 or stop <= 0 or multiplier <= 0 or max_risk <= 0 or entry == stop:
-        return {"lots": 0, "risk_per_lot": None, "planned_risk": 0.0}
-    risk_per_lot = abs(entry - stop) * multiplier
-    lots = int(max_risk // risk_per_lot) if risk_per_lot > 0 else 0
-    return {
-        "lots": lots,
-        "risk_per_lot": round(risk_per_lot, 2),
-        "planned_risk": round(lots * risk_per_lot, 2),
-    }
 
 
 def validate_ohlc(frame):

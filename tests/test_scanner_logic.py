@@ -9,20 +9,13 @@ from scanner_logic import (
     breakout_volume_ratio,
     validate_ohlcv,
     detect_reversal_setup,
-    fetch_constituent_safely,
     parse_constituents_csv,
-    latest_common_timestamp,
     valid_stop_for_direction,
     has_consecutive_bars,
-    classify_breadth,
-    calculate_mcx_position_size,
-    MCX_RUPEES_PER_POINT_PER_LOT,
 )
-
 
 def candle(open_, high, low, close):
     return {"Open": open_, "High": high, "Low": low, "Close": close}
-
 
 class ReversalPatternTests(unittest.TestCase):
     def test_bullish_engulfing(self):
@@ -59,7 +52,6 @@ class ReversalPatternTests(unittest.TestCase):
             candle(8.8, 9.0, 8.5, 8.7), candle(9.2, 12, 9.1, 11.5),
         )
         self.assertEqual(result[:2], ("Morning Star", "BUY"))
-
 
     def test_piercing_line(self):
         result = detect_reversal_setup(
@@ -109,43 +101,6 @@ class ReversalPatternTests(unittest.TestCase):
         self.assertEqual(result[:2], ("Evening Star", "SELL"))
         self.assertEqual(result[2], 13.0)
 
-
-
-class MCXPositionSizingTests(unittest.TestCase):
-    def test_one_lot_fits_within_two_thousand(self):
-        result = calculate_mcx_position_size(5500, 5490, 10)
-        self.assertEqual(result["lots"], 20)
-        self.assertEqual(result["risk_per_lot"], 100)
-        self.assertEqual(result["planned_risk"], 2000)
-
-    def test_one_lot_over_budget_reports_zero_lots_without_blocking_signal(self):
-        result = calculate_mcx_position_size(5500, 5490, 250)
-        self.assertEqual(result["lots"], 0)
-        self.assertEqual(result["planned_risk"], 0)
-        self.assertEqual(result["risk_per_lot"], 2500)
-
-    def test_one_lot_over_budget_is_blocked(self):
-        result = calculate_mcx_position_size(5500, 5490, 250)
-        self.assertEqual(result["lots"], 0)
-        self.assertEqual(result["planned_risk"], 0)
-        self.assertEqual(result["risk_per_lot"], 2500)
-
-    def test_fractional_lots_are_never_returned(self):
-        result = calculate_mcx_position_size(100, 97, 100)
-        self.assertEqual(result["lots"], 6)
-        self.assertEqual(result["planned_risk"], 1800)
-
-    def test_invalid_inputs_fail_closed(self):
-        for entry, stop, multiplier in [(100, 100, 1), (100, 90, 0), (float("nan"), 90, 1)]:
-            self.assertEqual(calculate_mcx_position_size(entry, stop, multiplier)["lots"], 0)
-
-    def test_contract_multipliers_cover_all_scanned_mcx_instruments(self):
-        self.assertEqual(set(MCX_RUPEES_PER_POINT_PER_LOT), {
-            "Crude Oil", "Crude Oil Mini", "Gold", "Gold Mini", "Silver",
-            "Silver Mini", "Silver Micro", "Natural Gas", "Natural Gas Mini",
-        })
-
-
 class PatternVolumeTests(unittest.TestCase):
     def test_two_candle_pattern_uses_reversal_candle_volume(self):
         self.assertTrue(confirm_pattern_volume({}, {"Volume": 100}, {"Volume": 150}, "Bullish Engulfing"))
@@ -158,7 +113,6 @@ class PatternVolumeTests(unittest.TestCase):
     def test_missing_pattern_volume_fails_closed(self):
         self.assertFalse(confirm_pattern_volume({}, {"Volume": None}, {"Volume": 100}, "Tweezer Bottom"))
 
-
 class BreakoutTests(unittest.TestCase):
     def test_buy_requires_strict_close_above_pattern_high(self):
         self.assertTrue(confirm_immediate_breakout("BUY", 101.01, 101, 95))
@@ -170,7 +124,6 @@ class BreakoutTests(unittest.TestCase):
 
     def test_unknown_direction_never_confirms(self):
         self.assertFalse(confirm_immediate_breakout("HOLD", 110, 100, 90))
-
 
 class BreakoutVolumeTests(unittest.TestCase):
     def test_example_volume_ratio_passes(self):
@@ -194,29 +147,6 @@ class BreakoutVolumeTests(unittest.TestCase):
         self.assertFalse(confirm_breakout_volume([10000] * 4 + [float("inf")], 30000)[0])
         self.assertFalse(confirm_breakout_volume([10000] * 5, float("inf"))[0])
 
-
-class ConstituentFailureTests(unittest.TestCase):
-    def test_history_exception_is_isolated_as_missing_data(self):
-        result = fetch_constituent_safely(
-            ("Example", "EXAMPLE"), lambda symbol: 100.0,
-            lambda symbol: (_ for _ in ()).throw(RuntimeError("provider down")),
-            pd.DataFrame,
-        )
-        self.assertEqual(result[0], "EXAMPLE")
-        self.assertEqual(result[1], 100.0)
-        self.assertTrue(result[2].empty)
-
-    def test_previous_close_exception_does_not_prevent_history_fetch(self):
-        result = fetch_constituent_safely(
-            ("Example", "EXAMPLE"),
-            lambda symbol: (_ for _ in ()).throw(RuntimeError("provider down")),
-            lambda symbol: pd.DataFrame({"Close": [101.0]}),
-            pd.DataFrame,
-        )
-        self.assertIsNone(result[1])
-        self.assertEqual(float(result[2]["Close"].iloc[0]), 101.0)
-
-
 class ConstituentCsvTests(unittest.TestCase):
     def test_parse_official_style_csv(self):
         rows = ["Company Name,Industry,Symbol,Series"]
@@ -233,32 +163,6 @@ class ConstituentCsvTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             parse_constituents_csv("Name,Ticker\nAlpha,ALPHA")
 
-
-class BreadthTimestampTests(unittest.TestCase):
-    def test_uses_latest_timestamp_shared_by_every_constituent(self):
-        t1 = pd.Timestamp("2026-12-28 10:00", tz="Asia/Kolkata")
-        t2 = pd.Timestamp("2026-12-28 10:05", tz="Asia/Kolkata")
-        t3 = pd.Timestamp("2026-12-28 10:10", tz="Asia/Kolkata")
-        frames = [
-            pd.DataFrame({"Close": [100, 101]}, index=[t1, t2]),
-            pd.DataFrame({"Close": [200, 201]}, index=[t1, t3]),
-            pd.DataFrame({"Close": [300, 301, 302]}, index=[t1, t2, t3]),
-        ]
-        self.assertEqual(latest_common_timestamp(frames), t1)
-
-    def test_no_common_timestamp_returns_none(self):
-        t1 = pd.Timestamp("2026-12-28 10:00", tz="Asia/Kolkata")
-        t2 = pd.Timestamp("2026-12-28 10:05", tz="Asia/Kolkata")
-        frames = [pd.DataFrame({"Close": [100]}, index=[t1]), pd.DataFrame({"Close": [200]}, index=[t2])]
-        self.assertIsNone(latest_common_timestamp(frames))
-
-    def test_empty_constituent_blocks_common_timestamp(self):
-        t1 = pd.Timestamp("2026-12-28 10:00", tz="Asia/Kolkata")
-        frames = [pd.DataFrame({"Close": [100]}, index=[t1]), pd.DataFrame()]
-        self.assertIsNone(latest_common_timestamp(frames))
-
-
-
 class OhlcvValidationTests(unittest.TestCase):
     def test_valid_ohlcv_passes(self):
         frame = pd.DataFrame({"Open":[10.0], "High":[12.0], "Low":[9.0], "Close":[11.0], "Volume":[100]})
@@ -269,7 +173,6 @@ class OhlcvValidationTests(unittest.TestCase):
         negative = pd.DataFrame({"Open":[10.0], "High":[12.0], "Low":[9.0], "Close":[11.0], "Volume":[-1]})
         self.assertFalse(validate_ohlcv(bad))
         self.assertFalse(validate_ohlcv(negative))
-
 
 class StopDirectionTests(unittest.TestCase):
     def test_long_stop_must_be_below_entry(self):
@@ -284,8 +187,6 @@ class StopDirectionTests(unittest.TestCase):
 
     def test_unknown_direction_is_rejected(self):
         self.assertFalse(valid_stop_for_direction("HOLD", 100, 90))
-
-
 
 class ScannerSafetyTests(unittest.TestCase):
     def test_consecutive_five_minute_bars_pass(self):
@@ -303,19 +204,6 @@ class ScannerSafetyTests(unittest.TestCase):
     def test_duplicate_timestamps_fail_continuity(self):
         ts = pd.Timestamp("2026-12-28 09:15", tz="Asia/Kolkata")
         self.assertFalse(has_consecutive_bars(pd.DatetimeIndex([ts, ts]), 5))
-
-    def test_breadth_requires_minimum_directional_participation(self):
-        direction, _ = classify_breadth(1, 0, 49)
-        self.assertEqual(direction, "MIXED / SIDEWAYS")
-
-    def test_breadth_requires_material_ratio(self):
-        direction, _ = classify_breadth(18, 17, 15)
-        self.assertEqual(direction, "MIXED / SIDEWAYS")
-
-    def test_broad_bullish_and_bearish_breadth(self):
-        self.assertEqual(classify_breadth(32, 10, 8)[0], "BULLISH")
-        self.assertEqual(classify_breadth(10, 32, 8)[0], "BEARISH")
-
 
 class IndexDirectionTests(unittest.TestCase):
     def test_bullish_requires_ltp_above_open_and_previous_close(self):
@@ -336,11 +224,6 @@ class IndexDirectionTests(unittest.TestCase):
         self.assertEqual(classify_index_direction(None, 100, 99), "UNAVAILABLE")
         self.assertEqual(classify_index_direction(100, 0, 99), "UNAVAILABLE")
 
-
-if __name__ == "__main__":
-    unittest.main()
-
-
 class IndexOhlcValidationTests(unittest.TestCase):
     def test_valid_ohlc_without_volume(self):
         frame = pd.DataFrame(
@@ -357,3 +240,7 @@ class IndexOhlcValidationTests(unittest.TestCase):
         )
         from scanner_logic import validate_ohlc
         self.assertFalse(validate_ohlc(frame))
+
+
+if __name__ == "__main__":
+    unittest.main()

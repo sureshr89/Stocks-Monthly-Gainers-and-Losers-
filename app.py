@@ -11,7 +11,7 @@ import requests
 import streamlit as st
 import streamlit.components.v1 as components
 from streamlit_autorefresh import st_autorefresh
-from dhan_data import get_dhan_client, get_dhan_history, get_mcx_live_quotes, get_mcx_front_contracts, get_mcx_history, get_index_history, get_all_index_quotes
+from dhan_data import get_dhan_client, get_dhan_history, get_mcx_front_contracts, get_mcx_history, get_index_history, get_all_index_quotes
 
 from scanner_logic import (detect_reversal_setup, confirm_immediate_breakout, parse_constituents_csv, valid_stop_for_direction, confirm_pattern_volume, confirm_breakout_volume, validate_ohlcv, has_consecutive_bars, validate_ohlc)
 
@@ -181,7 +181,6 @@ def scan_stock(name: str, symbol: str) -> dict:
     if not (time(9, 0) <= detected_at.time().replace(tzinfo=None) < time(16, 0)):
         return {
             "Stock": name, "Symbol": symbol, "Signal Name": "—", "Signal": "OUTSIDE SESSION",
-            "Reversal": "—", "Freshness": "—",
             "Signal Time (IST)": "—", "Detected At (IST)": detected_at.strftime("%d %b %Y %H:%M:%S"),
             "Signal Age (min)": None, "Entry": None, "Stop Loss": None, "Exit / Target (1:2)": None,
             "Position Size (shares)": 0, "Planned Risk (₹)": 0.0, "Volume vs avg prior 5x": None, "LTP": None,
@@ -189,7 +188,6 @@ def scan_stock(name: str, symbol: str) -> dict:
         }
     base = {
         "Stock": name, "Symbol": symbol, "Signal Name": "—", "Signal": "NO SIGNAL",
-        "Reversal": "—", "Freshness": "—",
         "Signal Time (IST)": "—", "Detected At (IST)": detected_at.strftime("%d %b %Y %H:%M:%S"),
         "Signal Age (min)": None, "Entry": None, "Stop Loss": None, "Exit / Target (1:2)": None,
         "Position Size (shares)": 0, "Planned Risk (₹)": 0.0, "Volume vs avg prior 5x": None, "LTP": None,
@@ -229,7 +227,6 @@ def scan_stock(name: str, symbol: str) -> dict:
         age = max(0.0, (pd.Timestamp.now(tz=IST) - signal_time).total_seconds() / 60)
         base["Signal Time (IST)"] = signal_time.strftime("%d %b %Y %H:%M:%S")
         base["Signal Age (min)"] = round(age, 1)
-        base["Freshness"] = "FRESH" if age <= 10 else "STALE"
 
         setup = detect_reversal_setup(p3, p2, p1, pattern_bar)
 
@@ -245,7 +242,6 @@ def scan_stock(name: str, symbol: str) -> dict:
             return base
 
         base["Signal Name"] = pattern
-        base["Reversal"] = "Bullish reversal" if direction == "BUY" else "Bearish reversal"
 
         # Breakout is mandatory on the immediately following completed candle.
         breakout_confirmed = confirm_immediate_breakout(
@@ -454,13 +450,11 @@ if "retained_signals" not in st.session_state:
 retained_by_symbol = {item["Symbol"]: item for item in st.session_state.retained_signals}
 for _, candidate in result[result["Signal"].isin(["BUY", "SELL"])].iterrows():
     item = candidate.to_dict()
-    item["Signal Key"] = f'{item["Symbol"]}|{item["Signal"]}|{item["Signal Time (IST)"]}'
     retained_by_symbol[item["Symbol"]] = item
 st.session_state.retained_signals = sorted(retained_by_symbol.values(), key=lambda item: pd.to_datetime(item.get("Signal Time (IST)"), format="%d %b %Y %H:%M:%S", errors="coerce"), reverse=True)
 top_signals = pd.DataFrame(st.session_state.retained_signals)
 if top_signals.empty:
-    top_signals = pd.DataFrame(columns=result.columns.tolist() + ["Signal Key"])
-top_symbols = set(top_signals["Symbol"].tolist()) if not top_signals.empty else set()
+    top_signals = pd.DataFrame(columns=result.columns.tolist())
 
 def filter_category(row: dict) -> str:
     """Map scanner rejection reasons to the same short labels for NSE and MCX."""
@@ -476,8 +470,6 @@ def filter_category(row: dict) -> str:
         return "NSE opening candle missing"
     if "missing inside" in reason or "belong to today's" in reason or "must all belong" in reason:
         return "Incomplete current-session candle sequence"
-    if "older than 10 minutes" in reason:
-        return "Latest completed candle is stale"
     if "preceding pattern candle" in reason:
         return "Reversal-candle volume not confirmed"
     if "breakout" in reason and "volume" in reason:
@@ -486,8 +478,6 @@ def filter_category(row: dict) -> str:
         return "Immediate breakout not confirmed"
     if "today's open" in reason or "daily open" in reason:
         return "Price on wrong side of daily open"
-    if "position size" in reason or signal == "POSITION SIZE TOO SMALL":
-        return "Position-size risk limit"
     if "stop-loss" in reason or signal == "INVALID SETUP":
         return "Invalid stop-loss / risk setup"
     if signal == "OUTSIDE SESSION":
@@ -639,9 +629,6 @@ def scan_mcx_contract(contract: dict) -> dict:
 
 st.subheader("🟠 MCX · COMMODITIES")
 st.caption("5-minute completed-candle signals · volume-confirmed breakout · structure-based stop · 1:2 target")
-@st.cache_data(ttl=60, show_spinner=False)
-def load_mcx_quotes():
-    return get_mcx_live_quotes()
 
 
 if mcx_session_active:
