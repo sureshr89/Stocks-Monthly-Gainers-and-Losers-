@@ -897,26 +897,34 @@ sound_html = f"""
   const enable = document.getElementById("sound-enable");
   const disable = document.getElementById("sound-disable");
   let audio = null;
-  function beep() {{
+  async function beep() {{
     try {{
-      audio = audio || new (window.AudioContext || window.webkitAudioContext)();
-      if (audio.state === "suspended") audio.resume();
+      const AudioCtor = window.AudioContext || window.webkitAudioContext;
+      if (!AudioCtor) throw new Error("Web Audio is not supported");
+      audio = audio || new AudioCtor();
+      if (audio.state === "suspended") await audio.resume();
+      if (audio.state !== "running") throw new Error("Browser audio is blocked");
       const now = audio.currentTime;
-      [0, 0.22].forEach((offset) => {{
+      [0, 0.24].forEach((offset) => {{
         const osc = audio.createOscillator();
         const gain = audio.createGain();
         osc.type = "sine"; osc.frequency.value = 880;
         gain.gain.setValueAtTime(0.0001, now + offset);
-        gain.gain.exponentialRampToValueAtTime(0.45, now + offset + 0.02);
-        gain.gain.exponentialRampToValueAtTime(0.0001, now + offset + 0.16);
+        gain.gain.exponentialRampToValueAtTime(0.32, now + offset + 0.025);
+        gain.gain.exponentialRampToValueAtTime(0.0001, now + offset + 0.19);
         osc.connect(gain); gain.connect(audio.destination);
-        osc.start(now + offset); osc.stop(now + offset + 0.17);
+        osc.start(now + offset); osc.stop(now + offset + 0.20);
       }});
-    }} catch (e) {{ status.textContent = "Sound unavailable in this browser"; }}
+      status.textContent = "Sound test played · alerts " + (enabled ? "ON" : "off");
+      return true;
+    }} catch (e) {{
+      status.textContent = "Sound blocked: tap Enable again and check device/browser volume";
+      return false;
+    }}
   }}
   function showStatus() {{ status.textContent = enabled ? "Sound alerts ON · Indices + NSE + MCX" : "Sound alerts off"; }}
-  enable.addEventListener("click", () => {{
-    enabled = true; localStorage.setItem(enabledKey, "1"); showStatus(); beep();
+  enable.addEventListener("click", async () => {{
+    enabled = true; localStorage.setItem(enabledKey, "1"); showStatus(); await beep();
   }});
   disable.addEventListener("click", () => {{
     enabled = false; localStorage.setItem(enabledKey, "0"); showStatus();
