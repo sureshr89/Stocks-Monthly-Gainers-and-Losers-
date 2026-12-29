@@ -320,8 +320,9 @@ st.markdown(
     }
 
     /* Header, devotional message and index quote cards */
-    .devotional-header { display:block !important; width:100%; margin:.15rem 0 .7rem; padding:.2rem .25rem .65rem; border-bottom:1px solid rgba(243,195,91,.4); text-align:center; }
-    .devotional-header > div { width:100%; min-width:0; margin:0 auto; text-align:center; }
+    .devotional-header { display:grid !important; grid-template-columns:minmax(92px,150px) minmax(0,1fr) minmax(92px,150px); align-items:center; gap:clamp(.4rem,2vw,1rem); width:100%; margin:.15rem 0 .7rem; padding:.2rem .25rem .65rem; border-bottom:1px solid rgba(243,195,91,.4); text-align:center; }
+    .devotional-header > div { min-width:0; margin:0 auto; text-align:center; }
+    .devotional-header img { display:block; width:100%; height:clamp(88px,12vw,150px); object-fit:contain; }
     .devotional-header .brand-title { display:block; width:100%; margin:0 auto; color:#fff !important; -webkit-text-fill-color:#fff !important; background:none !important; font-size:clamp(1.3rem,3vw,2.25rem) !important; font-weight:900 !important; line-height:1.16 !important; text-align:center; }
     .brand-subtitle { color:#ffe11a; font-size:clamp(1rem,2.2vw,1.55rem); font-weight:900; text-align:center; margin:.12rem 0; }
     .brand-tagline { color:#edf4ff; font-size:clamp(.7rem,1.5vw,1rem); line-height:1.4; text-align:center; }
@@ -341,7 +342,9 @@ st.markdown(
     @media(max-width:768px) {
       .block-container { padding:.48rem .55rem .85rem !important; }
       .panel-heading { min-height:44px; font-size:.98rem !important; padding:.52rem .65rem !important; margin-top:.85rem !important; }
-      .brand-title { font-size:clamp(1.15rem,5vw,1.6rem) !important; line-height:1.2 !important; }
+      .devotional-header { grid-template-columns:56px minmax(0,1fr) 56px; gap:.3rem; padding-left:0; padding-right:0; }
+      .devotional-header img { height:70px; }
+      .brand-title { font-size:clamp(1.05rem,4.8vw,1.45rem) !important; line-height:1.2 !important; }
       .brand-subtitle { font-size:.98rem; }
       .brand-tagline { font-size:.7rem; }
       [data-testid="stMetric"] { padding:8px 7px !important; border-radius:12px !important; }
@@ -365,7 +368,9 @@ st.markdown(
 st.markdown(
     """
     <div class="devotional-header">
+      <div><img src="https://raw.githubusercontent.com/sureshr89/Stocks-Monthly-Gainers-and-Losers-/main/ganesha.webp" alt="Lord Ganesha"></div>
       <div><h1 class="brand-title">📈 STOCKS – MONTHLY<br>GAINERS AND LOSERS</h1><div class="brand-subtitle">Market Pulse Dashboard</div><div class="brand-tagline">NSE · Index Signals · Index Options<br>MCX Futures · MCX Options</div><div class="brand-divider"></div></div>
+      <div><img src="https://raw.githubusercontent.com/sureshr89/Stocks-Monthly-Gainers-and-Losers-/main/lakshmi.webp" alt="Goddess Lakshmi"></div>
     </div>
     """,
     unsafe_allow_html=True,
