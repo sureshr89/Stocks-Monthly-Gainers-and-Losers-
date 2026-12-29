@@ -119,9 +119,9 @@ def scan_index(index_name: str, market_direction: str = "UNAVAILABLE") -> dict:
             result.update({"Signal": "FILTERED", "Reason": "09:15 index opening candle unavailable; daily-open alignment cannot be verified"})
             return result
         if len(today_candles) < 6:
-            result.update({"Signal": "NO DATA", "Reason": "At least six completed 5-minute candles are required"})
+            result.update({"Signal": "NO DATA", "Reason": "At least seven completed 5-minute candles are required for both volume baselines"})
             return result
-        recent = today_candles.iloc[-6:]
+        recent = today_candles.iloc[-7:]
         if not has_consecutive_bars(recent.index, 5):
             result.update({"Signal": "FILTERED", "Reason": "A 5-minute candle is missing in the setup/breakout sequence"})
             return result
@@ -190,7 +190,7 @@ def scan_stock(name: str, symbol: str, nifty_direction: str = "UNAVAILABLE") -> 
         "Signal Age (min)": None, "Entry": None, "Stop Loss": None, "Exit / Target (1:2)": None,
         "Position Size (shares)": 0, "Planned Risk (₹)": 0.0, "Volume vs avg prior 5x": None, "LTP": None,
         "Reason": "No reversal pattern followed by a confirmed next-candle breakout",
-        "Pattern Candle (IST)": None, "Pattern OHLC": None, "Confirmation Candle (IST)": None, "Confirmation OHLC": None, "Pattern Volume OK": None, "Breakout Volume OK": None,
+        "Pattern Candle (IST)": None, "Pattern OHLC": None, "Confirmation Candle (IST)": None, "Confirmation OHLC": None, "Pattern Volume OK": None, "Breakout Volume OK": None, "Pattern Volume vs prior 5x": None,
     }
     try:
         candles = load_history(symbol)
@@ -200,8 +200,8 @@ def scan_stock(name: str, symbol: str, nifty_direction: str = "UNAVAILABLE") -> 
             return base
 
         # Do not construct a reversal or breakout from bars carried over from
-        # the prior session. All six bars used by the prior-five volume, pattern/trend
-        # lookback and its immediate breakout must belong to today's IST session.
+        # the prior session. All seven bars used by both volume baselines, pattern/trend lookback and
+        # immediate breakout must belong to today's IST session.
         today = datetime.now(IST).date()
         required_session_bars = candles.iloc[-7:]
         if not has_consecutive_bars(required_session_bars.index, 5):
@@ -579,7 +579,7 @@ def scan_mcx_contract(contract: dict) -> dict:
             return result
         result["Feed Status"] = "CONNECTED"
         today = now.date()
-        recent = candles.iloc[-6:]
+        recent = candles.iloc[-7:]
         if any(ts.date() != today for ts in recent.index):
             result.update({"Signal": "FILTERED", "Reason": "All setup and breakout candles must belong to today's MCX session"})
             return result
