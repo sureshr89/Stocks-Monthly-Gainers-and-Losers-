@@ -43,26 +43,26 @@ class MCXOptionSelectionTests(unittest.TestCase):
         return {"last_price": 1000, "oc": {
             "1000": {"ce": option(11, 50, 0.55, -0.4, 5000, 10000),
                      "pe": option(12, 45, -0.50, -0.35, 4500, 9000)},
-            "950": {"ce": option(13, 75, 0.70, -0.35, 7000, 12000)},
-            "1050": {"pe": option(14, 70, -0.70, -0.30, 6500, 11000)},
+            "990": {"ce": option(13, 75, 0.70, -0.35, 7000, 12000)},
+            "1010": {"pe": option(14, 70, -0.70, -0.30, 6500, 11000)},
         }}
 
     def test_bullish_selects_atm_or_itm_call_only(self):
         result = select_mcx_option_contract(self.chain(), "BUY")
-        self.assertIn(result["strike"], (950.0, 1000.0))
+        self.assertIn(result["strike"], (990.0, 1000.0))
         self.assertEqual(result["option_type"], "CE")
 
     def test_bearish_selects_atm_or_itm_put_only(self):
         result = select_mcx_option_contract(self.chain(), "SELL")
-        self.assertIn(result["strike"], (1000.0, 1050.0))
+        self.assertIn(result["strike"], (1000.0, 1010.0))
         self.assertEqual(result["option_type"], "PE")
 
     def test_rejects_wide_spread_and_zero_liquidity(self):
         chain = self.chain()
         chain["oc"]["1000"]["ce"]["top_ask_price"] = 60
         chain["oc"]["1000"]["ce"]["top_bid_price"] = 40
-        chain["oc"]["950"]["ce"]["volume"] = 0
-        chain["oc"]["950"]["ce"]["oi"] = 0
+        chain["oc"]["990"]["ce"]["volume"] = 0
+        chain["oc"]["990"]["ce"]["oi"] = 0
         self.assertIsNone(select_mcx_option_contract(chain, "BUY"))
 
     def test_position_size_uses_whole_lots_and_2000_risk_cap(self):
