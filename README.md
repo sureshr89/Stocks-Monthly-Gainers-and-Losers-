@@ -10,7 +10,8 @@ A Streamlit dashboard for manual monitoring of NIFTY 50 stocks, NSE spot indices
 - Entry is the reversal candle close. No following candle is required for price confirmation or volume confirmation.
 - NSE stock signals use a completed 5-minute reversal candle and require that candle's volume to be strictly greater than 1.75× the average volume of its five preceding completed 5-minute candles.
 - NSE spot-index signals use a completed 5-minute reversal candle. No volume filter is applied because dependable spot-index volume is unavailable.
-- MCX signals use a completed 15-minute reversal candle and require that candle's volume to be strictly greater than 1.75× the average volume of its five preceding completed 15-minute candles.
+- MCX underlying signals use a completed 15-minute reversal candle and require that candle's volume to be strictly greater than 1.75× the average volume of its five preceding completed 15-minute candles.
+- MCX Options Suggestions translate a qualified underlying direction into a CE/PE idea; option premium candles determine the indicative entry, stop and target. No orders are placed.
 - Existing direction alignment, pattern-based stop-loss and 1:2 risk/reward target rules remain. Risk-based share quantity is shown for NIFTY 50 stocks only.
 - Optional browser sound alerts for new signals. The browser must remain open and sound must be enabled by a user click.
 
@@ -25,6 +26,14 @@ A Streamlit dashboard for manual monitoring of NIFTY 50 stocks, NSE spot indices
 7. Use the reversal pattern's structural stop-loss and a 1:2 risk/reward target.
 
 The 1.75× threshold is strict: exactly 1.75× does not pass. The reversal candle is excluded from its own five-candle baseline.
+
+## MCX options selection and sizing
+
+- Select the nearest Dhan-listed MCX option expiry with at least 7 calendar days remaining; do not force a contract if none qualifies.
+- Compare ATM and ITM contracts only. Require live two-sided quotes, non-zero volume and OI, a spread no wider than 2%, usable Greeks, Delta between 0.50–0.80 (absolute value), and estimated daily Theta no greater than 2% of premium. Rank passing contracts by Delta near 0.65, lower proportional Theta/IV/spread and stronger volume/OI.
+- Use the selected option's completed 5-minute candles available at or before the underlying signal completion time. Entry reference is the latest such candle close; stop is the lowest low of the last three completed option candles; target is 2R. The levels are stored with the signal and are not trailed.
+- MCX option sizing uses a maximum planned-loss budget of ₹2,000. Quantity is rounded down to whole exchange lots using option premium risk per unit and the lot size from Dhan's instrument master. If one lot exceeds ₹2,000 planned risk, reject the suggestion. Premium outlay is displayed separately.
+- Dhan limits option-chain calls to one unique request every three seconds. Greeks/spreads are snapshots, not guarantees. Missing chain data, candles, Greeks, lot size or liquidity means no suggestion.
 
 ## Operating windows
 
