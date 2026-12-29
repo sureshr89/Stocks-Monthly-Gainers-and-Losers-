@@ -13,7 +13,7 @@ import streamlit.components.v1 as components
 from streamlit_autorefresh import st_autorefresh
 from dhan_data import get_dhan_client, get_dhan_history, get_mcx_front_contracts, get_mcx_history, get_index_history, get_all_index_quotes
 
-from scanner_logic import (detect_reversal_setup, confirm_immediate_breakout, parse_constituents_csv, valid_stop_for_direction, confirm_pattern_volume, confirm_breakout_volume, confirm_either_volume, validate_ohlcv, has_consecutive_bars, validate_ohlc, market_direction_allows_signal)
+from scanner_logic import (detect_reversal_setup, confirm_immediate_breakout, parse_constituents_csv, valid_stop_for_direction, confirm_breakout_volume, confirm_either_volume, validate_ohlcv, has_consecutive_bars, validate_ohlc, market_direction_allows_signal)
 
 st.set_page_config(
     page_title="Indices + NSE + MCX Trading Signals",
@@ -566,7 +566,7 @@ def scan_mcx_contract(contract: dict) -> dict:
         "Feed Status": "NO DATA", "Latest Completed Candle (IST)": None,
         "Reason": "No completed reversal pattern and immediate breakout", "Pattern Volume OK": None, "Breakout Volume OK": None,
         "Pattern Candle (IST)": None, "Pattern OHLC": None,
-        "Breakout Candle (IST)": None, "Breakout OHLC": None,
+        "Confirmation Candle (IST)": None, "Confirmation OHLC": None,
     }
     try:
         candles = load_mcx_history(str(contract["Security ID"]))
@@ -601,10 +601,6 @@ def scan_mcx_contract(contract: dict) -> dict:
             return result
         pattern, direction, stop, reason = setup
         result["Pattern"] = pattern
-        result["Pattern Candle (IST)"] = candles.index[-2].strftime("%d %b %Y %H:%M")
-        result["Pattern OHLC"] = "O={:.2f} H={:.2f} L={:.2f} C={:.2f}".format(*(float(pattern_bar[k]) for k in ("Open", "High", "Low", "Close")))
-        result["Breakout Candle (IST)"] = candles.index[-1].strftime("%d %b %Y %H:%M")
-        result["Breakout OHLC"] = "O={:.2f} H={:.2f} L={:.2f} C={:.2f}".format(*(float(breakout[k]) for k in ("Open", "High", "Low", "Close")))
         reversal_prior_volumes = pd.to_numeric(candles["Volume"].iloc[-7:-2], errors="coerce")
         reversal_volume = pd.to_numeric(pd.Series([pattern_bar.get("Volume")]), errors="coerce").iloc[0]
         pattern_volume_ok, pattern_volume_multiple = confirm_breakout_volume(reversal_prior_volumes, reversal_volume)
@@ -720,7 +716,7 @@ diagnostic_rows = []
 for segment, rows, instrument_key, pattern_key, confirmation_key in [
     ("NSE STOCK", result.to_dict("records"), "Symbol", "Signal Name", "Confirmation Candle (IST)"),
     ("NSE INDEX", index_rows, "Index", "Pattern", "Confirmation Candle (IST)"),
-    ("MCX", locals().get("mcx_rows", []), "Contract", "Pattern", "Breakout Candle (IST)"),
+    ("MCX", mcx_rows, "Contract", "Pattern", "Confirmation Candle (IST)"),
 ]:
     for row in rows:
         pattern_time = row.get("Pattern Candle (IST)")
@@ -733,8 +729,9 @@ for segment, rows, instrument_key, pattern_key, confirmation_key in [
             "Pattern Candle (IST)": pattern_time,
             "Pattern OHLC": row.get("Pattern OHLC"),
             "Confirmation Candle (IST)": row.get(confirmation_key),
-            "Confirmation OHLC": row.get("Confirmation OHLC", row.get("Breakout OHLC")),
+            "Confirmation OHLC": row.get("Confirmation OHLC"),
             "Pattern Volume OK": row.get("Pattern Volume OK"),
+            "Pattern Volume vs prior 5x": row.get("Pattern Volume vs prior 5x"),
             "Breakout Volume OK": row.get("Breakout Volume OK"),
             "Result": row.get("Signal"),
             "Reason": row.get("Reason"),
