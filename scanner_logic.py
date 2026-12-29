@@ -242,6 +242,48 @@ def has_consecutive_bars(index, minutes):
 
 
 
+
+def aggregate_completed_15m_candles(candles):
+    """Aggregate only complete, contiguous 3-bar MCX 5-minute groups into 15-minute OHLCV bars.
+
+    Session buckets are anchored at 09:00 IST. Partial groups and groups with
+    missing/duplicate 5-minute bars are discarded rather than guessed.
+    """
+    required = ("Open", "High", "Low", "Close", "Volume")
+    if candles is None or candles.empty or not isinstance(candles.index, pd.DatetimeIndex):
+        return pd.DataFrame(columns=list(required))
+    if any(column not in candles.columns for column in required) or not candles.index.is_unique:
+        return pd.DataFrame(columns=list(required))
+    data = candles.loc[:, required].copy().sort_index()
+    rows = []
+    for day in sorted(set(data.index.date)):
+        session_open = pd.Timestamp(day).tz_localize(data.index.tz) + pd.Timedelta(hours=9)
+        session_close = session_open + pd.Timedelta(hours=12, minutes=30)
+        day_data = data[(data.index >= session_open) & (data.index < session_close)]
+        buckets = {}
+        for timestamp, row in day_data.iterrows():
+            elapsed = timestamp - session_open
+            bucket_number = int(elapsed.total_seconds() // 900)
+            bucket_start = session_open + pd.Timedelta(minutes=15 * bucket_number)
+            buckets.setdefault(bucket_start, []).append((timestamp, row))
+        for bucket_start, members in buckets.items():
+            expected = [bucket_start + pd.Timedelta(minutes=offset) for offset in (0, 5, 10)]
+            if [timestamp for timestamp, _ in members] != expected:
+                continue
+            frame = pd.DataFrame([row for _, row in members])
+            rows.append({
+                "Timestamp": bucket_start,
+                "Open": float(frame["Open"].iloc[0]),
+                "High": float(frame["High"].max()),
+                "Low": float(frame["Low"].min()),
+                "Close": float(frame["Close"].iloc[-1]),
+                "Volume": float(frame["Volume"].sum()),
+            })
+    if not rows:
+        return pd.DataFrame(columns=list(required))
+    result = pd.DataFrame(rows).set_index("Timestamp").sort_index()
+    return result.loc[:, required]
+
 def validate_ohlc(frame):
     """Validate index OHLC candles without requiring a volume column."""
     required = ("Open", "High", "Low", "Close")
