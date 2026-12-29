@@ -475,7 +475,7 @@ if time(9, 15) <= now.time().replace(tzinfo=None) < time(15, 30):
             details = (
                 f'LTP {quote["ltp"]:,.2f}<br>'
                 f'Open {quote["open"]:,.2f}<br>'
-                f'vs open {quote["open_change_pct"]:+.2f}%'
+                f'vs open {quote["open_change_points"]:+,.2f} pts ({quote["open_change_pct"]:+.2f}%)'
             )
         else:
             details = quote.get("reason", "Direction unavailable")
@@ -939,7 +939,7 @@ def scan_mcx_contract(contract: dict) -> dict:
 
 
 st.markdown('<div class="panel-heading panel-gold">🪙 &nbsp; MCX COMMODITIES</div>', unsafe_allow_html=True)
-st.caption("15-minute reversal candle · volume above 1.75× prior-five average · structure-based stop · 1:2 risk/reward")
+st.caption("15-minute reversal candle · volume above 1.75× prior-five average · structure-based stop · 1:2 risk/reward · ₹2,000 maximum planned loss per trade")
 
 # Keep diagnostics and sound-alert data defined even when the MCX market is closed
 # or the broker request fails before the contract scan is initialized.
