@@ -128,13 +128,13 @@ class ReversalPatternTests(unittest.TestCase):
         self.assertIsNone(result)
 
 class PatternVolumeTests(unittest.TestCase):
-    def test_two_candle_pattern_uses_reversal_candle_volume(self):
-        self.assertTrue(confirm_pattern_volume({}, {"Volume": 100}, {"Volume": 150}, "Bullish Engulfing"))
-        self.assertFalse(confirm_pattern_volume({}, {"Volume": 150}, {"Volume": 100}, "Hammer"))
+    def test_reversal_candle_volume_requires_175x_its_previous_five(self):
+        self.assertTrue(confirm_breakout_volume([100, 100, 100, 100, 100], 175)[0])
+        self.assertFalse(confirm_breakout_volume([100, 100, 100, 100, 100], 174.99)[0])
 
-    def test_star_uses_third_vs_middle_candle_volume(self):
-        self.assertTrue(confirm_pattern_volume({}, {"Volume": 100}, {"Volume": 120}, "Morning Star"))
-        self.assertFalse(confirm_pattern_volume({}, {"Volume": 120}, {"Volume": 100}, "Evening Star"))
+    def test_confirmation_candle_volume_requires_175x_its_previous_five(self):
+        self.assertTrue(confirm_breakout_volume([100, 100, 100, 100, 100], 175)[0])
+        self.assertFalse(confirm_breakout_volume([100, 100, 100, 100, 100], 150)[0])
 
     def test_missing_pattern_volume_fails_closed(self):
         self.assertFalse(confirm_pattern_volume({}, {"Volume": None}, {"Volume": 100}, "Tweezer Bottom"))
