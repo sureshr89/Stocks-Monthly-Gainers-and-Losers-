@@ -4,7 +4,6 @@ import pandas as pd
 
 from scanner_logic import (
     confirm_immediate_breakout,
-    confirm_pattern_volume,
     confirm_breakout_volume,
     confirm_either_volume,
     breakout_volume_ratio,
@@ -65,6 +64,13 @@ class ReversalPatternTests(unittest.TestCase):
         )
         self.assertEqual(result[:2], ("Morning Star", "BUY"))
 
+    def test_morning_star_rejected_without_prior_downtrend(self):
+        result = detect_reversal_setup(
+            candle(8, 9, 7, 8), candle(12, 13, 8, 9),
+            candle(8.8, 9.0, 8.5, 8.7), candle(9.2, 12, 9.1, 11.5),
+        )
+        self.assertIsNone(result)
+
     def test_piercing_line(self):
         result = detect_reversal_setup(
             candle(14, 15, 13, 14), candle(12, 13, 11, 12),
@@ -113,17 +119,21 @@ class ReversalPatternTests(unittest.TestCase):
         self.assertEqual(result[:2], ("Evening Star", "SELL"))
         self.assertEqual(result[2], 13.0)
 
+    def test_evening_star_rejected_without_prior_uptrend(self):
+        result = detect_reversal_setup(
+            candle(12, 13, 11, 12), candle(9, 13, 9, 12),
+            candle(12.2, 12.4, 12.0, 12.3), candle(11.8, 11.9, 9, 9.5),
+        )
+        self.assertIsNone(result)
+
 class PatternVolumeTests(unittest.TestCase):
-    def test_two_candle_pattern_uses_reversal_candle_volume(self):
-        self.assertTrue(confirm_pattern_volume({}, {"Volume": 100}, {"Volume": 150}, "Bullish Engulfing"))
-        self.assertFalse(confirm_pattern_volume({}, {"Volume": 150}, {"Volume": 100}, "Hammer"))
+    def test_reversal_candle_volume_requires_175x_its_previous_five(self):
+        self.assertFalse(confirm_breakout_volume([100, 100, 100, 100, 100], 175)[0])
+        self.assertTrue(confirm_breakout_volume([100, 100, 100, 100, 100], 175.01)[0])
 
-    def test_star_uses_third_vs_middle_candle_volume(self):
-        self.assertTrue(confirm_pattern_volume({}, {"Volume": 100}, {"Volume": 120}, "Morning Star"))
-        self.assertFalse(confirm_pattern_volume({}, {"Volume": 120}, {"Volume": 100}, "Evening Star"))
-
-    def test_missing_pattern_volume_fails_closed(self):
-        self.assertFalse(confirm_pattern_volume({}, {"Volume": None}, {"Volume": 100}, "Tweezer Bottom"))
+    def test_confirmation_candle_volume_requires_175x_its_previous_five(self):
+        self.assertFalse(confirm_breakout_volume([100, 100, 100, 100, 100], 175)[0])
+        self.assertTrue(confirm_breakout_volume([100, 100, 100, 100, 100], 175.01)[0])
 
 class BreakoutTests(unittest.TestCase):
     def test_buy_requires_strict_close_above_reversal_candle_close(self):
@@ -138,6 +148,11 @@ class BreakoutTests(unittest.TestCase):
 
     def test_unknown_direction_never_confirms(self):
         self.assertFalse(confirm_immediate_breakout("HOLD", 110, 100))
+
+    def test_invalid_prices_fail_closed(self):
+        for value in (None, 0, -1, float("nan"), float("inf")):
+            self.assertFalse(confirm_immediate_breakout("BUY", value, 100))
+            self.assertFalse(confirm_immediate_breakout("SELL", 100, value))
 
 class EitherVolumeConfirmationTests(unittest.TestCase):
     def test_reversal_candle_volume_alone_is_sufficient(self):
@@ -160,12 +175,12 @@ class BreakoutVolumeTests(unittest.TestCase):
         self.assertTrue(passed)
         self.assertAlmostEqual(ratio, 25000 / 12000, places=6)
 
-    def test_exact_1_75_threshold_passes(self):
+    def test_exact_1_75_threshold_fails_strict_rule(self):
         self.assertEqual(breakout_volume_ratio([10000] * 5, 17500), 1.75)
-        self.assertTrue(confirm_breakout_volume([10000] * 5, 17500)[0])
+        self.assertFalse(confirm_breakout_volume([10000] * 5, 17500)[0])
 
-    def test_below_1_75_threshold_fails(self):
-        self.assertFalse(confirm_breakout_volume([10000] * 5, 17499)[0])
+    def test_above_1_75_threshold_passes(self):
+        self.assertTrue(confirm_breakout_volume([10000] * 5, 17501)[0])
 
     def test_missing_or_zero_baseline_fails_closed(self):
         self.assertFalse(confirm_breakout_volume([10000, 10000, None, 10000, 10000], 30000)[0])
@@ -250,7 +265,7 @@ class IndexDirectionTests(unittest.TestCase):
     def test_missing_or_invalid_quote_is_unavailable(self):
         from scanner_logic import classify_index_direction
         self.assertEqual(classify_index_direction(None, 100), "UNAVAILABLE")
-        self.assertEqual(classify_index_direction(100, 0, 99), "UNAVAILABLE")
+        self.assertEqual(classify_index_direction(100, 0), "UNAVAILABLE")
 
 class IndexOhlcValidationTests(unittest.TestCase):
     def test_valid_ohlc_without_volume(self):
