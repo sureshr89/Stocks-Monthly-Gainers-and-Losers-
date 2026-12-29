@@ -105,79 +105,68 @@ def load_index_history(index_name: str, interval: str = "5") -> pd.DataFrame:
 
 def scan_index(index_name: str, market_direction: str = "UNAVAILABLE") -> dict:
     now = datetime.now(IST)
-    result = {"Index": index_name, "Market Direction": market_direction, "Signal": "NO SIGNAL", "Pattern": "—", "Entry": None, "Stop Loss": None, "Target": None, "Signal Age (min)": None, "Latest Completed Candle (IST)": None, "Pattern Candle (IST)": None, "Pattern OHLC": None, "Confirmation Candle (IST)": None, "Confirmation OHLC": None, "Reason": "No qualified reversal and immediate 1-minute confirmation"}
+    result = {"Index": index_name, "Market Direction": market_direction, "Signal": "NO SIGNAL", "Pattern": "—",
+        "Entry": None, "Stop Loss": None, "Target": None, "Signal Age (min)": None,
+        "Latest Completed Candle (IST)": None, "Pattern Candle (IST)": None, "Pattern OHLC": None,
+        "Reason": "No qualified completed 5-minute reversal pattern"}
     if not (time(9, 15) <= now.time().replace(tzinfo=None) < time(15, 30)):
         result.update({"Signal": "OUTSIDE SESSION", "Reason": "Index scanner window is 09:15–15:30 IST"})
         return result
     try:
         candles = load_index_history(index_name, interval="5")
-        one_min = load_index_history(index_name, interval="1")
         if candles is None or candles.empty:
             result.update({"Signal": "NO DATA", "Reason": "Dhan returned no valid completed 5-minute index candles"})
             return result
-        today = now.date()
-        today_candles = candles[[ts.date() == today for ts in candles.index]]
-        today_one = one_min[[ts.date() == today for ts in one_min.index]] if one_min is not None and not one_min.empty else pd.DataFrame()
+        today_candles = candles[[ts.date() == now.date() for ts in candles.index]]
         if today_candles.empty or today_candles.index[0].time().replace(tzinfo=None) != time(9, 15):
             result.update({"Signal": "FILTERED", "Reason": "09:15 index opening candle unavailable; daily-open alignment cannot be verified"})
             return result
         if len(today_candles) < 5:
-            result.update({"Signal": "NO DATA", "Reason": "At least five completed 5-minute candles are required"})
+            result.update({"Signal": "NO DATA", "Reason": "At least five completed 5-minute index candles are required"})
             return result
         recent = today_candles.iloc[-5:]
         if not has_consecutive_bars(recent.index, 5):
-            result.update({"Signal": "FILTERED", "Reason": "A 5-minute candle is missing in the reversal-pattern sequence"})
+            result.update({"Signal": "FILTERED", "Reason": "The five 5-minute reversal-pattern candles must be consecutive"})
             return result
         pattern_bar = today_candles.iloc[-1]
         pattern_time = today_candles.index[-1]
-        confirmation_start = pattern_time + pd.Timedelta("5min")
-        confirmation_end = confirmation_start + pd.Timedelta("1min")
+        signal_end = pattern_time + pd.Timedelta("5min")
         result["Pattern Candle (IST)"] = pattern_time.strftime("%d %b %Y %H:%M")
         result["Pattern OHLC"] = candle_ohlc_text(pattern_bar)
-        result["Latest Completed Candle (IST)"] = (today_candles.index[-1] + pd.Timedelta("5min")).strftime("%d %b %Y %H:%M")
-        if confirmation_start not in today_one.index:
-            result.update({"Signal": "NO SIGNAL", "Reason": "Waiting for the immediate next completed 1-minute confirmation candle"})
-            return result
-        confirmation = today_one.loc[confirmation_start]
-        if isinstance(confirmation, pd.DataFrame):
-            result.update({"Signal": "FILTERED", "Reason": "Duplicate 1-minute confirmation timestamp"})
-            return result
-        result["Confirmation Candle (IST)"] = confirmation_start.strftime("%d %b %Y %H:%M")
-        result["Confirmation OHLC"] = candle_ohlc_text(confirmation)
-        result["Signal Age (min)"] = round(max(0.0, (pd.Timestamp.now(tz=IST) - confirmation_end).total_seconds() / 60), 1)
+        result["Latest Completed Candle (IST)"] = signal_end.strftime("%d %b %Y %H:%M")
+        result["Signal Age (min)"] = round(max(0.0, (pd.Timestamp.now(tz=IST) - signal_end).total_seconds() / 60), 1)
         p3, p2, p1 = [today_candles.iloc[i] for i in (-4, -3, -2)]
         setup = detect_reversal_setup(p3, p2, p1, pattern_bar)
         if setup is None:
             return result
-        pattern, direction, stop, _ = setup
+        pattern, direction, stop, reason = setup
         result["Pattern"] = pattern
-        close = float(confirmation["Close"])
-        if not confirm_immediate_breakout(direction, close, float(pattern_bar["Close"])):
-            result.update({"Signal": "FILTERED", "Reason": "Immediate next 1-minute candle did not close strictly above/below the 5-minute reversal candle close"})
-            return result
-        required_market_direction = "BULLISH" if direction == "BUY" else "BEARISH"
-        if market_direction != required_market_direction:
-            result.update({"Signal": "FILTERED", "Reason": f"{direction} setup blocked: {index_name} direction is {market_direction}; {required_market_direction} alignment is required"})
+        entry = float(pattern_bar["Close"])
+        required_direction = "BULLISH" if direction == "BUY" else "BEARISH"
+        if market_direction != required_direction:
+            result.update({"Signal": "FILTERED", "Reason": f"{direction} setup blocked: {index_name} direction is {market_direction}; {required_direction} alignment is required"})
             return result
         index_open = float(today_candles["Open"].iloc[0])
         result["Today Open"] = index_open
-        result["LTP"] = float(today_one["Close"].iloc[-1]) if not today_one.empty else float(confirmation["Close"])
-        if (direction == "BUY" and close <= index_open) or (direction == "SELL" and close >= index_open):
-            result.update({"Signal": "FILTERED", "Reason": f"{direction} blocked: 1-minute confirmation close is on the wrong side of this index's 09:15 open"})
+        result["LTP"] = entry
+        if (direction == "BUY" and entry <= index_open) or (direction == "SELL" and entry >= index_open):
+            result.update({"Signal": "FILTERED", "Reason": f"{direction} blocked: reversal close is on the wrong side of this index's 09:15 open"})
             return result
-        if not valid_stop_for_direction(direction, close, stop):
-            result.update({"Signal": "INVALID SETUP", "Reason": "Pattern stop-loss is on the wrong side of index entry"})
+        if not valid_stop_for_direction(direction, entry, stop):
+            result.update({"Signal": "INVALID SETUP", "Reason": "Pattern stop-loss is on the wrong side of index reversal close"})
             return result
-        risk = abs(close - float(stop))
+        risk = abs(entry - float(stop))
         if not pd.notna(risk) or risk <= 0:
-            result.update({"Signal": "INVALID SETUP", "Reason": "Index entry and stop-loss are equal or invalid"})
+            result.update({"Signal": "INVALID SETUP", "Reason": "Index reversal close and stop-loss are equal or invalid"})
             return result
-        target = close + 2 * risk if direction == "BUY" else close - 2 * risk
-        result.update({"Signal": direction, "Entry": close, "Stop Loss": float(stop), "Target": target, "Reason": "Qualified index spot setup; immediate 1-minute confirmation; volume filter not applied to spot indices"})
+        result.update({"Signal": direction, "Entry": entry, "Stop Loss": float(stop),
+            "Target": entry + 2 * risk if direction == "BUY" else entry - 2 * risk,
+            "Reason": f"{reason}; completed 5-minute reversal candle only; spot-index volume filter unavailable"})
         return result
     except Exception as exc:
         result.update({"Signal": "NO DATA", "Reason": f"Dhan index history unavailable: {type(exc).__name__}: {str(exc)[:160]}"})
         return result
+
 
 def _session_date(index_value) -> object:
     ts = pd.Timestamp(index_value)
