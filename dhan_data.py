@@ -55,19 +55,33 @@ def _headers():
     return {"access-token": token, "client-id": client_id, "Content-Type": "application/json", "Accept": "application/json"}
 
 def _post(path, payload):
+    """POST to Dhan with bounded retries for rate limits and transient gateway failures."""
     global _LAST_REQUEST_AT
     last_error = None
-    for attempt in range(_MAX_RETRIES):
-        with _REQUEST_LOCK:
-            wait_for = _MIN_REQUEST_INTERVAL_SECONDS - (time.monotonic() - _LAST_REQUEST_AT)
-            if wait_for > 0:
-                time.sleep(wait_for)
-            try:
-                response = requests.post(
-                    BASE_URL + path, headers=_headers(), json=payload, timeout=25
-                )
-            finally:
-                _LAST_REQUEST_AT = time.monotonic()
+    transient_statuses = {500, 502, 503, 504}
+    max_attempts = max(_MAX_RETRIES, 3)
+
+    for attempt in range(max_attempts):
+        response = None
+        try:
+            with _REQUEST_LOCK:
+                wait_for = _MIN_REQUEST_INTERVAL_SECONDS - (time.monotonic() - _LAST_REQUEST_AT)
+                if wait_for > 0:
+                    time.sleep(wait_for)
+                try:
+                    response = requests.post(
+                        BASE_URL + path, headers=_headers(), json=payload, timeout=25
+                    )
+                finally:
+                    _LAST_REQUEST_AT = time.monotonic()
+        except (requests.Timeout, requests.ConnectionError) as exc:
+            last_error = RuntimeError(
+                f"Dhan API network error ({type(exc).__name__}) on {path}: {str(exc)[:140]}"
+            )
+            if attempt < max_attempts - 1:
+                time.sleep(min(2 ** attempt, 8))
+                continue
+            raise last_error from exc
 
         if response.status_code == 429:
             retry_after = response.headers.get("Retry-After")
@@ -76,25 +90,38 @@ def _post(path, payload):
             except (TypeError, ValueError):
                 delay = min(2 ** attempt, 16)
             last_error = RuntimeError(
-                f"Dhan API rate limit (HTTP 429): {response.text[:180]}"
+                f"Dhan API rate limit (HTTP 429) on {path}: {response.text[:180]}"
             )
-            if attempt < _MAX_RETRIES - 1:
+            if attempt < max_attempts - 1:
                 time.sleep(max(delay, 1.0))
+                continue
+            raise last_error
+
+        if response.status_code in transient_statuses:
+            last_error = RuntimeError(
+                f"Dhan API temporary server error (HTTP {response.status_code}) on {path}: "
+                f"{response.text[:180]}"
+            )
+            if attempt < max_attempts - 1:
+                time.sleep(min(2 ** attempt, 8))
                 continue
             raise last_error
 
         if response.status_code >= 400:
             raise RuntimeError(
-                f"Dhan API HTTP {response.status_code}: {response.text[:220]}"
+                f"Dhan API HTTP {response.status_code} on {path}: {response.text[:220]}"
             )
-        data = response.json()
+        try:
+            data = response.json()
+        except ValueError as exc:
+            raise RuntimeError(f"Dhan API returned non-JSON response on {path}") from exc
         if isinstance(data, dict) and str(data.get("status", "")).lower() == "failure":
             raise RuntimeError(
                 str(data.get("remarks") or data.get("message") or data)[:220]
             )
         return data
 
-    raise last_error or RuntimeError("Dhan API request failed after retries")
+    raise last_error or RuntimeError(f"Dhan API request failed on {path} after retries")
 
 @lru_cache(maxsize=1)
 def _instrument_master():
