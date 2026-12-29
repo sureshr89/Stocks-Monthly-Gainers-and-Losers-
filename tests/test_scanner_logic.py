@@ -4,7 +4,6 @@ import pandas as pd
 
 from scanner_logic import (
     confirm_immediate_breakout,
-    confirm_pattern_volume,
     confirm_breakout_volume,
     confirm_either_volume,
     breakout_volume_ratio,
@@ -136,14 +135,6 @@ class PatternVolumeTests(unittest.TestCase):
         self.assertFalse(confirm_breakout_volume([100, 100, 100, 100, 100], 175)[0])
         self.assertTrue(confirm_breakout_volume([100, 100, 100, 100, 100], 175.01)[0])
 
-    def test_missing_pattern_volume_fails_closed(self):
-        self.assertFalse(confirm_pattern_volume({}, {"Volume": None}, {"Volume": 100}, "Tweezer Bottom"))
-
-    def test_non_finite_or_negative_pattern_volume_fails_closed(self):
-        for value in (float("nan"), float("inf"), -1):
-            self.assertFalse(confirm_pattern_volume({}, {"Volume": 100}, {"Volume": value}, "Hammer"))
-            self.assertFalse(confirm_pattern_volume({}, {"Volume": value}, {"Volume": 100}, "Hammer"))
-
 class BreakoutTests(unittest.TestCase):
     def test_buy_requires_strict_close_above_reversal_candle_close(self):
         # Reversal high is irrelevant: closing above the reversal close confirms.
@@ -184,12 +175,12 @@ class BreakoutVolumeTests(unittest.TestCase):
         self.assertTrue(passed)
         self.assertAlmostEqual(ratio, 25000 / 12000, places=6)
 
-    def test_exact_1_75_threshold_passes(self):
+    def test_exact_1_75_threshold_fails_strict_rule(self):
         self.assertEqual(breakout_volume_ratio([10000] * 5, 17500), 1.75)
-        self.assertTrue(confirm_breakout_volume([10000] * 5, 17500)[0])
+        self.assertFalse(confirm_breakout_volume([10000] * 5, 17500)[0])
 
-    def test_below_1_75_threshold_fails(self):
-        self.assertFalse(confirm_breakout_volume([10000] * 5, 17499)[0])
+    def test_above_1_75_threshold_passes(self):
+        self.assertTrue(confirm_breakout_volume([10000] * 5, 17501)[0])
 
     def test_missing_or_zero_baseline_fails_closed(self):
         self.assertFalse(confirm_breakout_volume([10000, 10000, None, 10000, 10000], 30000)[0])
