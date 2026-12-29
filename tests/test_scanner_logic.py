@@ -34,18 +34,18 @@ class ReversalOnlyVolumePolicyTests(unittest.TestCase):
 
 
 class MCXOptionExpiryTests(unittest.TestCase):
-    def test_expiry_today_is_skipped_for_next_listed_expiry(self):
+    def test_today_and_near_expiry_are_skipped_for_seven_day_minimum(self):
         from datetime import date
         self.assertEqual(
             select_next_mcx_option_expiry(["2026-12-29", "2026-12-30", "2027-01-05"], date(2026, 12, 29)),
-            "2026-12-30",
+            "2027-01-05",
         )
 
-    def test_tomorrow_expiry_is_selected_when_today_is_day_before_expiry(self):
+    def test_tomorrow_expiry_is_skipped_inside_seven_day_minimum(self):
         from datetime import date
         self.assertEqual(
             select_next_mcx_option_expiry(["2026-12-30", "2027-01-05"], date(2026, 12, 29)),
-            "2026-12-30",
+            "2027-01-05",
         )
 
     def test_skips_past_and_today_and_uses_nearest_future_expiry(self):

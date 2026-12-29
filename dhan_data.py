@@ -433,3 +433,112 @@ def get_index_history(index_name: str, interval="5"):
     frame.index = ts.tz_convert(IST)
     frame.index.name = "Timestamp"
     return frame.sort_index()
+
+def get_index_option_expiries(index_name):
+    """Return Dhan-listed option expiries for one NSE/BSE index."""
+    if index_name not in INDEX_SECURITY_IDS:
+        raise ValueError(f"Unsupported index: {index_name}")
+    response = _option_chain_post(
+        "/optionchain/expirylist",
+        {"UnderlyingScrip": int(INDEX_SECURITY_IDS[index_name]), "UnderlyingSeg": "IDX_I"},
+    )
+    data = response.get("data", [])
+    if not isinstance(data, list):
+        raise RuntimeError("Dhan index-option expiry response has an unexpected format")
+    return sorted(str(value) for value in data)
+
+
+def get_index_option_chain(index_name, expiry):
+    """Return live NSE/BSE index option chain with Greeks, OI, volume and bid/ask."""
+    if index_name not in INDEX_SECURITY_IDS:
+        raise ValueError(f"Unsupported index: {index_name}")
+    response = _option_chain_post(
+        "/optionchain",
+        {
+            "UnderlyingScrip": int(INDEX_SECURITY_IDS[index_name]),
+            "UnderlyingSeg": "IDX_I",
+            "Expiry": str(expiry),
+        },
+    )
+    data = response.get("data", response)
+    if not isinstance(data, dict) or not isinstance(data.get("oc"), dict):
+        raise RuntimeError("Dhan index option-chain response has no strike data")
+    return data
+
+
+def get_index_option_metadata(index_name, security_id, expiry, strike, option_type):
+    """Resolve an NSE/BSE OPTIDX contract and its lot/tick size from Dhan master."""
+    if index_name not in INDEX_SECURITY_IDS:
+        raise ValueError(f"Unsupported index: {index_name}")
+    frame = _instrument_master()
+    required = {
+        "SEM_SMST_SECURITY_ID", "SEM_EXM_EXCH_ID", "SEM_INSTRUMENT_NAME",
+        "SEM_EXPIRY_DATE", "SEM_STRIKE_PRICE", "SEM_OPTION_TYPE",
+        "SEM_LOT_UNITS", "SEM_TRADING_SYMBOL",
+    }
+    if not required.issubset(frame.columns):
+        raise RuntimeError("Dhan instrument master is missing index-option contract fields")
+    exchange = "BSE" if index_name == "SENSEX" else "NSE"
+    expiry_dates = pd.to_datetime(frame["SEM_EXPIRY_DATE"], errors="coerce").dt.date
+    strikes = pd.to_numeric(frame["SEM_STRIKE_PRICE"], errors="coerce")
+    matches = frame[
+        (frame["SEM_EXM_EXCH_ID"].str.upper() == exchange)
+        & (frame["SEM_INSTRUMENT_NAME"].str.upper() == "OPTIDX")
+        & (frame["SEM_SMST_SECURITY_ID"].astype(str) == str(security_id))
+        & (expiry_dates.astype(str) == str(expiry))
+        & (strikes.sub(float(strike)).abs() < 0.000001)
+        & (frame["SEM_OPTION_TYPE"].str.upper() == str(option_type).upper())
+    ]
+    if len(matches) != 1:
+        raise RuntimeError(
+            f"Expected one {exchange} OPTIDX instrument-master match for {security_id}; found {len(matches)}"
+        )
+    row = matches.iloc[0]
+    lot_size = int(float(row["SEM_LOT_UNITS"]))
+    tick_size = float(row.get("SEM_TICK_SIZE") or 0.05)
+    if lot_size <= 0 or tick_size <= 0:
+        raise RuntimeError("Dhan instrument master returned an invalid index-option lot or tick size")
+    return {
+        "Security ID": str(row["SEM_SMST_SECURITY_ID"]),
+        "Contract": str(row["SEM_TRADING_SYMBOL"]),
+        "Lot Size": lot_size,
+        "Tick Size": tick_size,
+        "Exchange": exchange,
+    }
+
+
+def get_index_option_history(index_name, security_id, interval="5", days=2):
+    """Fetch intraday OHLCV for one NSE/BSE OPTIDX contract."""
+    if index_name not in INDEX_SECURITY_IDS:
+        raise ValueError(f"Unsupported index: {index_name}")
+    if str(interval) not in {"1", "5", "15", "25", "60"}:
+        raise ValueError("Unsupported Dhan index-option candle interval")
+    now = datetime.now(IST)
+    start = now - timedelta(days=max(1, min(int(days), 5)))
+    exchange_segment = "BSE_FNO" if index_name == "SENSEX" else "NSE_FNO"
+    response = _post(
+        "/charts/intraday",
+        {
+            "securityId": str(security_id),
+            "exchangeSegment": exchange_segment,
+            "instrument": "OPTIDX",
+            "interval": str(interval),
+            "oi": False,
+            "fromDate": start.strftime("%Y-%m-%d %H:%M:%S"),
+            "toDate": now.strftime("%Y-%m-%d %H:%M:%S"),
+        },
+    )
+    data = response.get("data", response)
+    if not isinstance(data, dict) or not data.get("timestamp"):
+        return pd.DataFrame(columns=["Open", "High", "Low", "Close", "Volume"])
+    keys = ("open", "high", "low", "close", "volume", "timestamp")
+    if any(key not in data for key in keys):
+        raise RuntimeError("Dhan index-option intraday response is missing OHLCV fields")
+    frame = pd.DataFrame({
+        "Open": data["open"], "High": data["high"], "Low": data["low"],
+        "Close": data["close"], "Volume": data["volume"],
+    })
+    timestamps = pd.to_datetime(pd.to_numeric(data["timestamp"], errors="coerce"), unit="s", utc=True)
+    frame.index = timestamps.tz_convert(IST)
+    frame.index.name = "Timestamp"
+    return frame.sort_index()

@@ -151,12 +151,18 @@ def confirm_breakout_volume(prior_volumes, breakout_volume, minimum_multiple=1.7
     return ratio is not None and ratio > minimum_multiple, ratio
 
 
-def select_next_mcx_option_expiry(expiries, today):
-    """Return the nearest listed expiry strictly after today; never use today's expiry."""
+def select_next_mcx_option_expiry(expiries, today, min_days=7):
+    """Return the nearest listed expiry at least min_days after today."""
+    try:
+        min_days = int(min_days)
+    except (TypeError, ValueError):
+        return None
+    if min_days < 0:
+        return None
     eligible = []
     for expiry_value in expiries or []:
         expiry_date = pd.to_datetime(expiry_value, errors="coerce")
-        if pd.notna(expiry_date) and expiry_date.date() > today:
+        if pd.notna(expiry_date) and (expiry_date.date() - today).days >= min_days and expiry_date.date() > today:
             eligible.append((expiry_date.date(), str(expiry_value)))
     return min(eligible)[1] if eligible else None
 
