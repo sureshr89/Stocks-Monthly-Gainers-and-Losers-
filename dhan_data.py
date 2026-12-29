@@ -274,3 +274,48 @@ def get_nifty_index_quote():
         "open_change_pct": (ltp - day_open) / day_open * 100,
         "previous_close_change_pct": (ltp - previous_close) / previous_close * 100,
     }
+
+
+INDEX_SECURITY_IDS = {
+    "NIFTY 50": "13",
+    "BANK NIFTY": "25",
+    "SENSEX": "51",
+    "FINNIFTY": "27",
+    "MIDCPNIFTY": "442",
+}
+
+
+def get_index_history(index_name: str):
+    """Fetch current-session 5-minute OHLC candles for an index spot instrument.
+
+    Index spot has no dependable traded-volume field, so this deliberately
+    returns OHLC only and the index scanner never applies volume filters.
+    """
+    if index_name not in INDEX_SECURITY_IDS:
+        raise ValueError(f"Unsupported index: {index_name}")
+    now = datetime.now(IST)
+    today = now.strftime("%Y-%m-%d")
+    payload = {
+        "securityId": INDEX_SECURITY_IDS[index_name],
+        "exchangeSegment": "IDX_I",
+        "instrument": "INDEX",
+        "interval": "5",
+        "oi": False,
+        "fromDate": f"{today} 09:00:00",
+        "toDate": now.strftime("%Y-%m-%d %H:%M:%S"),
+    }
+    response = _post("/charts/intraday", payload)
+    data = response.get("data", response)
+    if not isinstance(data, dict) or not data.get("timestamp"):
+        return pd.DataFrame(columns=["Open", "High", "Low", "Close"])
+    keys = ("open", "high", "low", "close", "timestamp")
+    if any(key not in data for key in keys):
+        raise RuntimeError("Dhan index intraday response is missing OHLC fields")
+    frame = pd.DataFrame({
+        "Open": data["open"], "High": data["high"],
+        "Low": data["low"], "Close": data["close"],
+    })
+    ts = pd.to_datetime(pd.to_numeric(data["timestamp"], errors="coerce"), unit="s", utc=True)
+    frame.index = ts.tz_convert(IST)
+    frame.index.name = "Timestamp"
+    return frame.sort_index()
