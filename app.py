@@ -699,7 +699,7 @@ else:
 
 
 # Unified candle diagnostics for every scanner segment. This table makes it
-# possible to compare the exact Dhan pattern/confirmation candles with a broker chart.
+# to compare the exact Dhan reversal candle with a broker chart.
 diagnostic_rows = []
 for segment, rows, instrument_key, pattern_key in [
     ("NSE STOCK", result.to_dict("records"), "Symbol", "Signal Name"),
