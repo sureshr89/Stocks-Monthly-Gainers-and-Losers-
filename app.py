@@ -796,28 +796,23 @@ if mcx_session_active:
                     unsafe_allow_html=True,
                 )
 
-        st.markdown("#### MCX OPTIONS SUGGESTIONS · ₹2,000 MAX PLANNED RISK")
-        st.caption("Spot reversal supplies direction · nearest available expiry after today · liquid ATM/ITM options · option-candle levels · no orders placed")
+        st.markdown("#### 🟠 MCX · OPTIONS BUY SUGGESTIONS")
+        st.caption("Underlying reversal sets direction · BUY CE for bullish / BUY PE for bearish · nearest expiry after today · liquid ATM/ITM contracts · ₹2,000 maximum planned risk")
         option_suggestions = list(st.session_state.get("retained_mcx_option_signals", {}).values())
         option_suggestions = sorted(option_suggestions, key=lambda item: pd.to_datetime(item.get("Signal Time (IST)"), format="%d %b %Y %H:%M", errors="coerce"), reverse=True)
         if not option_suggestions:
-            st.caption("No options suggestions yet. A qualified MCX underlying reversal is required.")
+            st.info("No qualified MCX options suggestions right now. A completed underlying reversal signal is required.")
         else:
-            for suggestion in option_suggestions[:6]:
+            st.caption(f"Showing {min(len(option_suggestions), 6)} latest MCX options suggestions")
+            for rank, suggestion in enumerate(option_suggestions[:6], start=1):
                 if suggestion.get("Status") == "READY":
-                    st.markdown(f'**{suggestion["Underlying"]} · BUY {suggestion["Option Contract"]}** · expiry {suggest["Expiry"]}')
-                    c1, c2, c3, c4 = st.columns(4)
-                    c1.metric("Indicative entry", f'₹{suggestion["Entry"]:,.2f}')
-                    c2.metric("Stop-loss", f'₹{suggestion["Stop Loss"]:,.2f}')
-                    c3.metric("Target (1:2)", f'₹{suggestion["Target"]:,.2f}')
-                    c4.metric("Quantity", f'{suggestion["Quantity"]:,} ({suggestion["Lots"]} lots)')
-                    st.caption(
-                        f'₹{suggestion["Planned Risk (₹)"]:,.0f} planned risk · '
-                        f'₹{suggestion["Premium Outlay (₹)"]:,.0f} estimated premium outlay · '
-                        f'Lot {suggestion["Lot Size"]} · Delta {suggestion["Delta"]} · '
-                        f'Theta {suggestion["Theta"]} · IV {suggestion["IV"]}% · '
-                        f'Volume {suggestion["Volume"]:,} · OI {suggestion["OI"]:,} · '
-                        f'Spread {suggestion["Spread %"]}%'
+                    st.markdown(
+                        f'<div class="signal-buy"><div style="display:flex;justify-content:space-between;gap:8px"><b>#{rank} · {suggestion["Underlying"]} · BUY {suggestion["Option Contract"]}</b><b>READY</b></div>'
+                        f'<div style="font-size:11px;opacity:.78;margin:4px 0">Expiry {suggestion["Expiry"]} · ATM/ITM · Long option only</div>'
+                        f'<div style="display:flex;flex-wrap:wrap;gap:14px"><b>ENTRY ₹{suggestion["Entry"]:,.2f}</b><b>SL ₹{suggestion["Stop Loss"]:,.2f}</b><b>TARGET ₹{suggestion["Target"]:,.2f}</b><b>QTY {suggestion["Quantity"]:,} ({suggestion["Lots"]} lots)</b></div>'
+                        f'<div style="font-size:11px;margin-top:5px">Planned risk ₹{suggestion["Planned Risk (₹)"]:,.0f} · Premium outlay ₹{suggestion["Premium Outlay (₹)"]:,.0f} · Lot {suggestion["Lot Size"]}</div>'
+                        f'<div style="font-size:11px;margin-top:3px">Delta {suggestion["Delta"]} · Theta {suggestion["Theta"]} · IV {suggestion["IV"]}% · Volume {suggestion["Volume"]:,} · OI {suggestion["OI"]:,} · Spread {suggestion["Spread %"]}%</div></div>',
+                        unsafe_allow_html=True,
                     )
                 else:
                     st.warning(f'{suggestion.get("Underlying")}: {suggestion.get("Status")} · {suggestion.get("Reason")}')
