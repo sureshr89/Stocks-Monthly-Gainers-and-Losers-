@@ -697,6 +697,9 @@ def scan_mcx_contract(contract: dict) -> dict:
         if isinstance(confirmation_position, slice) or confirmation_position < 5:
             result.update({"Signal": "FILTERED", "Reason": "Five preceding completed 5-minute candles are unavailable for confirmation-volume validation"})
             return result
+        if not has_consecutive_bars(today_5m.index[confirmation_position - 5:confirmation_position + 1], 5):
+            result.update({"Signal": "FILTERED", "Reason": "The immediate 5-minute confirmation and its five volume-baseline candles must be consecutive"})
+            return result
         confirmation_prior_volumes = pd.to_numeric(today_5m["Volume"].iloc[confirmation_position - 5:confirmation_position], errors="coerce")
         breakout_volume_ok, confirmation_volume_multiple = confirm_breakout_volume(confirmation_prior_volumes, confirmation["Volume"])
         result["Pattern Volume OK"] = pattern_volume_ok
@@ -787,7 +790,7 @@ if mcx_session_active:
                     f'<div style="font-size:11px;opacity:.78;margin:4px 0">{signal["Pattern"]} · 15m reversal + 5m confirmation · Age {signal["Signal Age (min)"]:.1f} min</div>'
                     f'<div style="font-size:11px;font-weight:700">{move_line}</div>'
                     f'<div style="display:flex;flex-wrap:wrap;gap:14px"><b>ENTRY ₹{signal["Entry"]:,.2f}</b><b>SL ₹{signal["Stop Loss"]:,.2f}</b><b>TARGET ₹{signal["Target"]:,.2f}</b></div>'
-                    f'<div style="font-size:11px;margin-top:4px">Breakout volume {signal["Volume vs avg prior 5x"]:.2f}× · Confirmed {signal["Latest Completed Candle (IST)"]} IST</div></div>',
+                    f'<div style="font-size:11px;margin-top:4px">Breakout volume {signal["Volume vs avg prior 5x"]:.2f}× · 5m confirmed {signal["Confirmation Candle (IST)"]} IST</div></div>',
                     unsafe_allow_html=True,
                 )
     except Exception as exc:
