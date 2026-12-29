@@ -13,10 +13,21 @@ from scanner_logic import (
     parse_constituents_csv,
     valid_stop_for_direction,
     has_consecutive_bars,
+    market_direction_allows_signal,
 )
 
 def candle(open_, high, low, close):
     return {"Open": open_, "High": high, "Low": low, "Close": close}
+
+class MarketDirectionAlignmentTests(unittest.TestCase):
+    def test_only_matching_stock_direction_is_allowed(self):
+        self.assertTrue(market_direction_allows_signal("BUY", "BULLISH"))
+        self.assertTrue(market_direction_allows_signal("SELL", "BEARISH"))
+        self.assertFalse(market_direction_allows_signal("BUY", "BEARISH"))
+        self.assertFalse(market_direction_allows_signal("SELL", "BULLISH"))
+        self.assertFalse(market_direction_allows_signal("BUY", "MIXED"))
+        self.assertFalse(market_direction_allows_signal("SELL", "UNAVAILABLE"))
+
 
 class ReversalPatternTests(unittest.TestCase):
     def test_bullish_engulfing(self):
