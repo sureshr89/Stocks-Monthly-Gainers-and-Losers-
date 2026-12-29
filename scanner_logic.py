@@ -151,6 +151,16 @@ def confirm_breakout_volume(prior_volumes, breakout_volume, minimum_multiple=1.7
     return ratio is not None and ratio > minimum_multiple, ratio
 
 
+def select_next_mcx_option_expiry(expiries, today):
+    """Return the nearest listed expiry strictly after today; never use today's expiry."""
+    eligible = []
+    for expiry_value in expiries or []:
+        expiry_date = pd.to_datetime(expiry_value, errors="coerce")
+        if pd.notna(expiry_date) and expiry_date.date() > today:
+            eligible.append((expiry_date.date(), str(expiry_value)))
+    return min(eligible)[1] if eligible else None
+
+
 def select_mcx_option_contract(chain, spot_direction):
     """Rank liquid ATM/ITM MCX options; expiry eligibility is checked by caller."""
     if not isinstance(chain, dict) or not isinstance(chain.get("oc"), dict):
