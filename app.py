@@ -1044,6 +1044,7 @@ if mcx_session_active:
         mcx_signals = sorted(st.session_state.retained_mcx_signals.values(), key=lambda item: pd.to_datetime(item.get("Latest Completed Candle (IST)"), format="%d %b %Y %H:%M", errors="coerce"), reverse=True)
 
     except Exception as exc:
+        mcx_signals = sorted(st.session_state.get("retained_mcx_signals", {}).values(), key=lambda item: pd.to_datetime(item.get("Latest Completed Candle (IST)"), format="%d %b %Y %H:%M", errors="coerce"), reverse=True)[:6]
         st.error(f"Dhan MCX live data unavailable: {type(exc).__name__}: {str(exc)[:220]}")
         st.caption("The MCX panel retries automatically. NSE scanning continues independently.")
 else:
