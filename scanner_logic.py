@@ -161,6 +161,11 @@ def confirm_breakout_volume(prior_volumes, breakout_volume, minimum_multiple=1.7
     return ratio is not None and ratio >= minimum_multiple, ratio
 
 
+def confirm_either_volume(pattern_volume_ok, breakout_volume_ok):
+    """Pass volume confirmation when either the reversal or breakout candle qualifies."""
+    return bool(pattern_volume_ok or breakout_volume_ok)
+
+
 def confirm_immediate_breakout(direction, breakout_close, pattern_high, pattern_low):
     """Only the candle immediately after the pattern can confirm the setup."""
     if direction == "BUY":
