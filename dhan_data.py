@@ -390,6 +390,7 @@ def get_all_index_quotes():
             quotes[name] = {
                 "ltp": ltp,
                 "open": day_open,
+                "open_change_points": ltp - day_open,
                 "open_change_pct": (ltp - day_open) / day_open * 100,
                 "direction": direction,
                 "reason": "LTP compared with today's open",
