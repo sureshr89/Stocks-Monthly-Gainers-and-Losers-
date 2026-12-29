@@ -235,8 +235,10 @@ def scan_stock(name: str, symbol: str, nifty_direction: str = "UNAVAILABLE") -> 
         if not breakout_confirmed:
             base["Signal"] = "FILTERED"
             base["Reason"] = (
-                f"{pattern} detected on {pattern_time.strftime('%H:%M')} but next completed "
-                f"candle did not close {'above pattern high' if direction == 'BUY' else 'below pattern low'}"
+                f"{pattern} detected on {pattern_time.strftime('%H:%M')}; reversal close "
+                f"{float(pattern_bar['Close']):.2f}, next completed candle close "
+                f"{breakout_close:.2f} did not close strictly "
+                f"{'above' if direction == 'BUY' else 'below'} the reversal close"
             )
             return base
 
@@ -548,6 +550,8 @@ def scan_mcx_contract(contract: dict) -> dict:
         "Signal Age (min)": None, "Volume vs avg prior 5x": None,
         "Feed Status": "NO DATA", "Latest Completed Candle (IST)": None,
         "Reason": "No completed reversal pattern and immediate breakout",
+        "Pattern Candle (IST)": None, "Pattern OHLC": None,
+        "Breakout Candle (IST)": None, "Breakout OHLC": None,
     }
     try:
         candles = load_mcx_history(str(contract["Security ID"]))
@@ -581,6 +585,10 @@ def scan_mcx_contract(contract: dict) -> dict:
             return result
         pattern, direction, stop, reason = setup
         result["Pattern"] = pattern
+        result["Pattern Candle (IST)"] = candles.index[-2].strftime("%d %b %Y %H:%M")
+        result["Pattern OHLC"] = "O={:.2f} H={:.2f} L={:.2f} C={:.2f}".format(*(float(pattern_bar[k]) for k in ("Open", "High", "Low", "Close")))
+        result["Breakout Candle (IST)"] = candles.index[-1].strftime("%d %b %Y %H:%M")
+        result["Breakout OHLC"] = "O={:.2f} H={:.2f} L={:.2f} C={:.2f}".format(*(float(breakout[k]) for k in ("Open", "High", "Low", "Close")))
         pattern_volume_ok = confirm_pattern_volume(p2, p1, pattern_bar, pattern)
         close = float(breakout["Close"])
         if not confirm_immediate_breakout(direction, close, float(pattern_bar["Close"])):
