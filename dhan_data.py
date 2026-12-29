@@ -1,5 +1,6 @@
 from __future__ import annotations
 import os
+import re
 import threading
 import time
 from datetime import datetime, timedelta
@@ -170,6 +171,13 @@ def get_dhan_history(symbol, days=5, interval="5"):
     frame.index.name = "Timestamp"
     return frame.sort_index()
 
+def _standard_mcx_contract_mask(symbols, root):
+    """Match only the standard MCX symbol root, excluding named sub-products."""
+    return symbols.astype("string").str.match(
+        rf"^{re.escape(root)}(?:[-_0-9]|$)", na=False
+    )
+
+
 def get_mcx_front_contracts():
     frame = _instrument_master().copy()
     frame["exchange"] = frame["SEM_EXM_EXCH_ID"].str.upper()
@@ -208,9 +216,7 @@ def get_mcx_front_contracts():
         if variant == "standard":
             # Match the actual standard contract root, not related products such
             # as GOLDTEN/GOLDGUINEA or similarly named commodity variants.
-            standard_root = candidates["symbol"].str.match(
-                rf"^{root}(?:[-_0-9]|$)", na=False
-            )
+            standard_root = _standard_mcx_contract_mask(candidates["symbol"], root)
             candidates = candidates[standard_root & ~mini & ~micro]
         elif variant == "mini":
             candidates = candidates[mini & ~micro]
