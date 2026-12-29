@@ -206,7 +206,12 @@ def get_mcx_front_contracts():
             | candidates["symbol"].str.contains(r"^SILVERMIC(?:$|[-_0-9])", regex=True, na=False)
         )
         if variant == "standard":
-            candidates = candidates[~mini & ~micro]
+            # Match the actual standard contract root, not related products such
+            # as GOLDTEN/GOLDGUINEA or similarly named commodity variants.
+            standard_root = candidates["symbol"].str.match(
+                rf"^{root}(?:[-_0-9]|$)", na=False
+            )
+            candidates = candidates[standard_root & ~mini & ~micro]
         elif variant == "mini":
             candidates = candidates[mini & ~micro]
         else:
