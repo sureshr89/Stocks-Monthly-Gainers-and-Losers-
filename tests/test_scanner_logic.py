@@ -20,6 +20,23 @@ def candle(open_, high, low, close):
     return {"Open": open_, "High": high, "Low": low, "Close": close}
 
 
+class NSETimeframePolicyTests(unittest.TestCase):
+    def test_nse_confirmation_is_immediate_next_minute(self):
+        pattern = pd.Timestamp("2026-12-29 10:00", tz="Asia/Kolkata")
+        confirmation = pattern + pd.Timedelta(minutes=5)
+        bars = pd.date_range("2026-12-29 10:00", periods=6, freq="1min", tz="Asia/Kolkata")
+        self.assertEqual(confirmation, bars[5])
+        self.assertNotEqual(confirmation, bars[4] + pd.Timedelta(minutes=1))
+
+    def test_stock_volume_checks_use_independent_timeframe_baselines(self):
+        from scanner_logic import confirm_breakout_volume, confirm_either_volume
+        five_min_ok = confirm_breakout_volume([100] * 5, 176)[0]
+        one_min_ok = confirm_breakout_volume([200] * 5, 350)[0]
+        self.assertTrue(five_min_ok)
+        self.assertFalse(one_min_ok)
+        self.assertTrue(confirm_either_volume(five_min_ok, one_min_ok))
+
+
 class MCXTimeframeAggregationTests(unittest.TestCase):
     def test_only_complete_contiguous_three_bar_groups_are_aggregated(self):
         index = pd.date_range("2026-12-29 09:00", periods=7, freq="5min", tz="Asia/Kolkata")
