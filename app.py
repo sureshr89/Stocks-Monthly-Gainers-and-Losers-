@@ -351,9 +351,9 @@ st.markdown(
 st.markdown(
     """
     <div class="devotional-header">
-      <img src="https://commons.wikimedia.org/wiki/Special:FilePath/Lord_Ganesha.jpg?width=480" alt="Lord Ganesha" loading="lazy">
+      <img src="https://thumb.wikimedia.org/wikipedia/commons/thumb/5/58/Lord_Ganesha.jpg/330px-Lord_Ganesha.jpg" alt="Lord Ganesha" loading="lazy">
       <h1 class="brand-title">MARKET PULSE <span style="color:#38bdf8">·</span> NSE + MCX + INDEX OPTIONS</h1>
-      <img src="https://commons.wikimedia.org/wiki/Special:FilePath/Goddess_Laxmi.png?width=480" alt="Goddess Lakshmi" loading="lazy">
+      <img src="https://thumb.wikimedia.org/wikipedia/commons/thumb/1/14/GoddessLakshmi.jpg/500px-GoddessLakshmi.jpg" alt="Goddess Lakshmi" loading="lazy">
     </div>
     """,
     unsafe_allow_html=True,
@@ -896,6 +896,10 @@ def scan_mcx_contract(contract: dict) -> dict:
 st.markdown('<div class="panel-heading panel-gold">🪙 &nbsp; MCX COMMODITIES</div>', unsafe_allow_html=True)
 st.caption("15-minute reversal candle · volume above 1.75× prior-five average · structure-based stop · 1:2 risk/reward")
 
+# Keep diagnostics and sound-alert data defined even when the MCX market is closed
+# or the broker request fails before the contract scan is initialized.
+mcx_rows = []
+mcx_signals = []
 
 if mcx_session_active:
     try:
