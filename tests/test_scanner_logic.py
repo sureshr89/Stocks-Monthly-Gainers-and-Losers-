@@ -13,6 +13,7 @@ from scanner_logic import (
     aggregate_completed_15m_candles,
     market_direction_allows_signal,
     select_mcx_option_contract,
+    diagnose_mcx_option_rejections,
     select_next_mcx_option_expiry,
     calculate_option_position_size,
 )
@@ -92,6 +93,21 @@ class MCXOptionSelectionTests(unittest.TestCase):
         chain["oc"]["990"]["ce"]["volume"] = 0
         chain["oc"]["990"]["ce"]["oi"] = 0
         self.assertIsNone(select_mcx_option_contract(chain, "BUY"))
+
+    def test_rejection_diagnostics_count_delta_and_liquidity_failures(self):
+        chain = {"last_price": 1000, "oc": {
+            "1000": {"ce": {"security_id": "1", "last_price": 50, "top_bid_price": 49.9,
+                "top_ask_price": 50, "top_bid_quantity": 10, "top_ask_quantity": 10,
+                "volume": 100, "oi": 100, "implied_volatility": 20,
+                "greeks": {"delta": 0.30, "theta": -0.2}}},
+            "990": {"ce": {"security_id": "2", "last_price": 50, "top_bid_price": 49.9,
+                "top_ask_price": 50, "top_bid_quantity": 10, "top_ask_quantity": 10,
+                "volume": 0, "oi": 0, "implied_volatility": 20,
+                "greeks": {"delta": 0.60, "theta": -0.2}}},
+        }}
+        counts = diagnose_mcx_option_rejections(chain, "BUY")
+        self.assertEqual(counts["Delta"], 1)
+        self.assertEqual(counts["liquidity/quotes"], 1)
 
     def test_position_size_uses_whole_lots_and_2000_risk_cap(self):
         self.assertEqual(calculate_option_position_size(100, 90, 100, 2000), (2, 200, 1000.0))
