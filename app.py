@@ -331,6 +331,8 @@ st.markdown(
     h3 { font-size: .96rem !important; }
     p, li, label, [data-testid="stCaptionContainer"] { font-size: .79rem; line-height: 1.42; }
     [data-testid="stAlert"] { padding: .55rem .75rem; }
+    .signal-grid { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:.7rem; align-items:stretch; }
+    .signal-grid > .signal-buy, .signal-grid > .signal-sell { min-width:0; min-height:150px; margin:0; padding:14px; overflow-wrap:anywhere; }
     .signal-buy, .signal-sell { border-radius: 13px; padding: 16px 18px; font-size: 1rem; font-weight: 850; margin: 9px 0; box-shadow: 0 0 0 1px rgba(255,255,255,.04); }
     @keyframes buyPulse { 0%,100% { box-shadow: 0 0 0 1px rgba(34,197,94,.35), 0 0 8px rgba(34,197,94,.12); } 50% { box-shadow: 0 0 0 2px rgba(34,197,94,.9), 0 0 19px rgba(34,197,94,.55); } }
     @keyframes sellPulse { 0%,100% { box-shadow: 0 0 0 1px rgba(239,68,68,.35), 0 0 8px rgba(239,68,68,.12); } 50% { box-shadow: 0 0 0 2px rgba(239,68,68,.9), 0 0 19px rgba(239,68,68,.55); } }
@@ -346,6 +348,9 @@ st.markdown(
       h1 { font-size: 1.25rem !important; line-height: 1.4 !important; min-height: 1.9rem; }
       [data-testid="stMetric"] { padding: 7px 8px; }
       [data-testid="stMetricValue"] { font-size: 1rem; }
+      .signal-grid { grid-template-columns:repeat(2,minmax(0,1fr)); gap:.5rem; }
+      .signal-grid > .signal-buy, .signal-grid > .signal-sell { min-height:132px; padding:9px; font-size:.82rem; }
+      .signal-grid > .signal-buy b, .signal-grid > .signal-sell b { overflow-wrap:anywhere; }
       .signal-buy, .signal-sell { padding: 8px; overflow-wrap: anywhere; }
     }
     </style>
@@ -431,16 +436,17 @@ for candidate in index_rows:
 index_signals = sorted(st.session_state.retained_index_signals.values(), key=lambda item: pd.to_datetime(item.get("Latest Completed Candle (IST)"), format="%d %b %Y %H:%M", errors="coerce"), reverse=True)
 if index_signals:
     st.caption(f"Showing {min(len(index_signals), 6)} latest confirmed index signals")
+    index_card_html = []
     for rank, signal in enumerate(index_signals[:6], start=1):
         is_buy = signal["Signal"] == "BUY"
         css_class = "signal-buy" if is_buy else "signal-sell"
-        st.markdown(
+        index_card_html.append(
             f'<div class="{css_class}"><div style="display:flex;justify-content:space-between;gap:8px"><b>#{rank} · {signal["Index"]} SPOT</b><b>{signal["Signal"]}</b></div>'
             f'<div style="font-size:11px;opacity:.78;margin:4px 0">{signal["Pattern"]} · 5m · {signal["Signal Age (min)"]:.1f} min old</div>'
-            f'<div style="display:flex;flex-wrap:wrap;gap:14px"><b>ENTRY {signal["Entry"]:,.2f}</b><b>SL {signal["Stop Loss"]:,.2f}</b><b>TARGET {signal["Target"]:,.2f}</b></div>'
-            f'<div style="font-size:11px;margin-top:4px">SPOT INDEX LEVELS · VOLUME NOT AVAILABLE · Completed {signal["Latest Completed Candle (IST)"]} IST</div></div>',
-            unsafe_allow_html=True,
+            f'<div style="display:flex;flex-wrap:wrap;gap:8px"><b>ENTRY {signal["Entry"]:,.2f}</b><b>SL {signal["Stop Loss"]:,.2f}</b><b>TARGET {signal["Target"]:,.2f}</b></div>'
+            f'<div style="font-size:11px;margin-top:4px">SPOT INDEX LEVELS · VOLUME NOT AVAILABLE · Completed {signal["Latest Completed Candle (IST)"]} IST</div></div>'
         )
+    st.markdown('<div class="signal-grid">' + "".join(index_card_html) + '</div>', unsafe_allow_html=True)
 else:
     st.info("No qualified index 5-minute signals right now. Mixed or unavailable index direction blocks new signals.")
     rejected = [f'{row["Index"]}: {row["Reason"]}' for row in index_rows if row["Signal"] not in ("NO SIGNAL", "OUTSIDE SESSION")]
@@ -515,17 +521,18 @@ if top_signals.empty:
     render_filter_summary(result.to_dict("records"))
 else:
     st.caption(f"Showing {min(len(top_signals), 6)} latest confirmed NIFTY 50 stock signals")
+    stock_card_html = []
     for rank, (_, signal) in enumerate(top_signals.head(6).iterrows(), start=1):
         is_buy = signal["Signal"] == "BUY"
         css_class = "signal-buy" if is_buy else "signal-sell"
         display_signal = "BUY" if is_buy else "SELL"
-        st.markdown(
+        stock_card_html.append(
             f'<div class="{css_class}"><div style="display:flex;justify-content:space-between;gap:8px"><b>#{rank} · {signal["Stock"]} ({signal["Symbol"]})</b><b>{display_signal}</b></div>'
             f'<div style="font-size:11px;opacity:.78;margin:4px 0">{signal["Signal Name"]} · {signal["Signal Time (IST)"]}</div>'
-            f'<div style="display:flex;flex-wrap:wrap;gap:14px"><b>ENTRY ₹{signal["Entry"]:,.2f}</b><b>SL ₹{signal["Stop Loss"]:,.2f}</b><b>TARGET ₹{signal["Exit / Target (1:2)"]:,.2f}</b></div>'
-            f'<div style="font-size:11px;margin-top:4px">QTY {int(signal["Position Size (shares)"])} shares · Vol {signal["Volume vs avg prior 5x"]:.2f}× · Age {signal["Signal Age (min)"]:.1f} min</div></div>',
-            unsafe_allow_html=True,
+            f'<div style="display:flex;flex-wrap:wrap;gap:8px"><b>ENTRY ₹{signal["Entry"]:,.2f}</b><b>SL ₹{signal["Stop Loss"]:,.2f}</b><b>TARGET ₹{signal["Exit / Target (1:2)"]:,.2f}</b></div>'
+            f'<div style="font-size:11px;margin-top:4px">QTY {int(signal["Position Size (shares)"])} shares · Vol {signal["Volume vs avg prior 5x"]:.2f}× · Age {signal["Signal Age (min)"]:.1f} min</div></div>'
         )
+    st.markdown('<div class="signal-grid">' + "".join(stock_card_html) + '</div>', unsafe_allow_html=True)
 
 def completed_mcx_candles(frame: pd.DataFrame) -> pd.DataFrame:
     """Return fully closed 5-minute MCX candles in IST."""
@@ -688,15 +695,16 @@ if mcx_session_active:
             render_filter_summary(mcx_rows)
         else:
             st.caption(f"Showing {min(len(mcx_signals), 6)} latest confirmed MCX signals")
+            mcx_card_html = []
             for rank, signal in enumerate(mcx_signals[:6], start=1):
                 css_class = "signal-buy" if signal["Signal"] == "BUY" else "signal-sell"
-                st.markdown(
+                mcx_card_html.append(
                     f'<div class="{css_class}"><div style="display:flex;justify-content:space-between;gap:8px"><b>#{rank} · {signal["Instrument"]} ({signal["Contract"]})</b><b>{signal["Signal"]}</b></div>'
                     f'<div style="font-size:11px;opacity:.78;margin:4px 0">{signal["Pattern"]} · 5m · Age {signal["Signal Age (min)"]:.1f} min</div>'
-                    f'<div style="display:flex;flex-wrap:wrap;gap:14px"><b>ENTRY ₹{signal["Entry"]:,.2f}</b><b>SL ₹{signal["Stop Loss"]:,.2f}</b><b>TARGET ₹{signal["Target"]:,.2f}</b></div>'
-                    f'<div style="font-size:11px;margin-top:4px">Breakout volume {signal["Volume vs avg prior 5x"]:.2f}× · Confirmed {signal["Latest Completed Candle (IST)"]} IST</div></div>',
-                    unsafe_allow_html=True,
+                    f'<div style="display:flex;flex-wrap:wrap;gap:8px"><b>ENTRY ₹{signal["Entry"]:,.2f}</b><b>SL ₹{signal["Stop Loss"]:,.2f}</b><b>TARGET ₹{signal["Target"]:,.2f}</b></div>'
+                    f'<div style="font-size:11px;margin-top:4px">Breakout volume {signal["Volume vs avg prior 5x"]:.2f}× · Confirmed {signal["Latest Completed Candle (IST)"]} IST</div></div>'
                 )
+            st.markdown('<div class="signal-grid">' + "".join(mcx_card_html) + '</div>', unsafe_allow_html=True)
     except Exception as exc:
         st.error(f"Dhan MCX live data unavailable: {type(exc).__name__}: {str(exc)[:220]}")
         st.caption("The MCX panel retries automatically. NSE scanning continues independently.")
