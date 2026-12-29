@@ -166,16 +166,6 @@ def _session_date(index_value) -> object:
     return ts.date()
 
 
-@st.cache_data(ttl=60, show_spinner=False)
-def load_previous_close(symbol: str):
-    """Use the latest Dhan candle close strictly before today's IST date."""
-    candles = load_history(symbol)
-    today = datetime.now(IST).date()
-    prior = candles[[_session_date(idx) < today for idx in candles.index]]
-    values = pd.to_numeric(prior["Close"], errors="coerce").dropna()
-    return float(values.iloc[-1]) if len(values) else None
-
-
 def scan_stock(name: str, symbol: str, nifty_direction: str = "UNAVAILABLE") -> dict:
     detected_at = datetime.now(IST)
     if not (time(9, 0) <= detected_at.time().replace(tzinfo=None) < time(16, 0)):
@@ -195,11 +185,6 @@ def scan_stock(name: str, symbol: str, nifty_direction: str = "UNAVAILABLE") -> 
     }
     try:
         candles = load_history(symbol)
-        previous_close = load_previous_close(symbol)
-        if previous_close is None:
-            base["Signal"] = "FILTERED"
-            base["Reason"] = "Previous-session close unavailable; price alignment cannot be verified"
-            return base
         if len(candles) < 6:
             base["Signal"] = "NO DATA"
             base["Reason"] = "Need six completed 5-minute candles for pattern, breakout and volume checks"
@@ -268,10 +253,9 @@ def scan_stock(name: str, symbol: str, nifty_direction: str = "UNAVAILABLE") -> 
             return base
         stock_today_open = float(today_candles["Open"].iloc[0])
         open_ok = breakout_close > stock_today_open if direction == "BUY" else breakout_close < stock_today_open
-        previous_close_ok = breakout_close > previous_close if direction == "BUY" else breakout_close < previous_close
-        if not open_ok or not previous_close_ok:
+        if not open_ok:
             base["Signal"] = "FILTERED"
-            base["Reason"] = f"{pattern} breakout rejected: close must be on the correct side of today's open and previous close"
+            base["Reason"] = f"{pattern} breakout rejected: close must be on the correct side of today's open"
             return base
 
         # Breakout volume must be at least 1.75x the average of the five completed candles immediately before it.
@@ -375,7 +359,7 @@ def load_all_index_quotes():
 
 
 st.subheader("INDEX PRICE DIRECTION · LIVE FILTER")
-st.caption("One batched Dhan quote · BULLISH only when LTP is above today's open and previous close · BEARISH only when below both")
+st.caption("One batched Dhan quote · BULLISH when LTP is above today's open · BEARISH when below today's open")
 if time(9, 15) <= now.time().replace(tzinfo=None) < time(15, 30):
     try:
         index_quotes = load_all_index_quotes()
@@ -400,8 +384,8 @@ if time(9, 15) <= now.time().replace(tzinfo=None) < time(15, 30):
         if direction in ("BULLISH", "BEARISH"):
             details = (
                 f'LTP {quote["ltp"]:,.2f}<br>'
-                f'Open {quote["open"]:,.2f} · Prev close {quote["previous_close"]:,.2f}<br>'
-                f'vs open {quote["open_change_pct"]:+.2f}% · vs prev close {quote["previous_close_change_pct"]:+.2f}%'
+                f'Open {quote["open"]:,.2f}<br>'
+                f'vs open {quote["open_change_pct"]:+.2f}%'
             )
         else:
             details = quote.get("reason", "Direction unavailable")
@@ -421,7 +405,7 @@ else:
 # entry/SL/target are index points, not option-premium prices.
 st.subheader("📊 INDICES · OPTIONS UNDERLYINGS")
 st.caption("NIFTY 50 · BANK NIFTY · SENSEX · FINNIFTY · MIDCPNIFTY")
-st.caption("5-minute completed index candles · own LTP/open/previous-close direction filter · no volume filter (spot index volume unavailable) · 1:2 target · latest 6 signals")
+st.caption("5-minute completed index candles · own LTP vs today's open direction filter · no volume filter (spot index volume unavailable) · 1:2 target · latest 6 signals")
 index_rows = [scan_index(name, index_quotes.get(name, {}).get("direction", "UNAVAILABLE")) for name in INDEX_NAMES]
 if "retained_index_signals" not in st.session_state:
     st.session_state.retained_index_signals = {}
@@ -510,7 +494,7 @@ def render_filter_summary(rows: list[dict]) -> None:
 
 st.subheader("🇮🇳 NSE · NIFTY 50")
 st.caption("Latest 6 confirmed stock signals · retained until a fresh confirmed signal replaces each stock")
-st.caption("NSE feed: individual NIFTY 50 stock candles · own open and previous-close confirmation")
+st.caption("NSE feed: individual NIFTY 50 stock candles · NIFTY direction and own today's-open confirmation")
 if top_signals.empty:
     st.info("No qualified NSE 5-minute signals right now.")
     render_filter_summary(result.to_dict("records"))
@@ -602,16 +586,11 @@ def scan_mcx_contract(contract: dict) -> dict:
         if not confirm_immediate_breakout(direction, close, float(pattern_bar["Close"])):
             result.update({"Signal": "FILTERED", "Reason": "Immediate next 5-minute candle did not close above/below the reversal candle close"})
             return result
-        prior_session = candles[[ts.date() < today for ts in candles.index]]
-        if prior_session.empty:
-            result.update({"Signal": "FILTERED", "Reason": "Previous-session close unavailable; price alignment cannot be verified"})
+        if direction == "BUY" and close <= commodity_open:
+            result.update({"Signal": "FILTERED", "Reason": "BUY blocked: breakout close must be above today's open"})
             return result
-        previous_close = float(prior_session["Close"].iloc[-1])
-        if direction == "BUY" and (close <= commodity_open or close <= previous_close):
-            result.update({"Signal": "FILTERED", "Reason": "BUY blocked: breakout close must be above today's open and previous close"})
-            return result
-        if direction == "SELL" and (close >= commodity_open or close >= previous_close):
-            result.update({"Signal": "FILTERED", "Reason": "SELL blocked: breakout close must be below today's open and previous close"})
+        if direction == "SELL" and close >= commodity_open:
+            result.update({"Signal": "FILTERED", "Reason": "SELL blocked: breakout close must be below today's open"})
             return result
         prior_volumes = pd.to_numeric(candles["Volume"].iloc[-6:-1], errors="coerce")
         breakout_volume = pd.to_numeric(pd.Series([breakout.get("Volume")]), errors="coerce").iloc[0]
