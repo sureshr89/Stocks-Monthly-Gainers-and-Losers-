@@ -13,7 +13,7 @@ import streamlit.components.v1 as components
 from streamlit_autorefresh import st_autorefresh
 from dhan_data import get_dhan_client, get_dhan_history, get_mcx_live_quotes, get_mcx_front_contracts, get_mcx_history, get_index_history, get_all_index_quotes
 
-from scanner_logic import (detect_reversal_setup, confirm_immediate_breakout, fetch_constituent_safely, parse_constituents_csv, latest_common_timestamp, valid_stop_for_direction, confirm_pattern_volume, confirm_breakout_volume, validate_ohlcv, has_consecutive_bars, classify_breadth, MCX_RUPEES_PER_POINT_PER_LOT, calculate_mcx_position_size, validate_ohlc, classify_index_direction)
+from scanner_logic import (detect_reversal_setup, confirm_immediate_breakout, parse_constituents_csv, valid_stop_for_direction, confirm_pattern_volume, confirm_breakout_volume, validate_ohlcv, has_consecutive_bars, validate_ohlc)
 
 st.set_page_config(
     page_title="Indices + NSE + MCX Trading Signals",
@@ -23,7 +23,6 @@ st.set_page_config(
 
 # Official NSE Indices Nifty 50 constituent CSV; cached for 24 hours.
 NIFTY50_CONSTITUENTS_URL = "https://www.niftyindices.com/IndexConstituent/ind_nifty50list.csv"
-MIN_BREADTH_COVERAGE = 50  # Require all 50 constituents on one common completed 5-minute bar.
 
 
 @st.cache_data(ttl=24 * 60 * 60, show_spinner=False)
@@ -122,9 +121,6 @@ def scan_index(index_name: str, market_direction: str = "UNAVAILABLE") -> dict:
         signal_time = recent.index[-1] + pd.Timedelta("5min")
         age = max(0.0, (pd.Timestamp.now(tz=IST) - signal_time).total_seconds() / 60)
         result["Signal Age (min)"] = round(age, 1)
-        if age > 10:
-            result.update({"Signal": "STALE", "Reason": "Latest completed breakout candle is older than 10 minutes"})
-            return result
         p3, p2, p1, pattern_bar, breakout = [today_candles.iloc[i] for i in (-5, -4, -3, -2, -1)]
         setup = detect_reversal_setup(p3, p2, p1, pattern_bar)
         if setup is None:
@@ -180,60 +176,12 @@ def load_previous_close(symbol: str):
     return float(values.iloc[-1]) if len(values) else None
 
 
-@st.cache_data(ttl=60, show_spinner=False)
-def get_nifty_breadth() -> dict:
-    """Calculate breadth at the latest timestamp shared by all 50 constituents."""
-    with ThreadPoolExecutor(max_workers=8) as executor:
-        constituent_data = list(executor.map(
-            lambda item: fetch_constituent_safely(item, load_previous_close, load_history, pd.DataFrame),
-            STOCKS,
-        ))
-    valid = [(symbol, float(previous_close), candles) for symbol, previous_close, candles, error in constituent_data if previous_close is not None and candles is not None and not candles.empty]
-    failures = [{"symbol": symbol, "error": error} for symbol, previous_close, candles, error in constituent_data if error]
-    no_prior_close = [symbol for symbol, previous_close, candles, error in constituent_data if not error and previous_close is None]
-    no_candles = [symbol for symbol, previous_close, candles, error in constituent_data if not error and (candles is None or candles.empty)]
-    reference_time = latest_common_timestamp([candles for _, _, candles in valid]) if len(valid) == len(STOCKS) else None
-    advances = declines = unchanged = 0
-    if reference_time is not None:
-        for _, previous_close, candles in valid:
-            ltp = float(candles.loc[reference_time, "Close"])
-            tolerance = max(previous_close * 0.00005, 0.01)
-            if ltp > previous_close + tolerance:
-                advances += 1
-            elif ltp < previous_close - tolerance:
-                declines += 1
-            else:
-                unchanged += 1
-    coverage = advances + declines + unchanged
-    missing = len(STOCKS) - coverage
-    ratio = advances / declines if declines else (float("inf") if advances else None)
-    return {"advances": advances, "declines": declines, "unchanged": unchanged, "missing": missing, "ratio": ratio, "coverage": coverage, "reference_time": reference_time.isoformat() if reference_time is not None else None, "failures": failures[:5], "no_prior_close": no_prior_close[:5], "no_candles": no_candles[:5]}
-
-def get_market_direction(breadth: dict) -> dict:
-    """Classify breadth only when its common 5-minute candle is sufficiently recent."""
-    a, d = breadth["advances"], breadth["declines"]
-    reference_time = breadth.get("reference_time")
-    stale = True
-    if reference_time:
-        bar_end = pd.Timestamp(reference_time) + pd.Timedelta('5min')
-        stale = (pd.Timestamp.now(tz=IST) - bar_end).total_seconds() > 15 * 60
-    if breadth["coverage"] < MIN_BREADTH_COVERAGE:
-        direction, reason = "UNAVAILABLE", f"Insufficient synchronized Nifty 50 breadth coverage (need at least {MIN_BREADTH_COVERAGE} constituents)"
-    elif stale:
-        direction, reason = "UNAVAILABLE", "Synchronized breadth candle is older than 15 minutes"
-    else:
-        direction, reason = classify_breadth(
-            breadth["advances"], breadth["declines"], breadth["unchanged"],
-            minimum_directional=25, minimum_ratio=1.2,
-        )
-    return {"direction": direction, "breadth": breadth, "reason": reason}
-
-def scan_stock(name: str, symbol: str, nifty_direction: str, breadth_reference_time: str | None = None) -> dict:
+def scan_stock(name: str, symbol: str) -> dict:
     detected_at = datetime.now(IST)
     if not (time(9, 0) <= detected_at.time().replace(tzinfo=None) < time(16, 0)):
         return {
             "Stock": name, "Symbol": symbol, "Signal Name": "—", "Signal": "OUTSIDE SESSION",
-            "Nifty Direction": nifty_direction, "Reversal": "—", "Freshness": "—",
+            "Reversal": "—", "Freshness": "—",
             "Signal Time (IST)": "—", "Detected At (IST)": detected_at.strftime("%d %b %Y %H:%M:%S"),
             "Signal Age (min)": None, "Entry": None, "Stop Loss": None, "Exit / Target (1:2)": None,
             "Position Size (shares)": 0, "Planned Risk (₹)": 0.0, "Volume vs avg prior 5x": None, "LTP": None,
@@ -241,7 +189,7 @@ def scan_stock(name: str, symbol: str, nifty_direction: str, breadth_reference_t
         }
     base = {
         "Stock": name, "Symbol": symbol, "Signal Name": "—", "Signal": "NO SIGNAL",
-        "Nifty Direction": nifty_direction, "Reversal": "—", "Freshness": "—",
+        "Reversal": "—", "Freshness": "—",
         "Signal Time (IST)": "—", "Detected At (IST)": detected_at.strftime("%d %b %Y %H:%M:%S"),
         "Signal Age (min)": None, "Entry": None, "Stop Loss": None, "Exit / Target (1:2)": None,
         "Position Size (shares)": 0, "Planned Risk (₹)": 0.0, "Volume vs avg prior 5x": None, "LTP": None,
@@ -249,13 +197,11 @@ def scan_stock(name: str, symbol: str, nifty_direction: str, breadth_reference_t
     }
     try:
         candles = load_history(symbol)
-        if breadth_reference_time is not None:
-            reference_bar = pd.Timestamp(breadth_reference_time)
-            candles = candles.loc[candles.index <= reference_bar]
-            if candles.empty or candles.index[-1] != reference_bar:
-                base["Signal"] = "FILTERED"
-                base["Reason"] = "No stock candle at the synchronized Nifty breadth timestamp"
-                return base
+        previous_close = load_previous_close(symbol)
+        if previous_close is None:
+            base["Signal"] = "FILTERED"
+            base["Reason"] = "Previous-session close unavailable; price alignment cannot be verified"
+            return base
         if len(candles) < 6:
             base["Signal"] = "NO DATA"
             base["Reason"] = "Need six completed 5-minute candles for pattern, breakout and volume checks"
@@ -326,9 +272,10 @@ def scan_stock(name: str, symbol: str, nifty_direction: str, breadth_reference_t
             return base
         stock_today_open = float(today_candles["Open"].iloc[0])
         open_ok = breakout_close > stock_today_open if direction == "BUY" else breakout_close < stock_today_open
-        if not open_ok:
+        previous_close_ok = breakout_close > previous_close if direction == "BUY" else breakout_close < previous_close
+        if not open_ok or not previous_close_ok:
             base["Signal"] = "FILTERED"
-            base["Reason"] = f"{pattern} breakout rejected: close is not {'above' if direction == 'BUY' else 'below'} this stock's today's open"
+            base["Reason"] = f"{pattern} breakout rejected: close must be on the correct side of today's open and previous close"
             return base
 
         # Breakout volume must be at least 1.75x the average of the five completed candles immediately before it.
@@ -339,12 +286,6 @@ def scan_stock(name: str, symbol: str, nifty_direction: str, breadth_reference_t
         if not volume_ok:
             base["Signal"] = "FILTERED"
             base["Reason"] = f"{pattern} breakout rejected: breakout volume must be at least 1.75x the average of the previous five completed candles"
-            return base
-
-        allowed_direction = "BULLISH" if direction == "BUY" else "BEARISH"
-        if nifty_direction != allowed_direction:
-            base["Signal"] = "FILTERED"
-            base["Reason"] = f"{pattern} breakout rejected: Nifty is {nifty_direction}; only {allowed_direction} aligned signals are allowed"
             return base
 
         entry = breakout_close
@@ -394,11 +335,11 @@ st.markdown(
     h3 { font-size: .96rem !important; }
     p, li, label, [data-testid="stCaptionContainer"] { font-size: .79rem; line-height: 1.42; }
     [data-testid="stAlert"] { padding: .55rem .75rem; }
-    .signal-buy, .signal-sell { border-radius: 9px; padding: 9px 11px; font-size: .82rem; font-weight: 700; margin: 5px 0; box-shadow: 0 0 0 1px rgba(255,255,255,.04); }
+    .signal-buy, .signal-sell { border-radius: 13px; padding: 16px 18px; font-size: 1rem; font-weight: 850; margin: 9px 0; box-shadow: 0 0 0 1px rgba(255,255,255,.04); }
     @keyframes buyPulse { 0%,100% { box-shadow: 0 0 0 1px rgba(34,197,94,.35), 0 0 8px rgba(34,197,94,.12); } 50% { box-shadow: 0 0 0 2px rgba(34,197,94,.9), 0 0 19px rgba(34,197,94,.55); } }
     @keyframes sellPulse { 0%,100% { box-shadow: 0 0 0 1px rgba(239,68,68,.35), 0 0 8px rgba(239,68,68,.12); } 50% { box-shadow: 0 0 0 2px rgba(239,68,68,.9), 0 0 19px rgba(239,68,68,.55); } }
-    .signal-buy { animation: buyPulse 1.35s ease-in-out infinite; }
-    .signal-sell { animation: sellPulse 1.35s ease-in-out infinite; }
+    .signal-buy { animation: buyPulse 1.35s ease-in-out infinite; background: rgba(22,163,74,.17); border-width:2px; }
+    .signal-sell { animation: sellPulse 1.35s ease-in-out infinite; background: rgba(220,38,38,.17); border-width:2px; }
     @media (prefers-reduced-motion: reduce) { .signal-buy, .signal-sell { animation: none; } }
     .signal-buy { border: 1px solid #239b6a; background: rgba(35,155,106,.09); color: var(--text-color); }
     .signal-sell { border: 1px solid #d65c5c; background: rgba(214,92,92,.09); color: var(--text-color); }
@@ -431,17 +372,6 @@ except Exception as exc:
 
 nse_session_active = time(9, 0) <= now.time().replace(tzinfo=None) < time(16, 0)
 mcx_session_active = time(9, 0) <= now.time().replace(tzinfo=None) < time(21, 30)
-
-if nse_session_active:
-    nifty = get_market_direction(get_nifty_breadth())
-else:
-    empty_breadth = {
-        "advances": 0, "declines": 0, "unchanged": 0, "missing": 50,
-        "ratio": None, "coverage": 0, "reference_time": None,
-        "failures": [], "no_prior_close": [], "no_candles": [],
-    }
-    nifty = {"direction": "OUTSIDE SESSION", "breadth": empty_breadth,
-             "reason": "NSE scanner window is 09:00–16:00 IST"}
 
 @st.cache_data(ttl=60, show_spinner=False)
 def load_all_index_quotes():
@@ -479,36 +409,21 @@ else:
     index_quotes = {name: {"direction": "OUTSIDE SESSION", "reason": "Index quote filter operates 09:15–15:30 IST"} for name in INDEX_NAMES}
     st.info("Index direction filter is outside its 09:15–15:30 IST operating window.")
 
-st.subheader("NIFTY MARKET BIAS")
-breadth = nifty["breadth"]
-ratio = breadth["ratio"]
-ratio_text = f"{ratio:.2f}" if ratio is not None and ratio != float("inf") else ("∞" if ratio == float("inf") else "—")
-b1, b2, b3 = st.columns(3)
-b1.metric("Nifty direction", nifty["direction"])
-b2.metric("Advances / declines", f'{breadth["advances"]} / {breadth["declines"]}')
-b3.metric("A/D ratio", ratio_text)
-st.caption(f'Breadth {breadth["coverage"]}/50 · {nifty["reason"]}')
-if breadth["coverage"] < MIN_BREADTH_COVERAGE:
-    with st.expander("Dhan feed diagnostics", expanded=True):
-        if breadth.get("failures"):
-            st.error("Dhan request errors: " + " · ".join(f'{x["symbol"]}: {x["error"]}' for x in breadth["failures"]))
-        if breadth.get("no_candles"):
-            st.warning("No valid 5-minute candles: " + ", ".join(breadth["no_candles"]))
-        if breadth.get("no_prior_close"):
-            st.warning("Previous-session close unavailable: " + ", ".join(breadth["no_prior_close"]))
-        st.caption("Only the first five affected symbols are shown. Signals remain blocked until all 50 constituents are synchronized.")
-
-
-
 # Index spot signals are directional references for manual options decisions;
 # entry/SL/target are index points, not option-premium prices.
 st.subheader("📊 INDICES · OPTIONS UNDERLYINGS")
 st.caption("NIFTY 50 · BANK NIFTY · SENSEX · FINNIFTY · MIDCPNIFTY")
-st.caption("5-minute completed index candles · own LTP/open/previous-close direction filter · no volume filter (spot index volume unavailable) · 1:2 target · max 10 signals")
+st.caption("5-minute completed index candles · own LTP/open/previous-close direction filter · no volume filter (spot index volume unavailable) · 1:2 target · latest 6 signals")
 index_rows = [scan_index(name, index_quotes.get(name, {}).get("direction", "UNAVAILABLE")) for name in INDEX_NAMES]
-index_signals = [row for row in index_rows if row["Signal"] in ("BUY", "SELL")]
+if "retained_index_signals" not in st.session_state:
+    st.session_state.retained_index_signals = {}
+for candidate in index_rows:
+    if candidate["Signal"] in ("BUY", "SELL"):
+        st.session_state.retained_index_signals[candidate["Index"]] = candidate
+index_signals = sorted(st.session_state.retained_index_signals.values(), key=lambda item: pd.to_datetime(item.get("Latest Completed Candle (IST)"), format="%d %b %Y %H:%M", errors="coerce"), reverse=True)
 if index_signals:
-    for rank, signal in enumerate(index_signals[:10], start=1):
+    st.caption(f"Showing {min(len(index_signals), 6)} latest confirmed index signals")
+    for rank, signal in enumerate(index_signals[:6], start=1):
         is_buy = signal["Signal"] == "BUY"
         css_class = "signal-buy" if is_buy else "signal-sell"
         st.markdown(
@@ -525,78 +440,27 @@ else:
         st.caption(" · ".join(rejected[:3]))
 
 
-# Scan stocks concurrently with bounded workers; breadth requests are also bounded.
+# Scan NIFTY 50 stocks concurrently with bounded workers.
 with ThreadPoolExecutor(max_workers=8) as executor:
     rows = list(executor.map(
-        lambda item: scan_stock(item[0], item[1], nifty["direction"], breadth.get("reference_time")),
+        lambda item: scan_stock(item[0], item[1]),
         STOCKS,
     ))
 result = pd.DataFrame(rows)
 
-# Retain only signals whose actual candle-close age is within the 10-minute
-# freshness window. Re-rank retained and newly detected candidates together.
-eligible = result[
-    (result["Signal"].isin(["BUY", "SELL"]))
-    & (result["Freshness"] == "FRESH")
-].copy()
-eligible = eligible.dropna(subset=["Volume vs avg prior 5x"])
-
+# Keep the latest confirmed signal per stock until a fresh confirmed signal replaces it.
 if "retained_signals" not in st.session_state:
     st.session_state.retained_signals = []
-if "retained_direction" not in st.session_state:
-    st.session_state.retained_direction = nifty["direction"]
-
-direction = nifty["direction"]
-if direction not in ("BULLISH", "BEARISH") or direction != st.session_state.retained_direction:
-    st.session_state.retained_signals = []
-st.session_state.retained_direction = direction
-
-# Recalculate age on every rerun so retained cards expire even when the setup
-# is no longer the scanner's latest two-candle pattern.
-now_ist = datetime.now(IST)
-retained_by_key = {}
-for item in st.session_state.retained_signals:
-    try:
-        signal_time = datetime.strptime(
-            item["Signal Time (IST)"], "%d %b %Y %H:%M:%S"
-        ).replace(tzinfo=IST)
-        age = max(0.0, (now_ist - signal_time).total_seconds() / 60)
-        if age <= 10:
-            item["Signal Age (min)"] = round(age, 1)
-            item["Freshness"] = "FRESH"
-            retained_by_key[item["Signal Key"]] = item
-    except (KeyError, TypeError, ValueError):
-        continue
-
-for _, candidate in eligible.iterrows():
-    signal_key = (
-        f'{candidate["Symbol"]}|{candidate["Signal"]}|'
-        f'{candidate["Signal Time (IST)"]}'
-    )
+retained_by_symbol = {item["Symbol"]: item for item in st.session_state.retained_signals}
+for _, candidate in result[result["Signal"].isin(["BUY", "SELL"])].iterrows():
     item = candidate.to_dict()
-    item["Signal Key"] = signal_key
-    retained_by_key[signal_key] = item
-
-ranked_signals = sorted(
-    retained_by_key.values(),
-    key=lambda item: (
-        -(float(item.get("Volume vs avg prior 5x") or 0)),
-        float(item.get("Signal Age (min)") or 0),
-    ),
-)
-st.session_state.retained_signals = ranked_signals[:10]
-
+    item["Signal Key"] = f'{item["Symbol"]}|{item["Signal"]}|{item["Signal Time (IST)"]}'
+    retained_by_symbol[item["Symbol"]] = item
+st.session_state.retained_signals = sorted(retained_by_symbol.values(), key=lambda item: pd.to_datetime(item.get("Signal Time (IST)"), format="%d %b %Y %H:%M:%S", errors="coerce"), reverse=True)
 top_signals = pd.DataFrame(st.session_state.retained_signals)
 if top_signals.empty:
     top_signals = pd.DataFrame(columns=result.columns.tolist() + ["Signal Key"])
 top_symbols = set(top_signals["Symbol"].tolist()) if not top_signals.empty else set()
-
-# Current scan table distinguishes new candidates that did not make the
-# retained three-card list. Previously retained cards remain in the panel.
-for idx, row in result.iterrows():
-    if row["Signal"] in ("BUY", "SELL") and row["Symbol"] not in top_symbols:
-        result.at[idx, "Signal"] = "FILTERED"
-        result.at[idx, "Reason"] = "Outside the top 10 fresh signals"
 
 def filter_category(row: dict) -> str:
     """Map scanner rejection reasons to the same short labels for NSE and MCX."""
@@ -622,10 +486,6 @@ def filter_category(row: dict) -> str:
         return "Immediate breakout not confirmed"
     if "today's open" in reason or "daily open" in reason:
         return "Price on wrong side of daily open"
-    if "breadth" in reason or "nifty is" in reason:
-        return "Nifty breadth alignment blocked"
-    if "synchronized nifty breadth timestamp" in reason:
-        return "No synchronized Nifty breadth candle"
     if "position size" in reason or signal == "POSITION SIZE TOO SMALL":
         return "Position-size risk limit"
     if "stop-loss" in reason or signal == "INVALID SETUP":
@@ -646,18 +506,14 @@ def render_filter_summary(rows: list[dict]) -> None:
 
 
 st.subheader("🇮🇳 NSE · NIFTY 50")
-st.caption("Up to 10 qualified setups")
-nse_feed_status = (
-    f"CONNECTED · {breadth['coverage']}/50 constituents synchronized"
-    if breadth["coverage"] == 50 else
-    f"DEGRADED · {breadth['coverage']}/50 constituents synchronized"
-)
-st.caption(f"NSE feed: {nse_feed_status}")
+st.caption("Latest 6 confirmed stock signals · retained until a fresh confirmed signal replaces each stock")
+st.caption("NSE feed: individual NIFTY 50 stock candles · own open and previous-close confirmation")
 if top_signals.empty:
     st.info("No qualified NSE 5-minute signals right now.")
     render_filter_summary(result.to_dict("records"))
 else:
-    for rank, (_, signal) in enumerate(top_signals.iterrows(), start=1):
+    st.caption(f"Showing {min(len(top_signals), 6)} latest confirmed NIFTY 50 stock signals")
+    for rank, (_, signal) in enumerate(top_signals.head(6).iterrows(), start=1):
         is_buy = signal["Signal"] == "BUY"
         css_class = "signal-buy" if is_buy else "signal-sell"
         display_signal = "BUY" if is_buy else "SELL"
@@ -703,8 +559,6 @@ def scan_mcx_contract(contract: dict) -> dict:
         "Expiry": str(contract["Expiry"]), "Signal": "NO SIGNAL", "Pattern": "—",
         "Timeframe": "5m", "Entry": None, "Stop Loss": None, "Target": None,
         "Signal Age (min)": None, "Volume vs avg prior 5x": None,
-        "Lots": 0, "Risk per lot (₹)": None, "Planned Risk (₹)": 0.0,
-        "₹ per point per lot": MCX_RUPEES_PER_POINT_PER_LOT.get(contract["Instrument"]),
         "Feed Status": "NO DATA", "Latest Completed Candle (IST)": None,
         "Reason": "No completed reversal pattern and immediate breakout",
     }
@@ -735,9 +589,6 @@ def scan_mcx_contract(contract: dict) -> dict:
         signal_time = candles.index[-1] + pd.Timedelta("5min")
         age = max(0.0, (pd.Timestamp.now(tz=IST) - signal_time).total_seconds() / 60)
         result["Signal Age (min)"] = round(age, 1)
-        if age > 10:
-            result.update({"Signal": "STALE", "Reason": "Latest completed 5-minute breakout candle is older than 10 minutes"})
-            return result
         setup = detect_reversal_setup(p3, p2, p1, pattern_bar)
         if setup is None:
             return result
@@ -750,11 +601,16 @@ def scan_mcx_contract(contract: dict) -> dict:
         if not confirm_immediate_breakout(direction, close, float(pattern_bar["High"]), float(pattern_bar["Low"])):
             result.update({"Signal": "FILTERED", "Reason": "Immediate next 5-minute candle did not close beyond the pattern high/low"})
             return result
-        if direction == "BUY" and close <= commodity_open:
-            result.update({"Signal": "FILTERED", "Reason": "BUY blocked: completed breakout close is not above this contract's today's open"})
+        prior_session = candles[[ts.date() < today for ts in candles.index]]
+        if prior_session.empty:
+            result.update({"Signal": "FILTERED", "Reason": "Previous-session close unavailable; price alignment cannot be verified"})
             return result
-        if direction == "SELL" and close >= commodity_open:
-            result.update({"Signal": "FILTERED", "Reason": "SELL blocked: completed breakout close is not below this contract's today's open"})
+        previous_close = float(prior_session["Close"].iloc[-1])
+        if direction == "BUY" and (close <= commodity_open or close <= previous_close):
+            result.update({"Signal": "FILTERED", "Reason": "BUY blocked: breakout close must be above today's open and previous close"})
+            return result
+        if direction == "SELL" and (close >= commodity_open or close >= previous_close):
+            result.update({"Signal": "FILTERED", "Reason": "SELL blocked: breakout close must be below today's open and previous close"})
             return result
         prior_volumes = pd.to_numeric(candles["Volume"].iloc[-6:-1], errors="coerce")
         breakout_volume = pd.to_numeric(pd.Series([breakout.get("Volume")]), errors="coerce").iloc[0]
@@ -769,26 +625,11 @@ def scan_mcx_contract(contract: dict) -> dict:
         if risk <= 0:
             result.update({"Signal": "INVALID SETUP", "Reason": "Entry and stop-loss are equal"})
             return result
-        # Position sizing is advisory only: it must never suppress a valid market signal.
-        rupees_per_point = MCX_RUPEES_PER_POINT_PER_LOT.get(contract["Instrument"])
-        sizing = (
-            calculate_mcx_position_size(close, stop, rupees_per_point, max_risk=2000.0)
-            if rupees_per_point is not None else
-            {"lots": 0, "risk_per_lot": None, "planned_risk": 0.0}
-        )
-        sizing_note = ""
-        if rupees_per_point is None:
-            sizing_note = " Position size unavailable: contract multiplier not verified."
-        elif sizing["lots"] < 1:
-            sizing_note = f" One lot risk ₹{sizing['risk_per_lot']:,.2f} exceeds ₹2,000 planned-risk guide; signal retained, lots not suggested."
         result.update({
             "Signal": direction, "Entry": round(close, 2), "Stop Loss": round(float(stop), 2),
             "Target": round(close + 2 * risk if direction == "BUY" else close - 2 * risk, 2),
             "Volume vs avg prior 5x": round(volume_multiple, 2),
-            "Lots": sizing["lots"], "Risk per lot (₹)": sizing["risk_per_lot"],
-            "Planned Risk (₹)": sizing["planned_risk"],
-            "Position Size Note": sizing_note.strip(),
-            "Reason": reason + sizing_note,
+            "Reason": reason,
         })
         return result
     except Exception as exc:
@@ -797,7 +638,7 @@ def scan_mcx_contract(contract: dict) -> dict:
 
 
 st.subheader("🟠 MCX · COMMODITIES")
-st.caption("5-minute completed-candle signals · structure-based stop · 1:2 target · optional ₹2,000 position-size guide (never suppresses signals)")
+st.caption("5-minute completed-candle signals · volume-confirmed breakout · structure-based stop · 1:2 target")
 @st.cache_data(ttl=60, show_spinner=False)
 def load_mcx_quotes():
     return get_mcx_live_quotes()
@@ -835,28 +676,33 @@ if mcx_session_active:
         if error_count and connected_count == 0:
             examples = [row["Reason"] for row in mcx_rows if row.get("Feed Status") == "ERROR"][:2]
             st.caption("Feed error: " + " · ".join(examples))
-        mcx_signals = [row for row in mcx_rows if row["Signal"] in ("BUY", "SELL") and row["Signal Age (min)"] is not None and row["Signal Age (min)"] <= 10]
-        mcx_signals = sorted(mcx_signals, key=lambda row: (-(row["Volume vs avg prior 5x"] or 0), row["Signal Age (min)"]))[:10]
+        if "retained_mcx_signals" not in st.session_state:
+            st.session_state.retained_mcx_signals = {}
+        for candidate in mcx_rows:
+            if candidate["Signal"] in ("BUY", "SELL"):
+                st.session_state.retained_mcx_signals[candidate["Contract"]] = candidate
+        mcx_signals = sorted(st.session_state.retained_mcx_signals.values(), key=lambda item: pd.to_datetime(item.get("Latest Completed Candle (IST)"), format="%d %b %Y %H:%M", errors="coerce"), reverse=True)
         st.markdown("#### MCX BUY / SELL SIGNALS")
         if not mcx_signals:
             st.info("No qualified MCX 5-minute signals right now.")
 
             render_filter_summary(mcx_rows)
         else:
-            for rank, signal in enumerate(mcx_signals, start=1):
+            st.caption(f"Showing {min(len(mcx_signals), 6)} latest confirmed MCX signals")
+            for rank, signal in enumerate(mcx_signals[:6], start=1):
                 css_class = "signal-buy" if signal["Signal"] == "BUY" else "signal-sell"
                 st.markdown(
                     f'<div class="{css_class}"><div style="display:flex;justify-content:space-between;gap:8px"><b>#{rank} · {signal["Instrument"]} ({signal["Contract"]})</b><b>{signal["Signal"]}</b></div>'
                     f'<div style="font-size:11px;opacity:.78;margin:4px 0">{signal["Pattern"]} · 5m · Age {signal["Signal Age (min)"]:.1f} min</div>'
                     f'<div style="display:flex;flex-wrap:wrap;gap:14px"><b>ENTRY ₹{signal["Entry"]:,.2f}</b><b>SL ₹{signal["Stop Loss"]:,.2f}</b><b>TARGET ₹{signal["Target"]:,.2f}</b></div>'
-                    f'<div style="font-size:11px;margin-top:4px">LOTS {int(signal["Lots"])} · Planned risk ₹{signal["Planned Risk (₹)"]:,.0f} · Risk/lot {("₹{:,.0f}".format(signal["Risk per lot (₹)"])) if signal["Risk per lot (₹)"] is not None else "N/A"} · Vol {signal["Volume vs avg prior 5x"]:.2f}×</div></div>',
+                    f'<div style="font-size:11px;margin-top:4px">Breakout volume {signal["Volume vs avg prior 5x"]:.2f}× · Confirmed {signal["Latest Completed Candle (IST)"]} IST</div></div>',
                     unsafe_allow_html=True,
                 )
     except Exception as exc:
         st.error(f"Dhan MCX live data unavailable: {type(exc).__name__}: {str(exc)[:220]}")
         st.caption("The MCX panel retries automatically. NSE scanning continues independently.")
 else:
-    mcx_signals = []
+    mcx_signals = sorted(st.session_state.get("retained_mcx_signals", {}).values(), key=lambda item: pd.to_datetime(item.get("Latest Completed Candle (IST)"), format="%d %b %Y %H:%M", errors="coerce"), reverse=True)[:6]
     st.markdown("#### MCX BUY / SELL SIGNALS")
     st.info("MCX scanner is outside its 09:00–21:30 IST operating window.")
 
