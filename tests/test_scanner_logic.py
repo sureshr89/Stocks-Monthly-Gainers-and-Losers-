@@ -139,6 +139,11 @@ class PatternVolumeTests(unittest.TestCase):
     def test_missing_pattern_volume_fails_closed(self):
         self.assertFalse(confirm_pattern_volume({}, {"Volume": None}, {"Volume": 100}, "Tweezer Bottom"))
 
+    def test_non_finite_or_negative_pattern_volume_fails_closed(self):
+        for value in (float("nan"), float("inf"), -1):
+            self.assertFalse(confirm_pattern_volume({}, {"Volume": 100}, {"Volume": value}, "Hammer"))
+            self.assertFalse(confirm_pattern_volume({}, {"Volume": value}, {"Volume": 100}, "Hammer"))
+
 class BreakoutTests(unittest.TestCase):
     def test_buy_requires_strict_close_above_reversal_candle_close(self):
         # Reversal high is irrelevant: closing above the reversal close confirms.
