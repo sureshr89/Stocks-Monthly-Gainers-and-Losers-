@@ -11,12 +11,12 @@ import requests
 import streamlit as st
 import streamlit.components.v1 as components
 from streamlit_autorefresh import st_autorefresh
-from dhan_data import get_dhan_client, get_dhan_history, get_mcx_live_quotes, get_mcx_front_contracts, get_mcx_history, get_nifty_index_quote
+from dhan_data import get_dhan_client, get_dhan_history, get_mcx_live_quotes, get_mcx_front_contracts, get_mcx_history, get_nifty_index_quote, get_index_history
 
-from scanner_logic import (detect_reversal_setup, confirm_immediate_breakout, fetch_constituent_safely, parse_constituents_csv, latest_common_timestamp, valid_stop_for_direction, confirm_pattern_volume, confirm_breakout_volume, validate_ohlcv, has_consecutive_bars, classify_breadth, MCX_RUPEES_PER_POINT_PER_LOT, calculate_mcx_position_size)
+from scanner_logic import (detect_reversal_setup, confirm_immediate_breakout, fetch_constituent_safely, parse_constituents_csv, latest_common_timestamp, valid_stop_for_direction, confirm_pattern_volume, confirm_breakout_volume, validate_ohlcv, has_consecutive_bars, classify_breadth, MCX_RUPEES_PER_POINT_PER_LOT, calculate_mcx_position_size, validate_ohlc)
 
 st.set_page_config(
-    page_title="NSE + MCX Trading Signals",
+    page_title="Indices + NSE + MCX Trading Signals",
     page_icon="📈",
     layout="wide",
 )
@@ -78,6 +78,83 @@ def completed_intraday_candles(frame: pd.DataFrame) -> pd.DataFrame:
 def load_history(symbol: str) -> pd.DataFrame:
     return completed_intraday_candles(get_dhan_history(symbol, days=5))
 
+
+
+INDEX_NAMES = ["NIFTY 50", "BANK NIFTY", "SENSEX", "FINNIFTY", "MIDCPNIFTY"]
+
+@st.cache_data(ttl=60, show_spinner=False)
+def load_index_history(index_name: str) -> pd.DataFrame:
+    frame = get_index_history(index_name)
+    if frame is None or frame.empty or not isinstance(frame.index, pd.DatetimeIndex):
+        return pd.DataFrame()
+    frame = frame.copy()
+    frame.index = frame.index.tz_localize(IST) if frame.index.tz is None else frame.index.tz_convert(IST)
+    frame = frame[["Open", "High", "Low", "Close"]].apply(pd.to_numeric, errors="coerce").dropna()
+    if not validate_ohlc(frame):
+        return pd.DataFrame()
+    return frame[(frame.index + pd.Timedelta("5min")) <= pd.Timestamp.now(tz=IST)]
+
+
+def scan_index(index_name: str) -> dict:
+    now = datetime.now(IST)
+    result = {"Index": index_name, "Signal": "NO SIGNAL", "Pattern": "—", "Entry": None, "Stop Loss": None, "Target": None, "Signal Age (min)": None, "Latest Completed Candle (IST)": None, "Reason": "No qualified reversal and immediate breakout"}
+    if not (time(9, 15) <= now.time().replace(tzinfo=None) < time(15, 30)):
+        result.update({"Signal": "OUTSIDE SESSION", "Reason": "Index scanner window is 09:15–15:30 IST"})
+        return result
+    try:
+        candles = load_index_history(index_name)
+        if candles is None or candles.empty:
+            result.update({"Signal": "NO DATA", "Reason": "Dhan returned no valid completed 5-minute index candles"})
+            return result
+        result["Latest Completed Candle (IST)"] = (candles.index[-1] + pd.Timedelta("5min")).strftime("%d %b %Y %H:%M")
+        today = now.date()
+        today_candles = candles[[ts.date() == today for ts in candles.index]]
+        if today_candles.empty or today_candles.index[0].time().replace(tzinfo=None) != time(9, 15):
+            result.update({"Signal": "FILTERED", "Reason": "09:15 index opening candle unavailable; daily-open alignment cannot be verified"})
+            return result
+        if len(today_candles) < 6:
+            result.update({"Signal": "NO DATA", "Reason": "At least six completed 5-minute candles are required"})
+            return result
+        recent = today_candles.iloc[-6:]
+        if not has_consecutive_bars(recent.index, 5):
+            result.update({"Signal": "FILTERED", "Reason": "A 5-minute candle is missing in the setup/breakout sequence"})
+            return result
+        signal_time = recent.index[-1] + pd.Timedelta("5min")
+        age = max(0.0, (pd.Timestamp.now(tz=IST) - signal_time).total_seconds() / 60)
+        result["Signal Age (min)"] = round(age, 1)
+        if age > 10:
+            result.update({"Signal": "STALE", "Reason": "Latest completed breakout candle is older than 10 minutes"})
+            return result
+        p3, p2, p1, pattern_bar, breakout = [today_candles.iloc[i] for i in (-5, -4, -3, -2, -1)]
+        setup = detect_reversal_setup(p3, p2, p1, pattern_bar)
+        if setup is None:
+            return result
+        pattern, direction, stop, _ = setup
+        result["Pattern"] = pattern
+        close = float(breakout["Close"])
+        if not confirm_immediate_breakout(direction, close, float(pattern_bar["High"]), float(pattern_bar["Low"])):
+            result.update({"Signal": "FILTERED", "Reason": "Immediate next 5-minute candle did not close beyond the pattern high/low"})
+            return result
+        index_open = float(today_candles["Open"].iloc[0])
+        if direction == "BUY" and close <= index_open:
+            result.update({"Signal": "FILTERED", "Reason": "BUY blocked: breakout close is not above this index's 09:15 open"})
+            return result
+        if direction == "SELL" and close >= index_open:
+            result.update({"Signal": "FILTERED", "Reason": "SELL blocked: breakout close is not below this index's 09:15 open"})
+            return result
+        if not valid_stop_for_direction(direction, close, stop):
+            result.update({"Signal": "INVALID SETUP", "Reason": "Pattern stop-loss is on the wrong side of index entry"})
+            return result
+        risk = abs(close - float(stop))
+        if not pd.notna(risk) or risk <= 0:
+            result.update({"Signal": "INVALID SETUP", "Reason": "Index entry and stop-loss are equal or invalid"})
+            return result
+        target = close + 2 * risk if direction == "BUY" else close - 2 * risk
+        result.update({"Signal": direction, "Entry": close, "Stop Loss": float(stop), "Target": target, "Reason": "Qualified index spot setup; volume is not available for spot indices"})
+        return result
+    except Exception as exc:
+        result.update({"Signal": "NO DATA", "Reason": f"Dhan index history unavailable: {type(exc).__name__}: {str(exc)[:160]}"})
+        return result
 
 def _session_date(index_value) -> object:
     ts = pd.Timestamp(index_value)
@@ -331,7 +408,7 @@ st.markdown(
     unsafe_allow_html=True,
 )
 st.markdown('<h1 class="brand-title">MARKET PULSE <span style="color:#38bdf8">·</span> NSE + MCX</h1>', unsafe_allow_html=True)
-st.caption("Dhan market data · NSE + MCX 5-minute candles")
+st.caption("Dhan market data · Index, NSE stock and MCX 5-minute signals")
 
 st_autorefresh(interval=60_000, key="nifty50_reversal_refresh")
 now = datetime.now(IST)
@@ -401,6 +478,32 @@ if breadth["coverage"] < MIN_BREADTH_COVERAGE:
         if breadth.get("no_prior_close"):
             st.warning("Previous-session close unavailable: " + ", ".join(breadth["no_prior_close"]))
         st.caption("Only the first five affected symbols are shown. Signals remain blocked until all 50 constituents are synchronized.")
+
+
+
+# Index spot signals are directional references for manual options decisions;
+# entry/SL/target are index points, not option-premium prices.
+st.subheader("📊 INDICES · OPTIONS UNDERLYINGS")
+st.caption("NIFTY 50 · BANK NIFTY · SENSEX · FINNIFTY · MIDCPNIFTY")
+st.caption("5-minute completed index candles · no volume filter (spot index volume unavailable) · 1:2 target · max 10 signals")
+index_rows = [scan_index(name) for name in INDEX_NAMES]
+index_signals = [row for row in index_rows if row["Signal"] in ("BUY", "SELL")]
+if index_signals:
+    for rank, signal in enumerate(index_signals[:10], start=1):
+        is_buy = signal["Signal"] == "BUY"
+        css_class = "signal-buy" if is_buy else "signal-sell"
+        st.markdown(
+            f'<div class="{css_class}"><div style="display:flex;justify-content:space-between;gap:8px"><b>#{rank} · {signal["Index"]} SPOT</b><b>{signal["Signal"]}</b></div>'
+            f'<div style="font-size:11px;opacity:.78;margin:4px 0">{signal["Pattern"]} · 5m · {signal["Signal Age (min)"]:.1f} min old</div>'
+            f'<div style="display:flex;flex-wrap:wrap;gap:14px"><b>ENTRY {signal["Entry"]:,.2f}</b><b>SL {signal["Stop Loss"]:,.2f}</b><b>TARGET {signal["Target"]:,.2f}</b></div>'
+            f'<div style="font-size:11px;margin-top:4px">SPOT INDEX LEVELS · VOLUME NOT AVAILABLE · Completed {signal["Latest Completed Candle (IST)"]} IST</div></div>',
+            unsafe_allow_html=True,
+        )
+else:
+    st.info("No qualified index 5-minute signals right now.")
+    rejected = [f'{row["Index"]}: {row["Reason"]}' for row in index_rows if row["Signal"] not in ("NO SIGNAL", "OUTSIDE SESSION")]
+    if rejected:
+        st.caption(" · ".join(rejected[:3]))
 
 
 # Scan stocks concurrently with bounded workers; breadth requests are also bounded.
@@ -748,7 +851,11 @@ mcx_sound_ids = [
     f'MCX|{row["Contract"]}|{row["Signal"]}|{row["Pattern"]}|{row["Entry"]}'
     for row in mcx_signals
 ] if "mcx_signals" in locals() else []
-sound_signal_ids = json.dumps(nse_sound_ids + mcx_sound_ids)
+index_sound_ids = [
+    f'INDEX|{row["Index"]}|{row["Signal"]}|{row["Pattern"]}|{row["Latest Completed Candle (IST)"]}'
+    for row in index_signals
+]
+sound_signal_ids = json.dumps(index_sound_ids + nse_sound_ids + mcx_sound_ids)
 sound_html = f"""
 <div style="font-family:Arial,sans-serif;color:var(--text-color);display:flex;align-items:center;gap:10px;flex-wrap:wrap">
   <button id="sound-enable" style="padding:7px 12px;border-radius:7px;border:1px solid #299764;background:#123b2b;color:#fff;cursor:pointer">Enable signal sound</button>
@@ -782,7 +889,7 @@ sound_html = f"""
       }});
     }} catch (e) {{ status.textContent = "Sound unavailable in this browser"; }}
   }}
-  function showStatus() {{ status.textContent = enabled ? "Sound alerts ON · NSE + MCX" : "Sound alerts off"; }}
+  function showStatus() {{ status.textContent = enabled ? "Sound alerts ON · Indices + NSE + MCX" : "Sound alerts off"; }}
   enable.addEventListener("click", () => {{
     enabled = true; localStorage.setItem(enabledKey, "1"); showStatus(); beep();
   }});
