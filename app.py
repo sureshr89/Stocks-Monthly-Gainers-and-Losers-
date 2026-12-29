@@ -366,7 +366,7 @@ st.markdown(
       line-height: 1.45;
     }
     </style>
-    <div class="god-blessing-top">🙏✨ May God bless me with wisdom, protect my capital, guide my decisions &amp; lead me to disciplined, successful trading. 📈🪷</div>
+    <div class="god-blessing-top">🙏🪷 O Lord Ganesha, remove the obstacles in my path. Bless me with wisdom, patience and discipline, and guide me towards right decisions. 🙏✨</div>
     """,
     unsafe_allow_html=True,
 )
@@ -827,29 +827,6 @@ sound_html = f"""
 </script>
 """
 components.html(sound_html, height=55)
-
-st.markdown(
-    """
-    <style>
-    .mobile-god-blessing { display: none; }
-    @media (max-width: 640px) {
-      .mobile-god-blessing {
-        display: block; position: fixed; left: 6px; right: 6px;
-        bottom: calc(76px + env(safe-area-inset-bottom));
-        z-index: 9999; padding: 9px 5px;
-        text-align: center; white-space: nowrap; overflow: hidden;
-        background: var(--secondary-background-color);
-        color: var(--text-color); border: 1px solid rgba(242,198,109,.55);
-        border-radius: 9px; font-size: clamp(10px, 2.6vw, 12px);
-        font-weight: 750; letter-spacing: 0;
-      }
-      .block-container { padding-bottom: 5.5rem !important; }
-    }
-    </style>
-    <div class="mobile-god-blessing">🙏 God bless you with wisdom, discipline &amp; success. 🙏</div>
-    """,
-    unsafe_allow_html=True,
-)
 
 st.caption("Verify every setup with your broker before trading. Risk can exceed the planned amount due to gaps, slippage and charges.")
 
