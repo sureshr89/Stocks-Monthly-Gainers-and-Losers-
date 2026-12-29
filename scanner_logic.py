@@ -166,12 +166,12 @@ def confirm_either_volume(pattern_volume_ok, breakout_volume_ok):
     return bool(pattern_volume_ok or breakout_volume_ok)
 
 
-def confirm_immediate_breakout(direction, breakout_close, pattern_high, pattern_low):
-    """Only the candle immediately after the pattern can confirm the setup."""
+def confirm_immediate_breakout(direction, breakout_close, pattern_close):
+    """Confirm only when the next completed candle closes beyond the reversal candle close."""
     if direction == "BUY":
-        return float(breakout_close) > float(pattern_high)
+        return float(breakout_close) > float(pattern_close)
     if direction == "SELL":
-        return float(breakout_close) < float(pattern_low)
+        return float(breakout_close) < float(pattern_close)
     return False
 
 
