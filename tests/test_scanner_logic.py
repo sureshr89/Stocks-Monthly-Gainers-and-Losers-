@@ -12,6 +12,8 @@ from scanner_logic import (
     has_consecutive_bars,
     aggregate_completed_15m_candles,
     market_direction_allows_signal,
+    select_mcx_option_contract,
+    calculate_option_position_size,
 )
 
 def candle(open_, high, low, close):
@@ -27,6 +29,45 @@ class ReversalOnlyVolumePolicyTests(unittest.TestCase):
 
     def test_reversal_volume_below_175x_fails(self):
         self.assertFalse(confirm_breakout_volume([100] * 5, 174.99)[0])
+
+
+
+class MCXOptionSelectionTests(unittest.TestCase):
+    def chain(self):
+        def option(security_id, premium, delta, theta, volume, oi):
+            return {"security_id": security_id, "last_price": premium, "oi": oi, "volume": volume,
+                    "top_bid_price": premium - 0.1, "top_ask_price": premium,
+                    "top_bid_quantity": 20, "top_ask_quantity": 20,
+                    "implied_volatility": 20,
+                    "greeks": {"delta": delta, "theta": theta, "gamma": 0.01, "vega": 0.2}}
+        return {"last_price": 1000, "oc": {
+            "1000": {"ce": option(11, 50, 0.55, -0.4, 5000, 10000),
+                     "pe": option(12, 45, -0.50, -0.35, 4500, 9000)},
+            "950": {"ce": option(13, 75, 0.70, -0.35, 7000, 12000)},
+            "1050": {"pe": option(14, 70, -0.70, -0.30, 6500, 11000)},
+        }}
+
+    def test_bullish_selects_atm_or_itm_call_only(self):
+        result = select_mcx_option_contract(self.chain(), "BUY")
+        self.assertIn(result["strike"], (950.0, 1000.0))
+        self.assertEqual(result["option_type"], "CE")
+
+    def test_bearish_selects_atm_or_itm_put_only(self):
+        result = select_mcx_option_contract(self.chain(), "SELL")
+        self.assertIn(result["strike"], (1000.0, 1050.0))
+        self.assertEqual(result["option_type"], "PE")
+
+    def test_rejects_wide_spread_and_zero_liquidity(self):
+        chain = self.chain()
+        chain["oc"]["1000"]["ce"]["top_ask_price"] = 60
+        chain["oc"]["1000"]["ce"]["top_bid_price"] = 40
+        chain["oc"]["950"]["ce"]["volume"] = 0
+        chain["oc"]["950"]["ce"]["oi"] = 0
+        self.assertIsNone(select_mcx_option_contract(chain, "BUY"))
+
+    def test_position_size_uses_whole_lots_and_2000_risk_cap(self):
+        self.assertEqual(calculate_option_position_size(100, 90, 100, 2000), (2, 200, 1000.0))
+        self.assertEqual(calculate_option_position_size(100, 79, 100, 2000), (0, 0, 2100.0))
 
 
 class MCXTimeframeAggregationTests(unittest.TestCase):
