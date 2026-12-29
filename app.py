@@ -119,9 +119,9 @@ def scan_index(index_name: str, market_direction: str = "UNAVAILABLE") -> dict:
             result.update({"Signal": "FILTERED", "Reason": "09:15 index opening candle unavailable; daily-open alignment cannot be verified"})
             return result
         if len(today_candles) < 6:
-            result.update({"Signal": "NO DATA", "Reason": "At least seven completed 5-minute candles are required for both volume baselines"})
+            result.update({"Signal": "NO DATA", "Reason": "At least six completed 5-minute candles are required"})
             return result
-        recent = today_candles.iloc[-7:]
+        recent = today_candles.iloc[-6:]
         if not has_consecutive_bars(recent.index, 5):
             result.update({"Signal": "FILTERED", "Reason": "A 5-minute candle is missing in the setup/breakout sequence"})
             return result
