@@ -13,7 +13,7 @@ import streamlit.components.v1 as components
 from streamlit_autorefresh import st_autorefresh
 from dhan_data import get_dhan_client, get_dhan_history, get_mcx_live_quotes, get_mcx_front_contracts, get_mcx_history, get_index_history, get_all_index_quotes
 
-from scanner_logic import (detect_reversal_setup, confirm_immediate_breakout, fetch_constituent_safely, parse_constituents_csv, latest_common_timestamp, valid_stop_for_direction, confirm_pattern_volume, confirm_breakout_volume, validate_ohlcv, has_consecutive_bars, classify_breadth, MCX_RUPEES_PER_POINT_PER_LOT, calculate_mcx_position_size, validate_ohlc, classify_index_direction)
+from scanner_logic import (detect_reversal_setup, confirm_immediate_breakout, parse_constituents_csv, valid_stop_for_direction, confirm_pattern_volume, confirm_breakout_volume, validate_ohlcv, has_consecutive_bars, validate_ohlc)
 
 st.set_page_config(
     page_title="Indices + NSE + MCX Trading Signals",
@@ -374,8 +374,6 @@ except Exception as exc:
 nse_session_active = time(9, 0) <= now.time().replace(tzinfo=None) < time(16, 0)
 mcx_session_active = time(9, 0) <= now.time().replace(tzinfo=None) < time(21, 30)
 
-nifty = {"direction": "UNFILTERED", "reason": "Each stock uses its own price confirmation"}
-
 @st.cache_data(ttl=60, show_spinner=False)
 def load_all_index_quotes():
     return get_all_index_quotes()
@@ -560,7 +558,6 @@ def scan_mcx_contract(contract: dict) -> dict:
         "Expiry": str(contract["Expiry"]), "Signal": "NO SIGNAL", "Pattern": "—",
         "Timeframe": "5m", "Entry": None, "Stop Loss": None, "Target": None,
         "Signal Age (min)": None, "Volume vs avg prior 5x": None,
-        "₹ per point per lot": MCX_RUPEES_PER_POINT_PER_LOT.get(contract["Instrument"]),
         "Feed Status": "NO DATA", "Latest Completed Candle (IST)": None,
         "Reason": "No completed reversal pattern and immediate breakout",
     }
