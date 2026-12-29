@@ -13,7 +13,7 @@ import streamlit.components.v1 as components
 from streamlit_autorefresh import st_autorefresh
 from dhan_data import get_dhan_client, get_dhan_history, get_mcx_front_contracts, get_mcx_history, get_mcx_option_expiries, get_mcx_option_chain, get_mcx_option_metadata, get_mcx_option_history, get_index_history, get_all_index_quotes
 
-from scanner_logic import (detect_reversal_setup, parse_constituents_csv, valid_stop_for_direction, confirm_breakout_volume, validate_ohlcv, has_consecutive_bars, validate_ohlc, market_direction_allows_signal, aggregate_completed_15m_candles, select_mcx_option_contract, calculate_option_position_size, select_next_mcx_option_expiry)
+from scanner_logic import (detect_reversal_setup, parse_constituents_csv, valid_stop_for_direction, confirm_breakout_volume, validate_ohlcv, has_consecutive_bars, validate_ohlc, market_direction_allows_signal, aggregate_completed_15m_candles, select_mcx_option_contract, diagnose_mcx_option_rejections, calculate_option_position_size, select_next_mcx_option_expiry)
 
 st.set_page_config(
     page_title="Indices + NSE + MCX Trading Signals",
@@ -605,7 +605,9 @@ def scan_mcx_option_suggestion(spot_signal: dict) -> dict:
         chain = load_mcx_option_chain(str(spot_signal["Security ID"]), expiry)
         selection = select_mcx_option_contract(chain, spot_signal["Signal"])
         if selection is None:
-            result.update({"Status": "REJECTED", "Expiry": expiry, "Reason": "No ATM/ITM option passed liquidity, spread, Delta and Theta filters"})
+            diagnostics = diagnose_mcx_option_rejections(chain, spot_signal["Signal"])
+            detail = " · ".join(f"{name}: {count}" for name, count in diagnostics.items())
+            result.update({"Status": "REJECTED", "Expiry": expiry, "Reason": f"No contract passed filters. Candidate rejections — {detail}"})
             return result
         metadata = load_mcx_option_metadata(selection["security_id"])
         option_candles = load_mcx_option_history(selection["security_id"])
@@ -654,7 +656,7 @@ def scan_mcx_option_suggestion(spot_signal: dict) -> dict:
         })
         return result
     except Exception as exc:
-        result.update({"Status": "ERROR", "Reason": f"MCX option data unavailable: {type(exc).__name__}: {str(exc)[:150]}"})
+        result.update({"Status": "ERROR", "Reason": f"MCX option data unavailable for {spot_signal.get('Contract', 'unknown contract')} (security ID {spot_signal.get('Security ID', 'unknown')}, MCX_COMM): {type(exc).__name__}: {str(exc)[:150]}"})
         return result
 
 
