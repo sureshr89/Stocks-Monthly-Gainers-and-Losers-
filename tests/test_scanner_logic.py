@@ -6,6 +6,7 @@ from scanner_logic import (
     confirm_immediate_breakout,
     confirm_pattern_volume,
     confirm_breakout_volume,
+    confirm_either_volume,
     breakout_volume_ratio,
     validate_ohlcv,
     detect_reversal_setup,
@@ -124,6 +125,20 @@ class BreakoutTests(unittest.TestCase):
 
     def test_unknown_direction_never_confirms(self):
         self.assertFalse(confirm_immediate_breakout("HOLD", 110, 100, 90))
+
+class EitherVolumeConfirmationTests(unittest.TestCase):
+    def test_reversal_candle_volume_alone_is_sufficient(self):
+        self.assertTrue(confirm_either_volume(True, False))
+
+    def test_breakout_candle_volume_alone_is_sufficient(self):
+        self.assertTrue(confirm_either_volume(False, True))
+
+    def test_both_volume_confirmations_can_pass(self):
+        self.assertTrue(confirm_either_volume(True, True))
+
+    def test_signal_is_rejected_when_neither_candle_confirms_volume(self):
+        self.assertFalse(confirm_either_volume(False, False))
+
 
 class BreakoutVolumeTests(unittest.TestCase):
     def test_example_volume_ratio_passes(self):
