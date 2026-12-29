@@ -7,10 +7,10 @@ from io import StringIO
 
 
 def detect_reversal_setup(p3, p2, p1, pattern_bar):
-    """Return a confirmed candidate from four context candles and the pattern candle.
+    """Return a reversal candidate from four context candles and the completed pattern candle.
 
-    The caller must still validate pattern volume and the immediately following
-    breakout candle. Pattern definitions intentionally use OHLC bodies/wicks,
+    The caller validates only the reversal candle's volume where available.
+    No following candle is needed. Pattern definitions use OHLC bodies/wicks,
     trend context and explicit invalid-data guards.
     """
     def values(row):
