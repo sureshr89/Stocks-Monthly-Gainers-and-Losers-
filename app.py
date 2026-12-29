@@ -660,7 +660,7 @@ def scan_mcx_option_suggestion(spot_signal: dict) -> dict:
 
 def scan_mcx_contract(contract: dict) -> dict:
     now = datetime.now(IST)
-    result = {"Instrument": contract["Instrument"], "Contract": contract["Contract"], "Expiry": str(contract["Expiry"]),
+    result = {"Instrument": contract["Instrument"], "Contract": contract["Contract"], "Security ID": str(contract["Security ID"]), "Expiry": str(contract["Expiry"]),
         "Signal": "NO SIGNAL", "Pattern": "—", "Timeframe": "15m reversal only", "Entry": None, "Stop Loss": None,
         "Target": None, "Signal Age (min)": None, "Volume vs avg prior 5x": None, "Feed Status": "NO DATA",
         "Latest Completed Candle (IST)": None, "Reason": "No qualified completed 15-minute reversal pattern",
