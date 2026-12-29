@@ -1067,26 +1067,6 @@ if mcx_session_active:
                     unsafe_allow_html=True,
                 )
 
-        st.markdown('<div class="panel-heading panel-pink">🎯 &nbsp; MCX OPTIONS (CE/PE) SUGGESTIONS</div>', unsafe_allow_html=True)
-        st.caption("Underlying reversal sets direction · BUY CE for bullish / BUY PE for bearish · nearest expiry after today · liquid ATM/ITM contracts · ₹2,000 maximum planned risk")
-        option_suggestions = list(st.session_state.get("retained_mcx_option_signals", {}).values())
-        option_suggestions = sorted(option_suggestions, key=lambda item: pd.to_datetime(item.get("Signal Time (IST)"), format="%d %b %Y %H:%M", errors="coerce"), reverse=True)
-        if not option_suggestions:
-            st.info("No qualified MCX options suggestions right now. A completed underlying reversal signal is required.")
-        else:
-            st.caption(f"Showing {min(len(option_suggestions), 6)} latest MCX options suggestions")
-            for rank, suggestion in enumerate(option_suggestions[:6], start=1):
-                if suggestion.get("Status") == "READY":
-                    st.markdown(
-                        f'<div class="signal-buy"><div style="display:flex;justify-content:space-between;gap:8px"><b>#{rank} · {suggestion["Underlying"]} · BUY {suggestion["Option Contract"]}</b><b>READY</b></div>'
-                        f'<div style="font-size:11px;opacity:.78;margin:4px 0">Expiry {suggestion["Expiry"]} · ATM/ITM · Long option only</div>'
-                        f'<div style="display:flex;flex-wrap:wrap;gap:14px"><b>ENTRY ₹{suggestion["Entry"]:,.2f}</b><b>SL ₹{suggestion["Stop Loss"]:,.2f}</b><b>TARGET ₹{suggestion["Target"]:,.2f}</b><b>QTY {suggestion["Quantity"]:,} ({suggestion["Lots"]} lots)</b></div>'
-                        f'<div style="font-size:11px;margin-top:5px">Planned risk ₹{suggestion["Planned Risk (₹)"]:,.0f} · Premium outlay ₹{suggestion["Premium Outlay (₹)"]:,.0f} · Lot {suggestion["Lot Size"]}</div>'
-                        f'<div style="font-size:11px;margin-top:3px">Delta {suggestion["Delta"]} · Theta {suggestion["Theta"]} · IV {suggestion["IV"]}% · Volume {suggestion["Volume"]:,} · OI {suggestion["OI"]:,} · Spread {suggestion["Spread %"]}%</div></div>',
-                        unsafe_allow_html=True,
-                    )
-                else:
-                    st.warning(f'{suggestion.get("Underlying")}: {suggestion.get("Status")} · {suggestion.get("Reason")}')
 
     except Exception as exc:
         st.error(f"Dhan MCX live data unavailable: {type(exc).__name__}: {str(exc)[:220]}")
@@ -1095,6 +1075,34 @@ else:
     mcx_signals = sorted(st.session_state.get("retained_mcx_signals", {}).values(), key=lambda item: pd.to_datetime(item.get("Latest Completed Candle (IST)"), format="%d %b %Y %H:%M", errors="coerce"), reverse=True)[:6]
     st.markdown("#### MCX BUY / SELL SIGNALS")
     st.info("MCX scanner is outside its 09:00–21:30 IST operating window.")
+
+
+
+# Keep the MCX options panel visible even when the commodity market is closed
+# or the live feed temporarily fails. New suggestions are generated only by
+# the active-session scanner above; retained READY plans remain visible.
+st.markdown('<div class="panel-heading panel-pink">🎯 &nbsp; MCX OPTIONS (CE/PE) SUGGESTIONS</div>', unsafe_allow_html=True)
+st.caption("Underlying reversal sets direction · BUY CE for bullish / BUY PE for bearish · nearest expiry after today · liquid ATM/ITM contracts · ₹2,000 maximum planned risk per trade")
+option_suggestions = list(st.session_state.get("retained_mcx_option_signals", {}).values())
+option_suggestions = sorted(option_suggestions, key=lambda item: pd.to_datetime(item.get("Signal Time (IST)"), format="%d %b %Y %H:%M", errors="coerce"), reverse=True)
+if not mcx_session_active:
+    st.info("MCX market is outside its 09:00–21:30 IST scanning window. No new MCX options suggestions are generated now.")
+if not option_suggestions:
+    st.info("No retained MCX options suggestions yet. A completed underlying 15-minute reversal signal and valid option-chain data are required.")
+else:
+    st.caption(f"Showing {min(len(option_suggestions), 6)} latest MCX options suggestions")
+    for rank, suggestion in enumerate(option_suggestions[:6], start=1):
+        if suggestion.get("Status") == "READY":
+            st.markdown(
+                f'<div class="signal-buy"><div style="display:flex;justify-content:space-between;gap:8px"><b>#{rank} · {suggestion["Underlying"]} · BUY {suggestion["Option Contract"]}</b><b>READY</b></div>'
+                f'<div style="font-size:11px;opacity:.78;margin:4px 0">Expiry {suggestion["Expiry"]} · ATM/ITM · Long option only</div>'
+                f'<div style="display:flex;flex-wrap:wrap;gap:14px"><b>ENTRY ₹{suggestion["Entry"]:,.2f}</b><b>SL ₹{suggestion["Stop Loss"]:,.2f}</b><b>TARGET ₹{suggestion["Target"]:,.2f}</b><b>QTY {suggestion["Quantity"]:,} ({suggestion["Lots"]} lots)</b></div>'
+                f'<div style="font-size:11px;margin-top:5px">Planned risk ₹{suggestion["Planned Risk (₹)"]:,.0f} · Premium outlay ₹{suggestion["Premium Outlay (₹)"]:,.0f} · Lot {suggestion["Lot Size"]}</div>'
+                f'<div style="font-size:11px;margin-top:3px">Delta {suggestion["Delta"]} · Theta {suggestion["Theta"]} · IV {suggestion["IV"]}% · Volume {suggestion["Volume"]:,} · OI {suggestion["OI"]:,} · Spread {suggestion["Spread %"]}%</div></div>',
+                unsafe_allow_html=True,
+            )
+        else:
+            st.warning(f'{suggestion.get("Underlying")}: {suggestion.get("Status")} · {suggestion.get("Reason")}')
 
 
 
