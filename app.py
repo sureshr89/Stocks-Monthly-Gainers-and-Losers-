@@ -381,8 +381,19 @@ if time(9, 15) <= now.time().replace(tzinfo=None) < time(15, 30):
         index_quotes = load_all_index_quotes()
     except Exception as exc:
         index_quotes = {name: {"direction": "UNAVAILABLE", "reason": f"{type(exc).__name__}: {str(exc)[:120]}"} for name in INDEX_NAMES}
-    quote_cols = st.columns(5)
-    for col, index_name in zip(quote_cols, INDEX_NAMES):
+
+    # Responsive cards: five across on wide screens, two across on phones.
+    direction_cards = [
+        '<style>'
+        '.index-direction-grid{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:.65rem;align-items:stretch}'
+        '.index-direction-card{min-width:0;min-height:112px;padding:.8rem;border-radius:14px;overflow-wrap:anywhere}'
+        '.index-direction-name{font-size:.78rem;font-weight:800}'
+        '.index-direction-value{font-size:.9rem;margin:4px 0;font-weight:700}'
+        '.index-direction-details{font-size:.68rem;line-height:1.45;font-weight:500}'
+        '@media(max-width:768px){.index-direction-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:.5rem}.index-direction-card{min-height:104px;padding:.65rem}.index-direction-details{font-size:.64rem}}'
+        '</style><div class="index-direction-grid">'
+    ]
+    for index_name in INDEX_NAMES:
         quote = index_quotes.get(index_name, {"direction": "UNAVAILABLE"})
         direction = quote.get("direction", "UNAVAILABLE")
         card_class = "signal-buy" if direction == "BULLISH" else "signal-sell" if direction == "BEARISH" else "index-neutral"
@@ -394,13 +405,14 @@ if time(9, 15) <= now.time().replace(tzinfo=None) < time(15, 30):
             )
         else:
             details = quote.get("reason", "Direction unavailable")
-        col.markdown(
-            f'<div class="{card_class}" style="min-height:112px">'
-            f'<div style="font-size:.78rem;font-weight:800">{index_name}</div>'
-            f'<div style="font-size:.9rem;margin:4px 0">{direction}</div>'
-            f'<div style="font-size:.68rem;line-height:1.45;font-weight:500">{details}</div></div>',
-            unsafe_allow_html=True,
+        direction_cards.append(
+            f'<div class="{card_class} index-direction-card">'
+            f'<div class="index-direction-name">{index_name}</div>'
+            f'<div class="index-direction-value">{direction}</div>'
+            f'<div class="index-direction-details">{details}</div></div>'
         )
+    direction_cards.append('</div>')
+    st.markdown("".join(direction_cards), unsafe_allow_html=True)
 else:
     index_quotes = {name: {"direction": "OUTSIDE SESSION", "reason": "Index quote filter operates 09:15–15:30 IST"} for name in INDEX_NAMES}
     st.info("Index direction filter is outside its 09:15–15:30 IST operating window.")
