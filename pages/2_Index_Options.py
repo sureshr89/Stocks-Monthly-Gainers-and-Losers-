@@ -85,24 +85,15 @@ def load_option_chain(underlying_id: str, expiry: str) -> dict:
 
 
 @st.cache_data(ttl=60, show_spinner=False)
-def _bse_index_option_ids() -> set[str]:
-    """Return selected BSE index-option security IDs from the instrument master."""
-    master = _instrument_master()
-    if not {"SEM_SMST_SECURITY_ID", "SEM_EXM_EXCH_ID", "SEM_INSTRUMENT_NAME"}.issubset(master.columns):
-        return set()
-    rows = master[(master["SEM_EXM_EXCH_ID"].str.upper() == "BSE") & (master["SEM_INSTRUMENT_NAME"].str.upper() == "OPTIDX")]
-    return set(rows["SEM_SMST_SECURITY_ID"].astype(str))
-
-
 @st.cache_data(ttl=60, show_spinner=False)
-def load_option_candles(security_id: str) -> pd.DataFrame:
+def load_option_candles(security_id: str, index_name: str) -> pd.DataFrame:
     now = datetime.now(IST)
     start = now - pd.Timedelta(days=2)
     response = _post(
         "/charts/intraday",
         {
             "securityId": str(security_id),
-            "exchangeSegment": "BSE_FNO" if security_id in _bse_index_option_ids() else "NSE_FNO",
+            "exchangeSegment": "BSE_FNO" if index_name == "SENSEX" else "NSE_FNO",
             "instrument": "OPTIDX",
             "interval": "5",
             "oi": False,
@@ -241,7 +232,7 @@ def build_option_suggestion(index_name: str, spot_signal: dict) -> dict:
         output.update(Expiry=expiry, Reason="No ATM/ITM CE/PE passed the liquidity, spread, Delta and Theta filters")
         return output
     metadata = load_option_metadata(index_name, selection["security_id"], expiry, selection["strike"], selection["option_type"])
-    option_candles = load_option_candles(selection["security_id"])
+    option_candles = load_option_candles(selection["security_id"], index_name)
     signal_end = pd.Timestamp(spot_signal["Signal End"])
     if signal_end.tzinfo is None:
         signal_end = signal_end.tz_localize(IST)
