@@ -468,7 +468,13 @@ def filter_category(row: dict) -> str:
     reason = str(row.get("Reason", "")).lower()
     signal = str(row.get("Signal", ""))
     if signal == "NO DATA":
-        return "Insufficient candle data"
+        if any(token in reason for token in ("dhan", "http ", "rate limit", "request failed", "history unavailable")):
+            return "Dhan data request error"
+        if any(token in reason for token in ("need six", "at least five", "insufficient", "preceding completed")):
+            return "Insufficient candle data"
+        if any(token in reason for token in ("no usable", "no valid completed", "returned no")):
+            return "No candle data returned"
+        return "Data unavailable"
     if signal == "ERROR":
         return "Data request error"
     if "09:00 opening candle" in reason:
@@ -612,7 +618,7 @@ def scan_mcx_contract(contract: dict) -> dict:
             return result
         result.update({"Signal": direction, "Entry": round(entry, 2), "Stop Loss": round(float(stop), 2),
             "Target": round(entry + 2 * risk if direction == "BUY" else entry - 2 * risk, 2),
-            "Reason": f"{reason}; 15-minute reversal-candle volume confirmed; no confirmation candle required"})
+            "Reason": f"{reason}; 15-minute reversal-candle volume passed; reversal candle alone qualifies"})
         return result
     except Exception as exc:
         result.update({"Signal": "NO DATA", "Feed Status": "ERROR", "Reason": f"MCX Dhan history unavailable: {str(exc)[:160]}"})
