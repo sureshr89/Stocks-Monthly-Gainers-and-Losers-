@@ -85,6 +85,16 @@ def load_option_chain(underlying_id: str, expiry: str) -> dict:
 
 
 @st.cache_data(ttl=60, show_spinner=False)
+def _bse_index_option_ids() -> set[str]:
+    """Return selected BSE index-option security IDs from the instrument master."""
+    master = _instrument_master()
+    if not {"SEM_SMST_SECURITY_ID", "SEM_EXM_EXCH_ID", "SEM_INSTRUMENT_NAME"}.issubset(master.columns):
+        return set()
+    rows = master[(master["SEM_EXM_EXCH_ID"].str.upper() == "BSE") & (master["SEM_INSTRUMENT_NAME"].str.upper() == "OPTIDX")]
+    return set(rows["SEM_SMST_SECURITY_ID"].astype(str))
+
+
+@st.cache_data(ttl=60, show_spinner=False)
 def load_option_candles(security_id: str) -> pd.DataFrame:
     now = datetime.now(IST)
     start = now - pd.Timedelta(days=2)
@@ -92,7 +102,7 @@ def load_option_candles(security_id: str) -> pd.DataFrame:
         "/charts/intraday",
         {
             "securityId": str(security_id),
-            "exchangeSegment": "NSE_FNO",
+            "exchangeSegment": "BSE_FNO" if security_id in _bse_index_option_ids() else "NSE_FNO",
             "instrument": "OPTIDX",
             "interval": "5",
             "oi": False,
@@ -120,7 +130,7 @@ def load_option_candles(security_id: str) -> pd.DataFrame:
 
 
 @st.cache_data(ttl=300, show_spinner=False)
-def load_option_metadata(security_id: str, expiry: str, strike: float, option_type: str) -> dict:
+def load_option_metadata(index_name: str, security_id: str, expiry: str, strike: float, option_type: str) -> dict:
     master = _instrument_master()
     required = {
         "SEM_SMST_SECURITY_ID", "SEM_EXM_EXCH_ID", "SEM_INSTRUMENT_NAME",
@@ -132,7 +142,7 @@ def load_option_metadata(security_id: str, expiry: str, strike: float, option_ty
     expiry_dates = pd.to_datetime(master["SEM_EXPIRY_DATE"], errors="coerce").dt.date
     strikes = pd.to_numeric(master["SEM_STRIKE_PRICE"], errors="coerce")
     matches = master[
-        (master["SEM_EXM_EXCH_ID"].str.upper() == "NSE")
+        (master["SEM_EXM_EXCH_ID"].str.upper() == ("BSE" if index_name == "SENSEX" else "NSE"))
         & (master["SEM_INSTRUMENT_NAME"].str.upper() == "OPTIDX")
         & (master["SEM_SMST_SECURITY_ID"].astype(str) == str(security_id))
         & (expiry_dates.astype(str) == str(expiry))
@@ -163,7 +173,11 @@ def scan_spot_signal(index_name: str, market_direction: str) -> dict:
     if not (time(9, 15) <= now.time().replace(tzinfo=None) < time(15, 30)):
         result.update(Signal="OUTSIDE SESSION", Reason="NSE index session is 09:15–15:30 IST")
         return result
-    candles = load_spot_candles(index_name)
+    try:
+        candles = load_spot_candles(index_name)
+    except Exception as exc:
+        result.update(Signal="NO DATA", Reason=f"Spot history error: {type(exc).__name__}: {str(exc)[:140]}")
+        return result
     if candles.empty:
         result.update(Signal="NO DATA", Reason="No valid completed 5-minute spot candles")
         return result
@@ -226,7 +240,7 @@ def build_option_suggestion(index_name: str, spot_signal: dict) -> dict:
     if selection is None:
         output.update(Expiry=expiry, Reason="No ATM/ITM CE/PE passed the liquidity, spread, Delta and Theta filters")
         return output
-    metadata = load_option_metadata(selection["security_id"], expiry, selection["strike"], selection["option_type"])
+    metadata = load_option_metadata(index_name, selection["security_id"], expiry, selection["strike"], selection["option_type"])
     option_candles = load_option_candles(selection["security_id"])
     signal_end = pd.Timestamp(spot_signal["Signal End"])
     if signal_end.tzinfo is None:
