@@ -354,6 +354,22 @@ st.markdown(
     unsafe_allow_html=True,
 )
 st.markdown('<h1 class="brand-title">MARKET PULSE <span style="color:#38bdf8">·</span> NSE + MCX</h1>', unsafe_allow_html=True)
+
+st.markdown(
+    """
+    <style>
+    .god-blessing-top {
+      margin: 8px 0 12px; padding: 11px 12px;
+      text-align: center; border: 1px solid rgba(242,198,109,.5);
+      border-radius: 10px; background: rgba(242,198,109,.08);
+      color: var(--text-color); font-size: 14px; font-weight: 750;
+      line-height: 1.45;
+    }
+    </style>
+    <div class="god-blessing-top">🙏✨ May God bless me with wisdom, protect my capital, guide my decisions &amp; lead me to disciplined, successful trading. 📈🪷</div>
+    """,
+    unsafe_allow_html=True,
+)
 st.caption("Dhan market data · Index, NSE stock and MCX 5-minute signals")
 
 st_autorefresh(interval=60_000, key="nifty50_reversal_refresh")
@@ -818,16 +834,19 @@ st.markdown(
     .mobile-god-blessing { display: none; }
     @media (max-width: 640px) {
       .mobile-god-blessing {
-        display: block; position: fixed; left: 0; right: 0; bottom: 0;
-        z-index: 999; padding: 10px 8px calc(10px + env(safe-area-inset-bottom));
-        text-align: center; background: var(--secondary-background-color);
-        color: var(--text-color); border-top: 1px solid rgba(242,198,109,.45);
-        font-size: 13px; font-weight: 700; letter-spacing: .01em;
+        display: block; position: fixed; left: 6px; right: 6px;
+        bottom: calc(76px + env(safe-area-inset-bottom));
+        z-index: 9999; padding: 9px 5px;
+        text-align: center; white-space: nowrap; overflow: hidden;
+        background: var(--secondary-background-color);
+        color: var(--text-color); border: 1px solid rgba(242,198,109,.55);
+        border-radius: 9px; font-size: clamp(10px, 2.6vw, 12px);
+        font-weight: 750; letter-spacing: 0;
       }
-      .block-container { padding-bottom: 4.2rem !important; }
+      .block-container { padding-bottom: 5.5rem !important; }
     }
     </style>
-    <div class="mobile-god-blessing">🙏 God bless you with wisdom, discipline and success in your trading journey. 🙏</div>
+    <div class="mobile-god-blessing">🙏 God bless you with wisdom, discipline &amp; success. 🙏</div>
     """,
     unsafe_allow_html=True,
 )
