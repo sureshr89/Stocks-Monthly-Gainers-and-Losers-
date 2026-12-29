@@ -183,14 +183,14 @@ def scan_stock(name: str, symbol: str, nifty_direction: str = "UNAVAILABLE") -> 
             "Stock": name, "Symbol": symbol, "Signal Name": "—", "Signal": "OUTSIDE SESSION",
             "Signal Time (IST)": "—", "Detected At (IST)": detected_at.strftime("%d %b %Y %H:%M:%S"),
             "Signal Age (min)": None, "Entry": None, "Stop Loss": None, "Exit / Target (1:2)": None,
-            "Position Size (shares)": 0, "Planned Risk (₹)": 0.0, "Volume vs avg prior 5x": None, "LTP": None, "Today Open": None, "Today Open": None,
+            "Position Size (shares)": 0, "Planned Risk (₹)": 0.0, "Volume vs avg prior 5x": None, "LTP": None, "Today Open": None,
             "Reason": "NSE scanner window is 09:00–16:00 IST",
         }
     base = {
         "Stock": name, "Symbol": symbol, "Signal Name": "—", "Signal": "NO SIGNAL",
         "Signal Time (IST)": "—", "Detected At (IST)": detected_at.strftime("%d %b %Y %H:%M:%S"),
         "Signal Age (min)": None, "Entry": None, "Stop Loss": None, "Exit / Target (1:2)": None,
-        "Position Size (shares)": 0, "Planned Risk (₹)": 0.0, "Volume vs avg prior 5x": None, "LTP": None,
+        "Position Size (shares)": 0, "Planned Risk (₹)": 0.0, "Volume vs avg prior 5x": None, "LTP": None, "Today Open": None,
         "Reason": "No reversal pattern followed by a confirmed next-candle breakout",
         "Pattern Candle (IST)": None, "Pattern OHLC": None, "Confirmation Candle (IST)": None, "Confirmation OHLC": None, "Pattern Volume OK": None, "Breakout Volume OK": None, "Pattern Volume vs prior 5x": None,
     }
@@ -205,6 +205,12 @@ def scan_stock(name: str, symbol: str, nifty_direction: str = "UNAVAILABLE") -> 
         # the prior session. All seven bars used by both volume baselines, pattern/trend lookback and
         # immediate breakout must belong to today's IST session.
         today = datetime.now(IST).date()
+        # Populate live open/LTP on every scan, not only when a fresh signal
+        # forms, so previously retained cards can recover missing fields.
+        today_candles = candles[[ts.date() == today for ts in candles.index]].copy()
+        if not today_candles.empty and today_candles.index[0].time().replace(tzinfo=None) == time(9, 15):
+            base['Today Open'] = float(today_candles['Open'].iloc[0])
+            base['LTP'] = float(today_candles['Close'].iloc[-1])
         required_session_bars = candles.iloc[-7:]
         if not has_consecutive_bars(required_session_bars.index, 5):
             base["Signal"] = "FILTERED"
@@ -260,7 +266,6 @@ def scan_stock(name: str, symbol: str, nifty_direction: str = "UNAVAILABLE") -> 
 
         # Use the first completed 5-minute candle of this stock's current IST session.
         today = datetime.now(IST).date()
-        today_candles = candles[[ts.date() == today for ts in candles.index]].copy()
         if today_candles.empty:
             base["Signal"] = "FILTERED"
             base["Reason"] = f"{pattern} breakout rejected: today's stock opening candle is unavailable"
@@ -270,7 +275,6 @@ def scan_stock(name: str, symbol: str, nifty_direction: str = "UNAVAILABLE") -> 
             base["Reason"] = f"{pattern} breakout rejected: the 09:15 NSE opening candle is missing"
             return base
         stock_today_open = float(today_candles["Open"].iloc[0])
-        base["Today Open"] = stock_today_open
         open_ok = breakout_close > stock_today_open if direction == "BUY" else breakout_close < stock_today_open
         if not open_ok:
             base["Signal"] = "FILTERED"
