@@ -707,6 +707,40 @@ else:
     st.info("MCX scanner is outside its 09:00–21:30 IST operating window.")
 
 
+
+# Unified candle diagnostics for every scanner segment. This table makes it
+# possible to compare the exact Dhan pattern/confirmation candles with a broker chart.
+diagnostic_rows = []
+for segment, rows, instrument_key, pattern_key, confirmation_key in [
+    ("NSE STOCK", result.to_dict("records"), "Symbol", "Signal Name", "Confirmation Candle (IST)"),
+    ("NSE INDEX", index_rows, "Index", "Pattern", "Confirmation Candle (IST)"),
+    ("MCX", locals().get("mcx_rows", []), "Contract", "Pattern", "Breakout Candle (IST)"),
+]:
+    for row in rows:
+        pattern_time = row.get("Pattern Candle (IST)")
+        if not pattern_time:
+            continue
+        diagnostic_rows.append({
+            "Segment": segment,
+            "Instrument": row.get(instrument_key),
+            "Pattern": row.get(pattern_key, row.get("Pattern", "—")),
+            "Pattern Candle (IST)": pattern_time,
+            "Pattern OHLC": row.get("Pattern OHLC"),
+            "Confirmation Candle (IST)": row.get(confirmation_key),
+            "Confirmation OHLC": row.get("Confirmation OHLC", row.get("Breakout OHLC")),
+            "Pattern Volume OK": row.get("Pattern Volume OK"),
+            "Breakout Volume OK": row.get("Breakout Volume OK"),
+            "Result": row.get("Signal"),
+            "Reason": row.get("Reason"),
+        })
+with st.expander("Candle diagnostics · NSE stocks, indices and MCX", expanded=False):
+    if diagnostic_rows:
+        st.dataframe(pd.DataFrame(diagnostic_rows), use_container_width=True, hide_index=True)
+    else:
+        st.caption("No complete pattern/confirmation candle pair is available yet.")
+
+
+
 # Optional browser sound alert when a genuinely new qualified NSE or MCX signal appears.
 nse_sound_ids = [
     f'NSE|{row["Symbol"]}|{row["Signal"]}|{row["Signal Time (IST)"]}'
