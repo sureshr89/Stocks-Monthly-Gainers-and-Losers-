@@ -57,13 +57,15 @@ def detect_reversal_setup(p3, p2, p1, pattern_bar):
     first_body = abs(c2 - o2)
     middle_body = body1
     morning_star = (
-        c2 < o2 and first_body > 0 and middle_body <= 0.5 * first_body
-        and min(o1, c1) < c2 and bullish and bodyp > middle_body
+        prior_downtrend and c2 < o2 and first_body > 0
+        and middle_body <= 0.5 * first_body
+        and bullish and bodyp > middle_body
         and cp > (o2 + c2) / 2
     )
     evening_star = (
-        c2 > o2 and first_body > 0 and middle_body <= 0.5 * first_body
-        and max(o1, c1) > c2 and bearish and bodyp > middle_body
+        prior_uptrend and c2 > o2 and first_body > 0
+        and middle_body <= 0.5 * first_body
+        and bearish and bodyp > middle_body
         and cp < (o2 + c2) / 2
     )
 
@@ -133,8 +135,11 @@ def confirm_pattern_volume(p2, p1, pattern_bar, pattern_name):
         key_volume, comparison_volume = float(key_volume), float(comparison_volume)
     except (TypeError, ValueError):
         return False
-    return (pd.notna(key_volume) and pd.notna(comparison_volume)
-            and key_volume > comparison_volume and comparison_volume >= 0)
+    return (
+        math.isfinite(key_volume) and math.isfinite(comparison_volume)
+        and key_volume >= 0 and comparison_volume >= 0
+        and key_volume > comparison_volume
+    )
 
 
 def breakout_volume_ratio(prior_volumes, breakout_volume):
@@ -172,11 +177,20 @@ def market_direction_allows_signal(signal_direction, market_direction):
     return ((signal_direction == "BUY" and market_direction == "BULLISH") or (signal_direction == "SELL" and market_direction == "BEARISH"))
 
 def confirm_immediate_breakout(direction, breakout_close, pattern_close):
-    """Confirm only when the next completed candle closes beyond the reversal candle close."""
+    """Confirm only when the next completed candle closes strictly beyond the reversal candle close.
+
+    Invalid, missing, non-finite or non-positive prices fail closed.
+    """
+    try:
+        breakout_close, pattern_close = float(breakout_close), float(pattern_close)
+    except (TypeError, ValueError, OverflowError):
+        return False
+    if not all(math.isfinite(value) and value > 0 for value in (breakout_close, pattern_close)):
+        return False
     if direction == "BUY":
-        return float(breakout_close) > float(pattern_close)
+        return breakout_close > pattern_close
     if direction == "SELL":
-        return float(breakout_close) < float(pattern_close)
+        return breakout_close < pattern_close
     return False
 
 
@@ -263,16 +277,16 @@ def validate_ohlc(frame):
 
 
 
-def classify_index_direction(ltp, day_open, previous_close):
-    """Require LTP to agree with both today's open and previous close."""
+def classify_index_direction(ltp, day_open):
+    """Classify direction using LTP versus today's session open only."""
     try:
-        ltp, day_open, previous_close = map(float, (ltp, day_open, previous_close))
+        ltp, day_open = map(float, (ltp, day_open))
     except (TypeError, ValueError):
         return "UNAVAILABLE"
-    if not all(math.isfinite(value) and value > 0 for value in (ltp, day_open, previous_close)):
+    if not all(math.isfinite(value) and value > 0 for value in (ltp, day_open)):
         return "UNAVAILABLE"
-    if ltp > day_open and ltp > previous_close:
+    if ltp > day_open:
         return "BULLISH"
-    if ltp < day_open and ltp < previous_close:
+    if ltp < day_open:
         return "BEARISH"
     return "MIXED"
