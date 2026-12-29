@@ -303,6 +303,47 @@ st.markdown(
       [data-testid="stMetricValue"] { font-size: 1rem; }
       .signal-buy, .signal-sell { padding: 8px; overflow-wrap: anywhere; }
     }
+    .panel-heading { color:#fff; font-size:1.18rem; font-weight:850; line-height:1.3; padding:.62rem .9rem; margin:.95rem 0 .35rem; border-radius:13px 13px 8px 8px; border:1px solid rgba(255,255,255,.3); box-shadow:0 4px 15px rgba(0,0,0,.22); }
+    .panel-blue { background:linear-gradient(100deg,#1d62d1,#082b68); border-color:#438cff; }
+    .panel-purple { background:linear-gradient(100deg,#7028d7,#32106f); border-color:#a66aff; }
+    .panel-gold { background:linear-gradient(100deg,#a66a08,#493008); border-color:#e9b92f; }
+    .panel-pink { background:linear-gradient(100deg,#a51a89,#4b0d58); border-color:#ed52d2; }
+    .stApp { background:radial-gradient(ellipse at 50% -12%,#102b58 0%,#061329 42%,#020817 100%); }
+    [data-testid="stHeader"] { background:rgba(2,8,23,.82); }
+    .block-container { max-width:1580px; padding:1rem clamp(.7rem,2.2vw,2rem) 1.2rem; }
+    [data-testid="stVerticalBlock"] { gap:.58rem; }
+    [data-testid="stMetric"] { background:linear-gradient(145deg,rgba(0,70,52,.78),rgba(0,27,28,.92)); border:1px solid #16c784; border-radius:16px; padding:13px 14px; box-shadow:0 5px 18px rgba(0,0,0,.2); }
+    [data-testid="stMetricLabel"] { color:#d9f8ed !important; font-size:.82rem; font-weight:800; }
+    [data-testid="stMetricValue"] { color:#fff !important; font-size:clamp(1.15rem,2vw,1.8rem); font-weight:850; }
+    h2,h3,h4,[data-testid="stHeading"] h2,[data-testid="stHeading"] h3,[data-testid="stHeading"] h4 { color:#f8fbff !important; font-size:1.22rem !important; font-weight:850 !important; letter-spacing:-.02em; margin:1rem 0 .28rem !important; padding:.58rem .85rem !important; border:1px solid rgba(106,165,255,.72); border-radius:13px; background:linear-gradient(100deg,#174da5,#09265a 72%,#071a3a); box-shadow:0 4px 14px rgba(0,0,0,.22); }
+    [data-testid="stMarkdownContainer"],[data-testid="stMarkdownContainer"] p,[data-testid="stCaptionContainer"],p,li,label { color:#e4edff; }
+    [data-testid="stCaptionContainer"] { color:#bdcce4 !important; opacity:.9; }
+    [data-testid="stDataFrame"],[data-testid="stTable"] { border:1px solid rgba(83,151,255,.65); border-radius:12px; overflow:hidden; }
+    [data-testid="stAlert"] { background:rgba(13,35,69,.82); border:1px solid rgba(112,160,230,.5); border-radius:12px; }
+    .signal-buy,.signal-sell { border-radius:14px; padding:13px 15px; margin:8px 0; color:#f8fbff !important; box-shadow:0 5px 16px rgba(0,0,0,.22); }
+    .signal-buy { border:1.5px solid #17d977; background:linear-gradient(110deg,rgba(0,83,55,.96),rgba(0,34,34,.96)); }
+    .signal-sell { border:1.5px solid #ff5a62; background:linear-gradient(110deg,rgba(111,18,34,.96),rgba(42,10,28,.96)); }
+    .index-neutral { border:1px solid #7284a7; background:linear-gradient(110deg,#182c4e,#0a1931); color:#eaf1ff; border-radius:14px; padding:12px; }
+    .index-direction-card { min-height:124px !important; display:flex; flex-direction:column; justify-content:center; text-align:center; border-radius:15px !important; }
+    .devotional-header { grid-template-columns:minmax(88px,150px) minmax(0,1fr) minmax(88px,150px); gap:clamp(.4rem,2vw,1.2rem); padding:.35rem .35rem .8rem; border-bottom:1px solid rgba(243,195,91,.4); }
+    .devotional-header img { height:clamp(100px,13vw,170px); }
+    .devotional-header .brand-title { font-size:clamp(1.45rem,3vw,2.5rem) !important; line-height:1.18 !important; }
+    .god-blessing-top { background:linear-gradient(100deg,rgba(66,38,10,.55),rgba(25,26,58,.7),rgba(66,38,10,.55)) !important; border-color:rgba(244,190,75,.65) !important; border-radius:14px !important; }
+    .stButton > button { border-radius:11px; font-weight:750; }
+    @media(max-width:768px) {
+      .block-container { padding:.5rem .55rem .8rem; }
+      .devotional-header { grid-template-columns:64px minmax(0,1fr) 64px; gap:.3rem; }
+      .devotional-header img { height:78px; }
+      .devotional-header .brand-title { font-size:clamp(1rem,4.4vw,1.35rem) !important; line-height:1.18 !important; }
+      h2,h3,h4,[data-testid="stHeading"] h2,[data-testid="stHeading"] h3,[data-testid="stHeading"] h4 { font-size:1rem !important; padding:.5rem .65rem !important; }
+      [data-testid="stMetric"] { padding:8px 7px; border-radius:12px; }
+      [data-testid="stMetricLabel"] { font-size:.68rem; }
+      [data-testid="stMetricValue"] { font-size:1.02rem; }
+      .index-direction-grid { grid-template-columns:repeat(2,minmax(0,1fr)) !important; }
+      .index-direction-card { min-height:105px !important; }
+      .signal-buy,.signal-sell { padding:9px 10px; overflow-wrap:anywhere; }
+      .panel-heading { font-size:1rem; padding:.52rem .65rem; }
+    }
     </style>
     """,
     unsafe_allow_html=True,
@@ -375,7 +416,7 @@ def load_all_index_quotes():
     return get_all_index_quotes()
 
 
-st.subheader("📊 INDEX · LIVE DIRECTION FILTER")
+st.markdown('<div class="panel-heading panel-blue">📊 &nbsp; LIVE INDEX DIRECTION</div>', unsafe_allow_html=True)
 st.caption("Live LTP versus today’s open · BULLISH above open · BEARISH below open")
 if time(9, 15) <= now.time().replace(tzinfo=None) < time(15, 30):
     try:
@@ -420,7 +461,7 @@ else:
 
 # Index spot signals are directional references for manual options decisions;
 # entry/SL/target are index points, not option-premium prices.
-st.subheader("📊 INDICES · OPTIONS UNDERLYINGS")
+st.markdown('<div class="panel-heading panel-blue">📈 &nbsp; NSE SPOT INDEX SIGNALS</div>', unsafe_allow_html=True)
 st.caption("NIFTY 50 · BANK NIFTY · SENSEX · FINNIFTY · MIDCPNIFTY")
 st.caption("5-minute reversal candle · daily-open alignment · no spot-volume filter · 1:2 risk/reward · latest 6 signals")
 index_rows = [scan_index(name, index_quotes.get(name, {}).get("direction", "UNAVAILABLE")) for name in INDEX_NAMES]
@@ -526,7 +567,7 @@ def render_filter_summary(rows: list[dict]) -> None:
     ))
 
 
-st.subheader("🇮🇳 NSE · NIFTY 50")
+st.markdown('<div class="panel-heading panel-blue">🇮🇳 &nbsp; NSE STOCK SIGNALS</div>', unsafe_allow_html=True)
 st.caption("Latest 6 qualified signals · retained until a newer qualified reversal replaces the instrument’s signal")
 st.caption("5-minute reversal candle · volume above 1.75× prior-five average · NIFTY direction and stock daily-open alignment")
 if top_signals.empty:
@@ -852,7 +893,7 @@ def scan_mcx_contract(contract: dict) -> dict:
         return result
 
 
-st.subheader("🟠 MCX · COMMODITIES")
+st.markdown('<div class="panel-heading panel-gold">🪙 &nbsp; MCX COMMODITIES</div>', unsafe_allow_html=True)
 st.caption("15-minute reversal candle · volume above 1.75× prior-five average · structure-based stop · 1:2 risk/reward")
 
 
@@ -914,7 +955,7 @@ if mcx_session_active:
             if candidate["Signal"] in ("BUY", "SELL"):
                 st.session_state.retained_mcx_signals[candidate["Contract"]] = candidate
         mcx_signals = sorted(st.session_state.retained_mcx_signals.values(), key=lambda item: pd.to_datetime(item.get("Latest Completed Candle (IST)"), format="%d %b %Y %H:%M", errors="coerce"), reverse=True)
-        st.markdown("#### 🟠 MCX · FUTURES SIGNALS")
+        st.markdown('<div class="panel-heading panel-gold">📈 &nbsp; MCX FUTURES SIGNALS</div>', unsafe_allow_html=True)
         if not mcx_signals:
             st.info("No qualified MCX 15-minute reversal-candle signals right now.")
 
@@ -935,7 +976,7 @@ if mcx_session_active:
                     unsafe_allow_html=True,
                 )
 
-        st.markdown("#### 🟠 MCX · OPTIONS BUY SUGGESTIONS")
+        st.markdown('<div class="panel-heading panel-pink">🎯 &nbsp; MCX OPTIONS (CE/PE) SUGGESTIONS</div>', unsafe_allow_html=True)
         st.caption("Underlying reversal sets direction · BUY CE for bullish / BUY PE for bearish · nearest expiry after today · liquid ATM/ITM contracts · ₹2,000 maximum planned risk")
         option_suggestions = list(st.session_state.get("retained_mcx_option_signals", {}).values())
         option_suggestions = sorted(option_suggestions, key=lambda item: pd.to_datetime(item.get("Signal Time (IST)"), format="%d %b %Y %H:%M", errors="coerce"), reverse=True)
@@ -967,7 +1008,7 @@ else:
 
 
 # INDEX OPTIONS · separate panel matching the MCX options suggestion cards.
-st.subheader("📊 INDICES · OPTIONS BUY SUGGESTIONS")
+st.markdown('<div class="panel-heading panel-purple">🎯 &nbsp; INDEX OPTIONS (CE/PE) SUGGESTIONS</div>', unsafe_allow_html=True)
 st.caption("Qualified 5-minute index reversal sets direction · BUY CE for bullish / BUY PE for bearish · liquid ATM/ITM contracts · premium entry, structural SL and 1:2 target · ₹2,000 maximum planned risk")
 if "retained_index_option_signals" not in st.session_state:
     st.session_state.retained_index_option_signals = {}
