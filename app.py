@@ -593,15 +593,10 @@ def scan_mcx_option_suggestion(spot_signal: dict) -> dict:
     try:
         expiries = load_mcx_option_expiries(str(spot_signal["Security ID"]))
         today = datetime.now(IST).date()
-        eligible = []
-        for expiry_value in expiries:
-            expiry_date = pd.to_datetime(expiry_value, errors="coerce")
-            if pd.notna(expiry_date) and expiry_date.date() >= today + pd.Timedelta(days=7):
-                eligible.append((expiry_date.date(), str(expiry_value)))
-        if not eligible:
-            result.update({"Status": "REJECTED", "Reason": "No listed MCX option expiry has at least 7 calendar days remaining"})
+        expiry = select_next_mcx_option_expiry(expiries, today)
+        if expiry is None:
+            result.update({"Status": "REJECTED", "Reason": "No listed MCX option expiry remains after today"})
             return result
-        expiry = min(eligible)[1]
         chain = load_mcx_option_chain(str(spot_signal["Security ID"]), expiry)
         selection = select_mcx_option_contract(chain, spot_signal["Signal"])
         if selection is None:
@@ -802,7 +797,7 @@ if mcx_session_active:
                 )
 
         st.markdown("#### MCX OPTIONS SUGGESTIONS · ₹2,000 MAX PLANNED RISK")
-        st.caption("Spot reversal supplies direction · next available expiry at least 7 days away · liquid ATM/ITM options · option-candle levels · no orders placed")
+        st.caption("Spot reversal supplies direction · nearest available expiry after today · liquid ATM/ITM options · option-candle levels · no orders placed")
         option_suggestions = list(st.session_state.get("retained_mcx_option_signals", {}).values())
         option_suggestions = sorted(option_suggestions, key=lambda item: pd.to_datetime(item.get("Signal Time (IST)"), format="%d %b %Y %H:%M", errors="coerce"), reverse=True)
         if not option_suggestions:
