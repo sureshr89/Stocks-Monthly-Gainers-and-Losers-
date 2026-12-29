@@ -354,6 +354,22 @@ st.markdown(
     unsafe_allow_html=True,
 )
 st.markdown('<h1 class="brand-title">MARKET PULSE <span style="color:#38bdf8">·</span> NSE + MCX</h1>', unsafe_allow_html=True)
+
+st.markdown(
+    """
+    <style>
+    .god-blessing-top {
+      margin: 8px 0 12px; padding: 11px 12px;
+      text-align: center; border: 1px solid rgba(242,198,109,.5);
+      border-radius: 10px; background: rgba(242,198,109,.08);
+      color: var(--text-color); font-size: 14px; font-weight: 750;
+      line-height: 1.45;
+    }
+    </style>
+    <div class="god-blessing-top">🙏✨ May God bless me with wisdom, protect my capital, guide my decisions &amp; lead me to disciplined, successful trading. 📈🪷</div>
+    """,
+    unsafe_allow_html=True,
+)
 st.caption("Dhan market data · Index, NSE stock and MCX 5-minute signals")
 
 st_autorefresh(interval=60_000, key="nifty50_reversal_refresh")
