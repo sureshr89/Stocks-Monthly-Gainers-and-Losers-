@@ -26,7 +26,7 @@ class NSETimeframePolicyTests(unittest.TestCase):
         confirmation = pattern + pd.Timedelta(minutes=5)
         bars = pd.date_range("2026-12-29 10:00", periods=6, freq="1min", tz="Asia/Kolkata")
         self.assertEqual(confirmation, bars[5])
-        self.assertNotEqual(confirmation, bars[4] + pd.Timedelta(minutes=1))
+        self.assertEqual(confirmation, bars[4] + pd.Timedelta(minutes=1))
 
     def test_stock_volume_checks_use_independent_timeframe_baselines(self):
         from scanner_logic import confirm_breakout_volume, confirm_either_volume
