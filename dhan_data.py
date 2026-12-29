@@ -224,6 +224,99 @@ def get_mcx_history(security_id, interval="5", days=5):
 
 
 
+_OPTION_CHAIN_LOCK = threading.Lock()
+_LAST_OPTION_CHAIN_REQUEST_AT = 0.0
+_OPTION_CHAIN_MIN_INTERVAL_SECONDS = 3.05
+
+
+def _option_chain_post(path, payload):
+    """Respect Dhan's one-unique-option-chain-request-per-three-seconds limit."""
+    global _LAST_OPTION_CHAIN_REQUEST_AT
+    with _OPTION_CHAIN_LOCK:
+        wait_for = _OPTION_CHAIN_MIN_INTERVAL_SECONDS - (time.monotonic() - _LAST_OPTION_CHAIN_REQUEST_AT)
+        if wait_for > 0:
+            time.sleep(wait_for)
+        try:
+            return _post(path, payload)
+        finally:
+            _LAST_OPTION_CHAIN_REQUEST_AT = time.monotonic()
+
+
+def get_mcx_option_expiries(underlying_security_id):
+    """Return Dhan-listed MCX option expiries for the selected FUTCOM underlying."""
+    response = _option_chain_post(
+        "/optionchain/expirylist",
+        {"UnderlyingScrip": int(underlying_security_id), "UnderlyingSeg": "MCX_COMM"},
+    )
+    data = response.get("data", [])
+    if not isinstance(data, list):
+        raise RuntimeError("Dhan MCX option expiry response has an unexpected format")
+    return sorted(str(value) for value in data)
+
+
+def get_mcx_option_chain(underlying_security_id, expiry):
+    """Return live MCX option chain including Greeks, OI, volume and bid/ask."""
+    response = _option_chain_post(
+        "/optionchain",
+        {"UnderlyingScrip": int(underlying_security_id), "UnderlyingSeg": "MCX_COMM", "Expiry": str(expiry)},
+    )
+    data = response.get("data", response)
+    if not isinstance(data, dict) or not isinstance(data.get("oc"), dict):
+        raise RuntimeError("Dhan MCX option-chain response has no strike data")
+    return data
+
+
+def get_mcx_option_metadata(security_id):
+    """Resolve an active MCX OPTFUT contract's lot size and trading symbol."""
+    frame = _instrument_master().copy()
+    matches = frame[
+        (frame["SEM_EXM_EXCH_ID"].str.upper() == "MCX")
+        & (frame["SEM_INSTRUMENT_NAME"].str.upper() == "OPTFUT")
+        & (frame["SEM_SMST_SECURITY_ID"].astype(str) == str(security_id))
+    ]
+    if len(matches) != 1:
+        raise RuntimeError(f"Expected one MCX OPTFUT instrument-master match for {security_id}; found {len(matches)}")
+    row = matches.iloc[0]
+    lot_size = int(float(row["SEM_LOT_UNITS"]))
+    if lot_size <= 0:
+        raise RuntimeError("Dhan instrument master returned an invalid MCX option lot size")
+    return {
+        "Security ID": str(row["SEM_SMST_SECURITY_ID"]),
+        "Contract": str(row["SEM_TRADING_SYMBOL"]),
+        "Lot Size": lot_size,
+        "Tick Size": float(row.get("SEM_TICK_SIZE") or 0.01),
+    }
+
+
+def get_mcx_option_history(security_id, interval="5", days=2):
+    """Fetch intraday OHLCV for an active MCX OPTFUT option contract."""
+    if str(interval) not in {"1", "5", "15", "25", "60"}:
+        raise ValueError("Unsupported Dhan MCX option candle interval")
+    now = datetime.now(IST)
+    start = now - timedelta(days=max(1, min(int(days), 5)))
+    payload = {
+        "securityId": str(security_id), "exchangeSegment": "MCX_COMM",
+        "instrument": "OPTFUT", "interval": str(interval), "oi": False,
+        "fromDate": start.strftime("%Y-%m-%d %H:%M:%S"),
+        "toDate": now.strftime("%Y-%m-%d %H:%M:%S"),
+    }
+    response = _post("/charts/intraday", payload)
+    data = response.get("data", response)
+    if not isinstance(data, dict) or not data.get("timestamp"):
+        return pd.DataFrame(columns=["Open", "High", "Low", "Close", "Volume"])
+    keys = ("open", "high", "low", "close", "volume", "timestamp")
+    if any(key not in data for key in keys):
+        raise RuntimeError("Dhan MCX option intraday response is missing OHLCV fields")
+    frame = pd.DataFrame({
+        "Open": data["open"], "High": data["high"], "Low": data["low"],
+        "Close": data["close"], "Volume": data["volume"],
+    })
+    ts = pd.to_datetime(pd.to_numeric(data["timestamp"], errors="coerce"), unit="s", utc=True)
+    frame.index = ts.tz_convert(IST)
+    frame.index.name = "Timestamp"
+    return frame.sort_index()
+
+
 INDEX_SECURITY_IDS = {
     "NIFTY 50": "13",
     "BANK NIFTY": "25",

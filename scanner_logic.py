@@ -151,6 +151,89 @@ def confirm_breakout_volume(prior_volumes, breakout_volume, minimum_multiple=1.7
     return ratio is not None and ratio > minimum_multiple, ratio
 
 
+def select_mcx_option_contract(chain, spot_direction):
+    """Rank liquid ATM/ITM MCX options; expiry eligibility is checked by caller."""
+    if not isinstance(chain, dict) or not isinstance(chain.get("oc"), dict):
+        return None
+    try:
+        underlying = float(chain.get("last_price"))
+    except (TypeError, ValueError):
+        return None
+    if not math.isfinite(underlying) or underlying <= 0:
+        return None
+    option_type = "CE" if spot_direction == "BUY" else "PE" if spot_direction == "SELL" else None
+    if option_type is None:
+        return None
+    candidates = []
+    for strike_text, sides in chain["oc"].items():
+        try:
+            strike = float(strike_text)
+        except (TypeError, ValueError):
+            continue
+        if option_type == "CE" and strike > underlying:
+            continue
+        if option_type == "PE" and strike < underlying:
+            continue
+        if abs(strike - underlying) / underlying > 0.02:
+            continue
+        option = (sides or {}).get(option_type.lower())
+        if not isinstance(option, dict):
+            continue
+        greeks = option.get("greeks") or {}
+        try:
+            premium = float(option.get("last_price"))
+            bid = float(option.get("top_bid_price"))
+            ask = float(option.get("top_ask_price"))
+            volume, oi = int(option.get("volume") or 0), int(option.get("oi") or 0)
+            bid_qty = int(option.get("top_bid_quantity") or 0)
+            ask_qty = int(option.get("top_ask_quantity") or 0)
+            delta, theta = float(greeks.get("delta")), float(greeks.get("theta"))
+            iv = float(option.get("implied_volatility"))
+            security_id = str(option.get("security_id") or "")
+        except (TypeError, ValueError):
+            continue
+        if not all(math.isfinite(v) for v in (premium, bid, ask, delta, theta, iv)):
+            continue
+        if not security_id or premium <= 0 or bid <= 0 or ask < bid:
+            continue
+        if volume <= 0 or oi <= 0 or bid_qty <= 0 or ask_qty <= 0:
+            continue
+        spread_pct = (ask - bid) / ((ask + bid) / 2) * 100
+        decay_pct = abs(theta) / premium * 100
+        if spread_pct > 2.0 or decay_pct > 2.0:
+            continue
+        if option_type == "CE" and not (0.50 <= delta <= 0.80):
+            continue
+        if option_type == "PE" and not (-0.80 <= delta <= -0.50):
+            continue
+        score = (
+            abs(abs(delta) - 0.65) * 3.0 + decay_pct * 1.5
+            + spread_pct * 1.5 + iv * 0.01
+            - math.log1p(volume) * 0.08 - math.log1p(oi) * 0.04
+        )
+        candidates.append({
+            "security_id": security_id, "strike": strike, "option_type": option_type,
+            "delta": delta, "theta": theta, "iv": iv, "volume": volume,
+            "oi": oi, "spread_pct": spread_pct, "score": score,
+        })
+    return min(candidates, key=lambda item: item["score"]) if candidates else None
+
+
+def calculate_option_position_size(entry, stop, lot_size, risk_budget=2000):
+    """Return whole lots, quantity and one-lot planned risk under a fixed risk budget."""
+    try:
+        entry, stop, lot_size, risk_budget = map(float, (entry, stop, lot_size, risk_budget))
+    except (TypeError, ValueError):
+        return 0, 0, None
+    if not all(math.isfinite(v) for v in (entry, stop, lot_size, risk_budget)):
+        return 0, 0, None
+    if entry <= stop or lot_size <= 0 or risk_budget <= 0:
+        return 0, 0, None
+    one_lot_risk = (entry - stop) * lot_size
+    lots = int(risk_budget // one_lot_risk) if one_lot_risk > 0 else 0
+    return lots, lots * int(lot_size), one_lot_risk
+
+
 def market_direction_allows_signal(signal_direction, market_direction):
     """Allow stock signals only when they agree with the NIFTY 50 direction."""
     return ((signal_direction == "BUY" and market_direction == "BULLISH") or (signal_direction == "SELL" and market_direction == "BEARISH"))

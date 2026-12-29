@@ -11,9 +11,9 @@ import requests
 import streamlit as st
 import streamlit.components.v1 as components
 from streamlit_autorefresh import st_autorefresh
-from dhan_data import get_dhan_client, get_dhan_history, get_mcx_front_contracts, get_mcx_history, get_index_history, get_all_index_quotes
+from dhan_data import get_dhan_client, get_dhan_history, get_mcx_front_contracts, get_mcx_history, get_mcx_option_expiries, get_mcx_option_chain, get_mcx_option_metadata, get_mcx_option_history, get_index_history, get_all_index_quotes
 
-from scanner_logic import (detect_reversal_setup, parse_constituents_csv, valid_stop_for_direction, confirm_breakout_volume, validate_ohlcv, has_consecutive_bars, validate_ohlc, market_direction_allows_signal, aggregate_completed_15m_candles)
+from scanner_logic import (detect_reversal_setup, parse_constituents_csv, valid_stop_for_direction, confirm_breakout_volume, validate_ohlcv, has_consecutive_bars, validate_ohlc, market_direction_allows_signal, aggregate_completed_15m_candles, select_mcx_option_contract, calculate_option_position_size)
 
 st.set_page_config(
     page_title="Indices + NSE + MCX Trading Signals",
@@ -555,9 +555,112 @@ def load_mcx_history(security_id: str):
     return completed_mcx_candles(get_mcx_history(security_id, interval="5", days=5))
 
 
+@st.cache_data(ttl=300, show_spinner=False)
+def load_mcx_option_expiries(underlying_security_id: str):
+    return get_mcx_option_expiries(underlying_security_id)
+
+
+@st.cache_data(ttl=60, show_spinner=False)
+def load_mcx_option_chain(underlying_security_id: str, expiry: str):
+    return get_mcx_option_chain(underlying_security_id, expiry)
+
+
+@st.cache_data(ttl=60, show_spinner=False)
+def load_mcx_option_metadata(security_id: str):
+    return get_mcx_option_metadata(security_id)
+
+
+@st.cache_data(ttl=60, show_spinner=False)
+def load_mcx_option_history(security_id: str):
+    return completed_mcx_candles(get_mcx_option_history(security_id, interval="5", days=2))
+
+
+def scan_mcx_option_suggestion(spot_signal: dict) -> dict:
+    """Use MCX futures signal for direction and option candles for trade levels."""
+    result = {
+        "Underlying": spot_signal.get("Instrument"), "Spot Contract": spot_signal.get("Contract"),
+        "Spot Signal": spot_signal.get("Signal"), "Status": "NOT AVAILABLE",
+        "Option Type": "CE" if spot_signal.get("Signal") == "BUY" else "PE",
+        "Expiry": None, "Option Contract": None, "Security ID": None, "Strike": None,
+        "Entry": None, "Stop Loss": None, "Target": None, "Lot Size": None,
+        "Lots": 0, "Quantity": 0, "Planned Risk (₹)": None, "Premium Outlay (₹)": None,
+        "Delta": None, "Theta": None, "IV": None, "Volume": None, "OI": None,
+        "Spread %": None, "Signal Time (IST)": spot_signal.get("Latest Completed Candle (IST)"),
+        "Reason": "Waiting for a qualified MCX underlying signal",
+    }
+    if spot_signal.get("Signal") not in ("BUY", "SELL"):
+        return result
+    try:
+        expiries = load_mcx_option_expiries(str(spot_signal["Security ID"]))
+        today = datetime.now(IST).date()
+        eligible = []
+        for expiry_value in expiries:
+            expiry_date = pd.to_datetime(expiry_value, errors="coerce")
+            if pd.notna(expiry_date) and expiry_date.date() >= today + pd.Timedelta(days=7):
+                eligible.append((expiry_date.date(), str(expiry_value)))
+        if not eligible:
+            result.update({"Status": "REJECTED", "Reason": "No listed MCX option expiry has at least 7 calendar days remaining"})
+            return result
+        expiry = min(eligible)[1]
+        chain = load_mcx_option_chain(str(spot_signal["Security ID"]), expiry)
+        selection = select_mcx_option_contract(chain, spot_signal["Signal"])
+        if selection is None:
+            result.update({"Status": "REJECTED", "Expiry": expiry, "Reason": "No ATM/ITM option passed liquidity, spread, Delta and Theta filters"})
+            return result
+        metadata = load_mcx_option_metadata(selection["security_id"])
+        option_candles = load_mcx_option_history(selection["security_id"])
+        if option_candles is None or option_candles.empty:
+            result.update({"Status": "REJECTED", "Expiry": expiry, "Option Contract": metadata["Contract"], "Reason": "No completed 5-minute candles returned for selected MCX option"})
+            return result
+        signal_end = pd.to_datetime(spot_signal["Latest Completed Candle (IST)"])
+        signal_end = signal_end.tz_localize(IST) if signal_end.tzinfo is None else signal_end.tz_convert(IST)
+        eligible_candles = option_candles[(option_candles.index + pd.Timedelta(minutes=5)) <= signal_end]
+        if eligible_candles.empty:
+            result.update({"Status": "REJECTED", "Expiry": expiry, "Option Contract": metadata["Contract"], "Reason": "No completed option candle exists at or before spot signal completion"})
+            return result
+        latest_end = eligible_candles.index[-1] + pd.Timedelta(minutes=5)
+        if latest_end < signal_end - pd.Timedelta(minutes=10):
+            result.update({"Status": "REJECTED", "Expiry": expiry, "Option Contract": metadata["Contract"], "Reason": "Option candle data is more than 10 minutes stale at spot signal time"})
+            return result
+        recent = eligible_candles.tail(3)
+        entry = float(eligible_candles["Close"].iloc[-1])
+        stop = float(recent["Low"].min())
+        if not valid_stop_for_direction("BUY", entry, stop):
+            result.update({"Status": "REJECTED", "Expiry": expiry, "Option Contract": metadata["Contract"], "Reason": "Last three option candles do not provide a valid structural low below entry"})
+            return result
+        lot_size = int(metadata["Lot Size"])
+        lots, quantity, one_lot_risk = calculate_option_position_size(entry, stop, lot_size, 2000)
+        if lots < 1:
+            result.update({
+                "Status": "REJECTED", "Expiry": expiry, "Option Contract": metadata["Contract"],
+                "Entry": round(entry, 2), "Stop Loss": round(stop, 2), "Lot Size": lot_size,
+                "Planned Risk (₹)": round(one_lot_risk, 2),
+                "Reason": f"One lot risks ₹{one_lot_risk:,.2f}, above the ₹2,000 MCX risk budget",
+            })
+            return result
+        risk_per_unit = entry - stop
+        result.update({
+            "Status": "READY", "Expiry": expiry, "Option Contract": metadata["Contract"],
+            "Security ID": selection["security_id"], "Strike": selection["strike"],
+            "Entry": round(entry, 2), "Stop Loss": round(stop, 2),
+            "Target": round(entry + 2 * risk_per_unit, 2), "Lot Size": lot_size,
+            "Lots": lots, "Quantity": quantity,
+            "Planned Risk (₹)": round(risk_per_unit * quantity, 2),
+            "Premium Outlay (₹)": round(entry * quantity, 2),
+            "Delta": round(selection["delta"], 3), "Theta": round(selection["theta"], 3),
+            "IV": round(selection["iv"], 2), "Volume": selection["volume"],
+            "OI": selection["oi"], "Spread %": round(selection["spread_pct"], 2),
+            "Reason": "Spot signal sets CE/PE direction; option candles up to signal time set entry, structural SL and 1:2 target",
+        })
+        return result
+    except Exception as exc:
+        result.update({"Status": "ERROR", "Reason": f"MCX option data unavailable: {type(exc).__name__}: {str(exc)[:150]}"})
+        return result
+
+
 def scan_mcx_contract(contract: dict) -> dict:
     now = datetime.now(IST)
-    result = {"Instrument": contract["Instrument"], "Contract": contract["Contract"], "Expiry": str(contract["Expiry"]),
+    result = {"Instrument": contract["Instrument"], "Contract": contract["Contract"], "Security ID": str(contract["Security ID"]), "Expiry": str(contract["Expiry"]),
         "Signal": "NO SIGNAL", "Pattern": "—", "Timeframe": "15m reversal only", "Entry": None, "Stop Loss": None,
         "Target": None, "Signal Age (min)": None, "Volume vs avg prior 5x": None, "Feed Status": "NO DATA",
         "Latest Completed Candle (IST)": None, "Reason": "No qualified completed 15-minute reversal pattern",
@@ -661,6 +764,13 @@ if mcx_session_active:
         if error_count and connected_count == 0:
             examples = [row["Reason"] for row in mcx_rows if row.get("Feed Status") == "ERROR"][:2]
             st.caption("Feed error: " + " · ".join(examples))
+        if "retained_mcx_option_signals" not in st.session_state:
+            st.session_state.retained_mcx_option_signals = {}
+        for candidate in mcx_rows:
+            if candidate.get("Signal") in ("BUY", "SELL"):
+                option_key = f'{candidate["Contract"]}|{candidate["Signal"]}|{candidate.get("Latest Completed Candle (IST)")}'
+                if option_key not in st.session_state.retained_mcx_option_signals:
+                    st.session_state.retained_mcx_option_signals[option_key] = scan_mcx_option_suggestion(candidate)
         if "retained_mcx_signals" not in st.session_state:
             st.session_state.retained_mcx_signals = {}
         for candidate in mcx_rows:
@@ -690,6 +800,33 @@ if mcx_session_active:
                     f'<div style="font-size:11px;margin-top:4px">Reversal volume {signal["Volume vs avg prior 5x"]:.2f}× · {signal["Pattern Candle (IST)"]} IST</div></div>',
                     unsafe_allow_html=True,
                 )
+
+        st.markdown("#### MCX OPTIONS SUGGESTIONS · ₹2,000 MAX PLANNED RISK")
+        st.caption("Spot reversal supplies direction · next available expiry at least 7 days away · liquid ATM/ITM options · option-candle levels · no orders placed")
+        option_suggestions = list(st.session_state.get("retained_mcx_option_signals", {}).values())
+        option_suggestions = sorted(option_suggestions, key=lambda item: pd.to_datetime(item.get("Signal Time (IST)"), format="%d %b %Y %H:%M", errors="coerce"), reverse=True)
+        if not option_suggestions:
+            st.caption("No options suggestions yet. A qualified MCX underlying reversal is required.")
+        else:
+            for suggestion in option_suggestions[:6]:
+                if suggestion.get("Status") == "READY":
+                    st.markdown(f'**{suggestion["Underlying"]} · BUY {suggest["Option Contract"]}** · expiry {suggest["Expiry"]}')
+                    c1, c2, c3, c4 = st.columns(4)
+                    c1.metric("Indicative entry", f'₹{suggestion["Entry"]:,.2f}')
+                    c2.metric("Stop-loss", f'₹{suggestion["Stop Loss"]:,.2f}')
+                    c3.metric("Target (1:2)", f'₹{suggestion["Target"]:,.2f}')
+                    c4.metric("Quantity", f'{suggestion["Quantity"]:,} ({suggestion["Lots"]} lots)')
+                    st.caption(
+                        f'₹{suggestion["Planned Risk (₹)"]:,.0f} planned risk · '
+                        f'₹{suggestion["Premium Outlay (₹)"]:,.0f} estimated premium outlay · '
+                        f'Lot {suggestion["Lot Size"]} · Delta {suggestion["Delta"]} · '
+                        f'Theta {suggestion["Theta"]} · IV {suggestion["IV"]}% · '
+                        f'Volume {suggestion["Volume"]:,} · OI {suggestion["OI"]:,} · '
+                        f'Spread {suggestion["Spread %"]}%'
+                    )
+                else:
+                    st.warning(f'{suggestion.get("Underlying")}: {suggestion.get("Status")} · {suggestion.get("Reason")}')
+
     except Exception as exc:
         st.error(f"Dhan MCX live data unavailable: {type(exc).__name__}: {str(exc)[:220]}")
         st.caption("The MCX panel retries automatically. NSE scanning continues independently.")
