@@ -975,6 +975,60 @@ def render_filter_summary(rows: list[dict]) -> None:
 
 
 
+# Scan NIFTY 50 stocks after rendering MCX panels so a slow NSE scan cannot hide MCX.
+with ThreadPoolExecutor(max_workers=8) as executor:
+    rows = list(executor.map(
+        lambda item: scan_stock(item[0], item[1], index_quotes.get("NIFTY 50", {}).get("direction", "UNAVAILABLE")),
+        STOCKS,
+    ))
+result = pd.DataFrame(rows)
+
+# Keep the latest qualified reversal-candle signal per stock until a fresh one replaces it.
+if "retained_signals" not in st.session_state:
+    st.session_state.retained_signals = []
+nifty_direction = index_quotes.get("NIFTY 50", {}).get("direction", "UNAVAILABLE")
+retained_by_symbol = {item["Symbol"]: item for item in st.session_state.retained_signals if market_direction_allows_signal(item.get("Signal", ""), nifty_direction)}
+for _, candidate in result.iterrows():
+    symbol = candidate["Symbol"]
+    if symbol in retained_by_symbol:
+        for field in ("Today Open", "LTP"):
+            if pd.notna(candidate.get(field)):
+                retained_by_symbol[symbol][field] = candidate[field]
+    if candidate["Signal"] in ("BUY", "SELL"):
+        retained_by_symbol[symbol] = candidate.to_dict()
+st.session_state.retained_signals = sorted(retained_by_symbol.values(), key=lambda item: pd.to_datetime(item.get("Signal Time (IST)"), format="%d %b %Y %H:%M:%S", errors="coerce"), reverse=True)
+top_signals = pd.DataFrame(st.session_state.retained_signals)
+if top_signals.empty:
+    top_signals = pd.DataFrame(columns=result.columns.tolist())
+
+
+st.markdown('<div class="panel-heading panel-blue">🇮🇳 &nbsp; NSE STOCK SIGNALS</div>', unsafe_allow_html=True)
+st.caption("Latest 6 qualified signals · retained until a newer qualified reversal replaces the instrument’s signal")
+st.caption("5-minute reversal candle · volume above 1.75× prior-five average · NIFTY direction and stock daily-open alignment · ₹1,000 maximum planned loss per trade")
+if top_signals.empty:
+    st.info("No qualified NSE 5-minute reversal-candle signals right now.")
+    render_filter_summary(result.to_dict("records"))
+else:
+    st.caption(f"Showing {min(len(top_signals), 6)} latest NIFTY 50 stock signals")
+    for rank, (_, signal) in enumerate(top_signals.head(6).iterrows(), start=1):
+        is_buy = signal["Signal"] == "BUY"
+        css_class = "signal-buy" if is_buy else "signal-sell"
+        display_signal = "BUY" if is_buy else "SELL"
+        op, px = signal.get("Today Open"), signal.get("LTP")
+        move = (px - op) if op is not None and px is not None else None
+        move_line = f'Today open: ₹{move:+,.2f} ({move / op * 100:+.2f}%)' if move is not None and op else 'Today open movement unavailable'
+        st.markdown(
+            f'<div class="{css_class}"><div style="display:flex;justify-content:space-between;gap:8px"><b>#{rank} · {signal["Stock"]} ({signal["Symbol"]})</b><b>{display_signal}</b></div>'
+            f'<div style="font-size:11px;opacity:.78;margin:4px 0">{signal["Signal Name"]} · {signal["Signal Time (IST)"]}</div>'
+            f'<div style="font-size:11px;font-weight:700">{move_line}</div>'
+            f'<div style="display:flex;flex-wrap:wrap;gap:14px"><b>ENTRY ₹{signal["Entry"]:,.2f}</b><b>SL ₹{signal["Stop Loss"]:,.2f}</b><b>TARGET ₹{signal["Exit / Target (1:2)"]:,.2f}</b></div>'
+            f'<div style="font-size:11px;margin-top:4px">QTY {int(signal["Position Size (shares)"])} shares · Planned risk ₹{signal["Planned Risk (₹)"]:,.0f} · Reversal vol {signal["Volume vs avg prior 5x"]:.2f}× · Age {signal["Signal Age (min)"]:.1f} min</div></div>',
+            unsafe_allow_html=True,
+        )
+
+
+
+
 mindset_title, mindset_message, mindset_practice = get_daily_trader_mindset()
 mindset_date = datetime.now(IST).strftime("%d %b %Y")
 st.markdown(
@@ -987,42 +1041,7 @@ st.markdown(
     unsafe_allow_html=True,
 )
 
-# Rotate a traditional Lakshmi/Ganesha mantra by IST calendar day.
-# The same mantra remains visible throughout each local day.
-daily_mantras = [
-    ("श्री महालक्ष्मी मंत्र", "ॐ श्रीं महालक्ष्म्यै नमः", "Om Shreem Mahalakshmyai Namah", "A prayer to Goddess Lakshmi for prosperity, steadiness and wellbeing."),
-    ("गणेश बीज मंत्र", "ॐ गं गणपतये नमः", "Om Gam Ganapataye Namah", "A prayer to Lord Ganesha for wisdom and the removal of obstacles."),
-    ("लक्ष्मी मंत्र", "ॐ ह्रीं श्रीं लक्ष्मीभ्यो नमः", "Om Hreem Shreem Lakshmibhyo Namah", "A traditional prayer invoking Lakshmi's grace and abundance."),
-    ("गणेश प्रार्थना", "वक्रतुण्ड महाकाय सूर्यकोटि समप्रभ । निर्विघ्नं कुरु मे देव सर्वकार्येषु सर्वदा ॥", "Vakratunda Mahakaya…", "A prayer for clarity and an obstacle-free path."),
-    ("महालक्ष्मी प्रार्थना", "नमस्तेऽस्तु महामाये श्रीपीठे सुरपूजिते । शङ्खचक्रगदाहस्ते महालक्ष्मि नमोऽस्तुते ॥", "Namastestu Mahamaye…", "A traditional salutation to Mahalakshmi."),
-    ("गणेश गायत्री मंत्र", "ॐ एकदन्ताय विद्महे वक्रतुण्डाय धीमहि । तन्नो दन्तिः प्रचोदयात् ॥", "Om Ekadantaya Vidmahe…", "A prayer for discernment, focus and right understanding."),
-    ("लक्ष्मी बीज मंत्र", "ॐ श्रीं नमः", "Om Shreem Namah", "A short devotional invocation to Lakshmi."),
-    ("गणेश मंत्र", "ॐ श्री गणेशाय नमः", "Om Shri Ganeshaya Namah", "A respectful invocation to Lord Ganesha before beginning work."),
-    ("धन-समृद्धि प्रार्थना", "ॐ महालक्ष्म्यै च विद्महे विष्णुपत्न्यै च धीमहि । तन्नो लक्ष्मीः प्रचोदयात् ॥", "Om Mahalakshmyai Cha Vidmahe…", "A Lakshmi prayer for prosperity guided by wisdom."),
-    ("गणेश मंगलाचरण", "गजाननं भूतगणादि सेवितं कपित्थजम्बूफलचारुभक्षणम् । उमासुतं शोकविनाशकारकं नमामि विघ्नेश्वरपादपङ्कजम् ॥", "Gajananam Bhutaganadi…", "A traditional salutation to Ganesha, the remover of obstacles."),
-    ("लक्ष्मी नमस्कार", "ॐ आद्यलक्ष्म्यै नमः", "Om Adya Lakshmyai Namah", "A devotional salutation to Adi Lakshmi."),
-    ("गणेश नमस्कार", "ॐ विघ्नेश्वराय नमः", "Om Vighneshwaraya Namah", "A prayer to the Lord who helps overcome obstacles."),
-    ("धनलक्ष्मी प्रार्थना", "ॐ धनलक्ष्म्यै नमः", "Om Dhanalakshmyai Namah", "A devotional salutation to Dhana Lakshmi."),
-    ("सिद्धि विनायक मंत्र", "ॐ सिद्धिविनायकाय नमः", "Om Siddhivinayakaya Namah", "A prayer for success through right effort and good judgement."),
-]
-day_number = datetime.now(IST).timetuple().tm_yday
-mantra_name, mantra_script, mantra_transliteration, mantra_meaning = daily_mantras[(day_number - 1) % len(daily_mantras)]
-st.markdown(
-    f"""
-    <div style="text-align:center; padding:24px 12px 34px; margin-top:12px; border-top:1px solid rgba(160,160,160,.18);">
-      <div style="font-size:27px; line-height:1.5;">🙏 🪷</div>
-      <div style="font-size:12px; color:#A8A8A8; letter-spacing:.08em; margin-top:5px;">TODAY'S DEVOTIONAL MANTRA · {now.strftime('%d %b %Y')}</div>
-      <div style="font-size:17px; font-weight:700; color:#F2C66D; margin-top:10px;">{mantra_name}</div>
-      <div style="font-size:20px; line-height:1.8; font-weight:600; margin:8px auto; max-width:850px;">{mantra_script}</div>
-      <div style="font-size:13px; color:#A8A8A8; margin-top:5px;">{mantra_transliteration}</div>
-      <div style="font-size:13px; color:var(--text-color); opacity:.85; margin:9px auto 0; max-width:700px;">{mantra_meaning}</div>
-      <div style="font-size:14px; color:#A8A8A8; margin-top:12px;">शुभ लाभ • श्री गणेशाय नमः • श्री महालक्ष्म्यै नमः 🙏</div>
-      <div style="font-size:15px; line-height:1.7; font-weight:600; color:#F2C66D; margin:14px auto 0; max-width:760px;">{wealth_prayer}</div>
-      <div style="font-size:11px; color:#A8A8A8; margin-top:10px;">For devotion and positive focus; trading outcomes depend on risk management and market conditions.</div>
-    </div>
-    """,
-    unsafe_allow_html=True,
-)
+
 
 st.markdown('<div class="panel-heading panel-gold">🪙 &nbsp; MCX COMMODITIES</div>', unsafe_allow_html=True)
 st.caption("15-minute reversal candle · volume above 1.75× prior-five average · structure-based stop · 1:2 risk/reward · ₹2,000 maximum planned loss per trade")
@@ -1146,56 +1165,6 @@ else:
 
 
 
-# Scan NIFTY 50 stocks after rendering MCX panels so a slow NSE scan cannot hide MCX.
-with ThreadPoolExecutor(max_workers=8) as executor:
-    rows = list(executor.map(
-        lambda item: scan_stock(item[0], item[1], index_quotes.get("NIFTY 50", {}).get("direction", "UNAVAILABLE")),
-        STOCKS,
-    ))
-result = pd.DataFrame(rows)
-
-# Keep the latest qualified reversal-candle signal per stock until a fresh one replaces it.
-if "retained_signals" not in st.session_state:
-    st.session_state.retained_signals = []
-nifty_direction = index_quotes.get("NIFTY 50", {}).get("direction", "UNAVAILABLE")
-retained_by_symbol = {item["Symbol"]: item for item in st.session_state.retained_signals if market_direction_allows_signal(item.get("Signal", ""), nifty_direction)}
-for _, candidate in result.iterrows():
-    symbol = candidate["Symbol"]
-    if symbol in retained_by_symbol:
-        for field in ("Today Open", "LTP"):
-            if pd.notna(candidate.get(field)):
-                retained_by_symbol[symbol][field] = candidate[field]
-    if candidate["Signal"] in ("BUY", "SELL"):
-        retained_by_symbol[symbol] = candidate.to_dict()
-st.session_state.retained_signals = sorted(retained_by_symbol.values(), key=lambda item: pd.to_datetime(item.get("Signal Time (IST)"), format="%d %b %Y %H:%M:%S", errors="coerce"), reverse=True)
-top_signals = pd.DataFrame(st.session_state.retained_signals)
-if top_signals.empty:
-    top_signals = pd.DataFrame(columns=result.columns.tolist())
-
-
-st.markdown('<div class="panel-heading panel-blue">🇮🇳 &nbsp; NSE STOCK SIGNALS</div>', unsafe_allow_html=True)
-st.caption("Latest 6 qualified signals · retained until a newer qualified reversal replaces the instrument’s signal")
-st.caption("5-minute reversal candle · volume above 1.75× prior-five average · NIFTY direction and stock daily-open alignment · ₹1,000 maximum planned loss per trade")
-if top_signals.empty:
-    st.info("No qualified NSE 5-minute reversal-candle signals right now.")
-    render_filter_summary(result.to_dict("records"))
-else:
-    st.caption(f"Showing {min(len(top_signals), 6)} latest NIFTY 50 stock signals")
-    for rank, (_, signal) in enumerate(top_signals.head(6).iterrows(), start=1):
-        is_buy = signal["Signal"] == "BUY"
-        css_class = "signal-buy" if is_buy else "signal-sell"
-        display_signal = "BUY" if is_buy else "SELL"
-        op, px = signal.get("Today Open"), signal.get("LTP")
-        move = (px - op) if op is not None and px is not None else None
-        move_line = f'Today open: ₹{move:+,.2f} ({move / op * 100:+.2f}%)' if move is not None and op else 'Today open movement unavailable'
-        st.markdown(
-            f'<div class="{css_class}"><div style="display:flex;justify-content:space-between;gap:8px"><b>#{rank} · {signal["Stock"]} ({signal["Symbol"]})</b><b>{display_signal}</b></div>'
-            f'<div style="font-size:11px;opacity:.78;margin:4px 0">{signal["Signal Name"]} · {signal["Signal Time (IST)"]}</div>'
-            f'<div style="font-size:11px;font-weight:700">{move_line}</div>'
-            f'<div style="display:flex;flex-wrap:wrap;gap:14px"><b>ENTRY ₹{signal["Entry"]:,.2f}</b><b>SL ₹{signal["Stop Loss"]:,.2f}</b><b>TARGET ₹{signal["Exit / Target (1:2)"]:,.2f}</b></div>'
-            f'<div style="font-size:11px;margin-top:4px">QTY {int(signal["Position Size (shares)"])} shares · Planned risk ₹{signal["Planned Risk (₹)"]:,.0f} · Reversal vol {signal["Volume vs avg prior 5x"]:.2f}× · Age {signal["Signal Age (min)"]:.1f} min</div></div>',
-            unsafe_allow_html=True,
-        )
 
 
 # Unified diagnostics show the exact Dhan reversal candle for broker-chart comparison.
@@ -1305,3 +1274,40 @@ sound_html = f"""
 components.html(sound_html, height=55)
 
 st.caption("Verify every setup with your broker before trading. Risk can exceed the planned amount due to gaps, slippage and charges.")
+
+# Rotate a traditional Lakshmi/Ganesha mantra by IST calendar day.
+# The same mantra remains visible throughout each local day.
+daily_mantras = [
+    ("श्री महालक्ष्मी मंत्र", "ॐ श्रीं महालक्ष्म्यै नमः", "Om Shreem Mahalakshmyai Namah", "A prayer to Goddess Lakshmi for prosperity, steadiness and wellbeing."),
+    ("गणेश बीज मंत्र", "ॐ गं गणपतये नमः", "Om Gam Ganapataye Namah", "A prayer to Lord Ganesha for wisdom and the removal of obstacles."),
+    ("लक्ष्मी मंत्र", "ॐ ह्रीं श्रीं लक्ष्मीभ्यो नमः", "Om Hreem Shreem Lakshmibhyo Namah", "A traditional prayer invoking Lakshmi's grace and abundance."),
+    ("गणेश प्रार्थना", "वक्रतुण्ड महाकाय सूर्यकोटि समप्रभ । निर्विघ्नं कुरु मे देव सर्वकार्येषु सर्वदा ॥", "Vakratunda Mahakaya…", "A prayer for clarity and an obstacle-free path."),
+    ("महालक्ष्मी प्रार्थना", "नमस्तेऽस्तु महामाये श्रीपीठे सुरपूजिते । शङ्खचक्रगदाहस्ते महालक्ष्मि नमोऽस्तुते ॥", "Namastestu Mahamaye…", "A traditional salutation to Mahalakshmi."),
+    ("गणेश गायत्री मंत्र", "ॐ एकदन्ताय विद्महे वक्रतुण्डाय धीमहि । तन्नो दन्तिः प्रचोदयात् ॥", "Om Ekadantaya Vidmahe…", "A prayer for discernment, focus and right understanding."),
+    ("लक्ष्मी बीज मंत्र", "ॐ श्रीं नमः", "Om Shreem Namah", "A short devotional invocation to Lakshmi."),
+    ("गणेश मंत्र", "ॐ श्री गणेशाय नमः", "Om Shri Ganeshaya Namah", "A respectful invocation to Lord Ganesha before beginning work."),
+    ("धन-समृद्धि प्रार्थना", "ॐ महालक्ष्म्यै च विद्महे विष्णुपत्न्यै च धीमहि । तन्नो लक्ष्मीः प्रचोदयात् ॥", "Om Mahalakshmyai Cha Vidmahe…", "A Lakshmi prayer for prosperity guided by wisdom."),
+    ("गणेश मंगलाचरण", "गजाननं भूतगणादि सेवितं कपित्थजम्बूफलचारुभक्षणम् । उमासुतं शोकविनाशकारकं नमामि विघ्नेश्वरपादपङ्कजम् ॥", "Gajananam Bhutaganadi…", "A traditional salutation to Ganesha, the remover of obstacles."),
+    ("लक्ष्मी नमस्कार", "ॐ आद्यलक्ष्म्यै नमः", "Om Adya Lakshmyai Namah", "A devotional salutation to Adi Lakshmi."),
+    ("गणेश नमस्कार", "ॐ विघ्नेश्वराय नमः", "Om Vighneshwaraya Namah", "A prayer to the Lord who helps overcome obstacles."),
+    ("धनलक्ष्मी प्रार्थना", "ॐ धनलक्ष्म्यै नमः", "Om Dhanalakshmyai Namah", "A devotional salutation to Dhana Lakshmi."),
+    ("सिद्धि विनायक मंत्र", "ॐ सिद्धिविनायकाय नमः", "Om Siddhivinayakaya Namah", "A prayer for success through right effort and good judgement."),
+]
+day_number = datetime.now(IST).timetuple().tm_yday
+mantra_name, mantra_script, mantra_transliteration, mantra_meaning = daily_mantras[(day_number - 1) % len(daily_mantras)]
+st.markdown(
+    f"""
+    <div style="text-align:center; padding:24px 12px 34px; margin-top:12px; border-top:1px solid rgba(160,160,160,.18);">
+      <div style="font-size:27px; line-height:1.5;">🙏 🪷</div>
+      <div style="font-size:12px; color:#A8A8A8; letter-spacing:.08em; margin-top:5px;">TODAY'S DEVOTIONAL MANTRA · {now.strftime('%d %b %Y')}</div>
+      <div style="font-size:17px; font-weight:700; color:#F2C66D; margin-top:10px;">{mantra_name}</div>
+      <div style="font-size:20px; line-height:1.8; font-weight:600; margin:8px auto; max-width:850px;">{mantra_script}</div>
+      <div style="font-size:13px; color:#A8A8A8; margin-top:5px;">{mantra_transliteration}</div>
+      <div style="font-size:13px; color:var(--text-color); opacity:.85; margin:9px auto 0; max-width:700px;">{mantra_meaning}</div>
+      <div style="font-size:14px; color:#A8A8A8; margin-top:12px;">शुभ लाभ • श्री गणेशाय नमः • श्री महालक्ष्म्यै नमः 🙏</div>
+      <div style="font-size:15px; line-height:1.7; font-weight:600; color:#F2C66D; margin:14px auto 0; max-width:760px;">{wealth_prayer}</div>
+      <div style="font-size:11px; color:#A8A8A8; margin-top:10px;">For devotion and positive focus; trading outcomes depend on risk management and market conditions.</div>
+    </div>
+    """,
+    unsafe_allow_html=True,
+)
