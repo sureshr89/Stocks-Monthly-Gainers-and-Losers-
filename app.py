@@ -739,8 +739,13 @@ def scan_mcx_option_suggestion(spot_signal: dict) -> dict:
             "Reason": "Spot signal sets CE/PE direction; option candles up to signal time set entry, structural SL and unchanged 1:2 target. " + sizing_note,
         })
         return result
-    except Exception as exc:
-        result.update({"Status": "ERROR", "Reason": f"MCX option data unavailable: {type(exc).__name__}: {str(exc)[:150]}"})
+    except Exception:
+        # Keep provider diagnostics out of the public dashboard; transient 5xx
+        # responses often contain raw HTML and are not useful to end users.
+        result.update({
+            "Status": "TEMPORARILY UNAVAILABLE",
+            "Reason": "MCX option data is temporarily unavailable from Dhan. Please retry shortly. The underlying signal is not an option-entry confirmation.",
+        })
         return result
 
 
@@ -842,8 +847,11 @@ def scan_index_option_suggestion(spot_signal: dict) -> dict:
             "Reason": "Index reversal sets CE/PE direction; completed option candles set premium entry, structural SL and 1:2 target",
         })
         return result
-    except Exception as exc:
-        result.update({"Status": "ERROR", "Reason": f"Index option data unavailable: {type(exc).__name__}: {str(exc)[:150]}"})
+    except Exception:
+        result.update({
+            "Status": "TEMPORARILY UNAVAILABLE",
+            "Reason": "Index option data is temporarily unavailable from Dhan. Please retry shortly. The underlying signal is not an option-entry confirmation.",
+        })
         return result
 
 
@@ -1024,7 +1032,12 @@ else:
                 unsafe_allow_html=True,
             )
         else:
-            st.warning(f'{suggestion.get("Underlying")}: {suggestion.get("Status")} · {suggestion.get("Reason")}')
+            status = suggestion.get("Status", "TEMPORARILY UNAVAILABLE")
+            reason = suggestion.get("Reason", "Option data is temporarily unavailable. Please retry shortly.")
+            if status == "ERROR" or "502" in str(reason) or "<html" in str(reason).lower() or "<body" in str(reason).lower():
+                status = "TEMPORARILY UNAVAILABLE"
+                reason = "Dhan option data is temporarily unavailable. Please retry shortly."
+            st.info(f'{suggestion.get("Underlying", "MCX")}: {status} · {reason}')
 
 
 def filter_category(row: dict) -> str:
