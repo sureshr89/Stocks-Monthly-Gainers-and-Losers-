@@ -188,6 +188,39 @@ class MCXRelaxedReversalPatternTests(unittest.TestCase):
         self.assertEqual(result[:2], ("Shooting Star", "SELL"))
 
 
+class ClearReversalQualityTests(unittest.TestCase):
+    def test_engulfing_needs_opposite_previous_body_and_clear_engulf(self):
+        good = detect_mcx_reversal_setup(
+            candle(10, 11, 9, 10), candle(10, 11, 9, 10),
+            candle(10, 10.5, 9, 9.5), candle(9.4, 10.2, 9.3, 10.1),
+        )
+        self.assertEqual(good[:2], ("Bullish Engulfing", "BUY"))
+        weak = detect_mcx_reversal_setup(
+            candle(10, 11, 9, 10), candle(10, 11, 9, 10),
+            candle(10, 10.5, 9, 9.5), candle(9.4, 10.2, 9.3, 9.9),
+        )
+        self.assertIsNone(weak)
+
+    def test_hammer_and_shooting_star_do_not_need_prior_trend(self):
+        hammer = detect_reversal_setup(
+            candle(10, 11, 9, 10), candle(10, 11, 9, 10),
+            candle(10, 11, 9, 10), candle(9.8, 10.0, 7.0, 9.5),
+        )
+        star = detect_reversal_setup(
+            candle(10, 11, 9, 10), candle(10, 11, 9, 10),
+            candle(10, 11, 9, 10), candle(10.5, 13.0, 10.0, 10.2),
+        )
+        self.assertEqual(hammer[:2], ("Hammer", "BUY"))
+        self.assertEqual(star[:2], ("Shooting Star", "SELL"))
+
+    def test_shared_nse_and_mcx_detectors_agree(self):
+        rows = (
+            candle(10, 11, 9, 10), candle(10, 11, 9, 10),
+            candle(10, 10.5, 9, 9.5), candle(9.4, 10.2, 9.3, 10.1),
+        )
+        self.assertEqual(detect_reversal_setup(*rows), detect_mcx_reversal_setup(*rows))
+
+
 class ReversalPatternTests(unittest.TestCase):
     def test_only_six_requested_directional_patterns_are_enabled(self):
         allowed = {
