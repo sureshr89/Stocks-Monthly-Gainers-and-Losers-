@@ -239,7 +239,7 @@ class ReversalPatternTests(unittest.TestCase):
     def test_bullish_engulfing_with_weak_close_is_rejected(self):
         result = detect_reversal_setup(
             candle(12, 13, 11, 12), candle(10, 11, 9, 10),
-            candle(10, 10.5, 8, 9), candle(8.5, 12, 8, 11),
+            candle(10, 10.5, 8, 9), candle(8.5, 12, 7.8, 11),
         )
         self.assertIsNone(result)
 
