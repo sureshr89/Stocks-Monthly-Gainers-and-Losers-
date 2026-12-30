@@ -1248,69 +1248,6 @@ components.html(sound_html, height=55)
 
 st.caption("Verify every setup with your broker before trading. Risk can exceed the planned amount due to gaps, slippage and charges.")
 
-# Rotate a traditional Lakshmi/Ganesha mantra by IST calendar day.
-# The same mantra remains visible throughout each local day.
-daily_mantras = [
-    ("श्री महालक्ष्मी मंत्र", "ॐ श्रीं महालक्ष्म्यै नमः", "Om Shreem Mahalakshmyai Namah", "A prayer to Goddess Lakshmi for prosperity, steadiness and wellbeing."),
-    ("गणेश बीज मंत्र", "ॐ गं गणपतये नमः", "Om Gam Ganapataye Namah", "A prayer to Lord Ganesha for wisdom and the removal of obstacles."),
-    ("लक्ष्मी मंत्र", "ॐ ह्रीं श्रीं लक्ष्मीभ्यो नमः", "Om Hreem Shreem Lakshmibhyo Namah", "A traditional prayer invoking Lakshmi's grace and abundance."),
-    ("गणेश प्रार्थना", "वक्रतुण्ड महाकाय सूर्यकोटि समप्रभ । निर्विघ्नं कुरु मे देव सर्वकार्येषु सर्वदा ॥", "Vakratunda Mahakaya…", "A prayer for clarity and an obstacle-free path."),
-    ("महालक्ष्मी प्रार्थना", "नमस्तेऽस्तु महामाये श्रीपीठे सुरपूजिते । शङ्खचक्रगदाहस्ते महालक्ष्मि नमोऽस्तुते ॥", "Namastestu Mahamaye…", "A traditional salutation to Mahalakshmi."),
-    ("गणेश गायत्री मंत्र", "ॐ एकदन्ताय विद्महे वक्रतुण्डाय धीमहि । तन्नो दन्तिः प्रचोदयात् ॥", "Om Ekadantaya Vidmahe…", "A prayer for discernment, focus and right understanding."),
-    ("लक्ष्मी बीज मंत्र", "ॐ श्रीं नमः", "Om Shreem Namah", "A short devotional invocation to Lakshmi."),
-    ("गणेश मंत्र", "ॐ श्री गणेशाय नमः", "Om Shri Ganeshaya Namah", "A respectful invocation to Lord Ganesha before beginning work."),
-    ("धन-समृद्धि प्रार्थना", "ॐ महालक्ष्म्यै च विद्महे विष्णुपत्न्यै च धीमहि । तन्नो लक्ष्मीः प्रचोदयात् ॥", "Om Mahalakshmyai Cha Vidmahe…", "A Lakshmi prayer for prosperity guided by wisdom."),
-    ("गणेश मंगलाचरण", "गजाननं भूतगणादि सेवितं कपित्थजम्बूफलचारुभक्षणम् । उमासुतं शोकविनाशकारकं नमामि विघ्नेश्वरपादपङ्कजम् ॥", "Gajananam Bhutaganadi…", "A traditional salutation to Ganesha, the remover of obstacles."),
-    ("लक्ष्मी नमस्कार", "ॐ आद्यलक्ष्म्यै नमः", "Om Adya Lakshmyai Namah", "A devotional salutation to Adi Lakshmi."),
-    ("गणेश नमस्कार", "ॐ विघ्नेश्वराय नमः", "Om Vighneshwaraya Namah", "A prayer to the Lord who helps overcome obstacles."),
-    ("धनलक्ष्मी प्रार्थना", "ॐ धनलक्ष्म्यै नमः", "Om Dhanalakshmyai Namah", "A devotional salutation to Dhana Lakshmi."),
-    ("सिद्धि विनायक मंत्र", "ॐ सिद्धिविनायकाय नमः", "Om Siddhivinayakaya Namah", "A prayer for success through right effort and good judgement."),
-]
-day_number = datetime.now(IST).timetuple().tm_yday
-mantra_name, mantra_script, mantra_transliteration, mantra_meaning = daily_mantras[(day_number - 1) % len(daily_mantras)]
-# Keep the mantra control on the right, with the devotional panel at the bottom.
-if "show_daily_mantra" not in st.session_state:
-    st.session_state.show_daily_mantra = True
-_, mantra_button_col = st.columns([5, 1])
-with mantra_button_col:
-    if st.button("Hide Mantra" if st.session_state.show_daily_mantra else "Today's Mantra", key="daily_mantra_toggle", use_container_width=True):
-        st.session_state.show_daily_mantra = not st.session_state.show_daily_mantra
-
-if st.session_state.show_daily_mantra:
-    st.markdown(
-        f"""
-        <div style="text-align:center; padding:24px 12px 34px; margin-top:12px; border-top:1px solid rgba(160,160,160,.18);">
-          <div style="font-size:27px; line-height:1.5;">🙏 🪷</div>
-          <div style="font-size:12px; color:#A8A8A8; letter-spacing:.08em; margin-top:5px;">TODAY'S DEVOTIONAL MANTRA · {now.strftime('%d %b %Y')}</div>
-          <div style="font-size:17px; font-weight:700; color:#F2C66D; margin-top:10px;">{mantra_name}</div>
-          <div style="font-size:20px; line-height:1.8; font-weight:600; margin:8px auto; max-width:850px;">{mantra_script}</div>
-          <div style="font-size:13px; color:#A8A8A8; margin-top:5px;">{mantra_transliteration}</div>
-          <div style="font-size:13px; color:var(--text-color); opacity:.85; margin:9px auto 0; max-width:700px;">{mantra_meaning}</div>
-          <div style="font-size:14px; color:#A8A8A8; margin-top:12px;">शुभ लाभ • श्री गणेशाय नमः • श्री महालक्ष्म्यै नमः 🙏</div>
-          <div style="font-size:15px; line-height:1.7; font-weight:600; color:#F2C66D; margin:14px auto 0; max-width:760px;">{wealth_prayer}</div>
-          <div style="font-size:11px; color:#A8A8A8; margin-top:10px;">For devotion and positive focus; trading outcomes depend on risk management and market conditions.</div>
-        </div>
-        """,
-        unsafe_allow_html=True,
-    )
-
-
-
-
-mindset_title, mindset_message, mindset_practice = get_daily_trader_mindset()
-mindset_date = datetime.now(IST).strftime("%d %b %Y")
-st.markdown(
-    '<div class="panel-heading panel-teal">🧠 &nbsp; TRADER\'S MINDSET</div>'
-    f'<section class="trader-mindset"><div class="mindset-kicker">TODAY\'S DISCIPLINE REMINDER</div>'
-    f'<div class="mindset-title">{mindset_title}</div>'
-    f'<div class="mindset-message">{mindset_message}</div>'
-    f'<div class="mindset-practice"><b>PUT IT INTO PRACTICE:</b> {mindset_practice}</div>'
-    f'<div class="mindset-date">Daily reminder · {mindset_date} IST</div></section>',
-    unsafe_allow_html=True,
-)
-
-
-
 st.markdown('<div class="panel-heading panel-gold">🪙 &nbsp; MCX COMMODITIES</div>', unsafe_allow_html=True)
 st.caption("15-minute reversal candle · volume above 1.75× prior-five average · structure-based stop · 1:2 risk/reward · ₹2,000 maximum planned loss per trade")
 
@@ -1473,3 +1410,64 @@ else:
             st.warning(f'{suggestion.get("Underlying")}: {suggestion.get("Status")} · {suggestion.get("Reason")}')
 
 
+# Keep devotional and mindset panels after all market sections.
+# Rotate a traditional Lakshmi/Ganesha mantra by IST calendar day.
+# The same mantra remains visible throughout each local day.
+daily_mantras = [
+    ("श्री महालक्ष्मी मंत्र", "ॐ श्रीं महालक्ष्म्यै नमः", "Om Shreem Mahalakshmyai Namah", "A prayer to Goddess Lakshmi for prosperity, steadiness and wellbeing."),
+    ("गणेश बीज मंत्र", "ॐ गं गणपतये नमः", "Om Gam Ganapataye Namah", "A prayer to Lord Ganesha for wisdom and the removal of obstacles."),
+    ("लक्ष्मी मंत्र", "ॐ ह्रीं श्रीं लक्ष्मीभ्यो नमः", "Om Hreem Shreem Lakshmibhyo Namah", "A traditional prayer invoking Lakshmi's grace and abundance."),
+    ("गणेश प्रार्थना", "वक्रतुण्ड महाकाय सूर्यकोटि समप्रभ । निर्विघ्नं कुरु मे देव सर्वकार्येषु सर्वदा ॥", "Vakratunda Mahakaya…", "A prayer for clarity and an obstacle-free path."),
+    ("महालक्ष्मी प्रार्थना", "नमस्तेऽस्तु महामाये श्रीपीठे सुरपूजिते । शङ्खचक्रगदाहस्ते महालक्ष्मि नमोऽस्तुते ॥", "Namastestu Mahamaye…", "A traditional salutation to Mahalakshmi."),
+    ("गणेश गायत्री मंत्र", "ॐ एकदन्ताय विद्महे वक्रतुण्डाय धीमहि । तन्नो दन्तिः प्रचोदयात् ॥", "Om Ekadantaya Vidmahe…", "A prayer for discernment, focus and right understanding."),
+    ("लक्ष्मी बीज मंत्र", "ॐ श्रीं नमः", "Om Shreem Namah", "A short devotional invocation to Lakshmi."),
+    ("गणेश मंत्र", "ॐ श्री गणेशाय नमः", "Om Shri Ganeshaya Namah", "A respectful invocation to Lord Ganesha before beginning work."),
+    ("धन-समृद्धि प्रार्थना", "ॐ महालक्ष्म्यै च विद्महे विष्णुपत्न्यै च धीमहि । तन्नो लक्ष्मीः प्रचोदयात् ॥", "Om Mahalakshmyai Cha Vidmahe…", "A Lakshmi prayer for prosperity guided by wisdom."),
+    ("गणेश मंगलाचरण", "गजाननं भूतगणादि सेवितं कपित्थजम्बूफलचारुभक्षणम् । उमासुतं शोकविनाशकारकं नमामि विघ्नेश्वरपादपङ्कजम् ॥", "Gajananam Bhutaganadi…", "A traditional salutation to Ganesha, the remover of obstacles."),
+    ("लक्ष्मी नमस्कार", "ॐ आद्यलक्ष्म्यै नमः", "Om Adya Lakshmyai Namah", "A devotional salutation to Adi Lakshmi."),
+    ("गणेश नमस्कार", "ॐ विघ्नेश्वराय नमः", "Om Vighneshwaraya Namah", "A prayer to the Lord who helps overcome obstacles."),
+    ("धनलक्ष्मी प्रार्थना", "ॐ धनलक्ष्म्यै नमः", "Om Dhanalakshmyai Namah", "A devotional salutation to Dhana Lakshmi."),
+    ("सिद्धि विनायक मंत्र", "ॐ सिद्धिविनायकाय नमः", "Om Siddhivinayakaya Namah", "A prayer for success through right effort and good judgement."),
+]
+day_number = datetime.now(IST).timetuple().tm_yday
+mantra_name, mantra_script, mantra_transliteration, mantra_meaning = daily_mantras[(day_number - 1) % len(daily_mantras)]
+# Keep the mantra control on the right, with the devotional panel at the bottom.
+if "show_daily_mantra" not in st.session_state:
+    st.session_state.show_daily_mantra = True
+_, mantra_button_col = st.columns([5, 1])
+with mantra_button_col:
+    if st.button("Hide Mantra" if st.session_state.show_daily_mantra else "Today's Mantra", key="daily_mantra_toggle", use_container_width=True):
+        st.session_state.show_daily_mantra = not st.session_state.show_daily_mantra
+
+if st.session_state.show_daily_mantra:
+    st.markdown(
+        f"""
+        <div style="text-align:center; padding:24px 12px 34px; margin-top:12px; border-top:1px solid rgba(160,160,160,.18);">
+          <div style="font-size:27px; line-height:1.5;">🙏 🪷</div>
+          <div style="font-size:12px; color:#A8A8A8; letter-spacing:.08em; margin-top:5px;">TODAY'S DEVOTIONAL MANTRA · {now.strftime('%d %b %Y')}</div>
+          <div style="font-size:17px; font-weight:700; color:#F2C66D; margin-top:10px;">{mantra_name}</div>
+          <div style="font-size:20px; line-height:1.8; font-weight:600; margin:8px auto; max-width:850px;">{mantra_script}</div>
+          <div style="font-size:13px; color:#A8A8A8; margin-top:5px;">{mantra_transliteration}</div>
+          <div style="font-size:13px; color:var(--text-color); opacity:.85; margin:9px auto 0; max-width:700px;">{mantra_meaning}</div>
+          <div style="font-size:14px; color:#A8A8A8; margin-top:12px;">शुभ लाभ • श्री गणेशाय नमः • श्री महालक्ष्म्यै नमः 🙏</div>
+          <div style="font-size:15px; line-height:1.7; font-weight:600; color:#F2C66D; margin:14px auto 0; max-width:760px;">{wealth_prayer}</div>
+          <div style="font-size:11px; color:#A8A8A8; margin-top:10px;">For devotion and positive focus; trading outcomes depend on risk management and market conditions.</div>
+        </div>
+        """,
+        unsafe_allow_html=True,
+    )
+
+
+
+
+mindset_title, mindset_message, mindset_practice = get_daily_trader_mindset()
+mindset_date = datetime.now(IST).strftime("%d %b %Y")
+st.markdown(
+    '<div class="panel-heading panel-teal">🧠 &nbsp; TRADER\'S MINDSET</div>'
+    f'<section class="trader-mindset"><div class="mindset-kicker">TODAY\'S DISCIPLINE REMINDER</div>'
+    f'<div class="mindset-title">{mindset_title}</div>'
+    f'<div class="mindset-message">{mindset_message}</div>'
+    f'<div class="mindset-practice"><b>PUT IT INTO PRACTICE:</b> {mindset_practice}</div>'
+    f'<div class="mindset-date">Daily reminder · {mindset_date} IST</div></section>',
+    unsafe_allow_html=True,
+)

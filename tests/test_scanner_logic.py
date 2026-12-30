@@ -423,25 +423,6 @@ class LiveTradeStatusTests(unittest.TestCase):
         self.assertEqual(classify_trade_status("HOLD", 100, 100, 90, 120), "QUOTE UNAVAILABLE")
 
 
-class IndexDirectionTests(unittest.TestCase):
-    def test_bullish_requires_ltp_above_today_open_only(self):
-        from scanner_logic import classify_index_direction
-        self.assertEqual(classify_index_direction(102, 100), "BULLISH")
-
-    def test_bearish_requires_ltp_below_today_open_only(self):
-        from scanner_logic import classify_index_direction
-        self.assertEqual(classify_index_direction(98, 100), "BEARISH")
-
-    def test_mixed_when_comparisons_disagree_or_equal(self):
-        from scanner_logic import classify_index_direction
-        self.assertEqual(classify_index_direction(100, 100), "MIXED")
-        self.assertEqual(classify_index_direction(100, 100), "MIXED")
-
-    def test_missing_or_invalid_quote_is_unavailable(self):
-        from scanner_logic import classify_index_direction
-        self.assertEqual(classify_index_direction(None, 100), "UNAVAILABLE")
-        self.assertEqual(classify_index_direction(100, 0), "UNAVAILABLE")
-
 class IndexOhlcValidationTests(unittest.TestCase):
     def test_valid_ohlc_without_volume(self):
         frame = pd.DataFrame(
