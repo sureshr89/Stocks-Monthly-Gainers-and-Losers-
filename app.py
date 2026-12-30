@@ -85,7 +85,7 @@ def candle_ohlc_text(row: pd.Series) -> str:
 @st.cache_data(ttl=60, show_spinner=False)
 def load_history(symbol: str, interval: str = "5") -> pd.DataFrame:
     minutes = int(interval)
-    return completed_intraday_candles(get_dhan_history(symbol, days=5, interval=interval), minutes=minutes)
+    return completed_intraday_candles(get_dhan_history(symbol, days=2, interval=interval), minutes=minutes)
 
 
 
