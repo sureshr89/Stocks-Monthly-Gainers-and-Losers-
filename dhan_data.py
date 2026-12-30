@@ -65,16 +65,16 @@ def _post(path, payload):
     for attempt in range(max_attempts):
         response = None
         try:
+            # Reserve a globally paced request start, then release the lock
+            # before network I/O so bounded worker pools can overlap latency.
             with _REQUEST_LOCK:
                 wait_for = _MIN_REQUEST_INTERVAL_SECONDS - (time.monotonic() - _LAST_REQUEST_AT)
                 if wait_for > 0:
                     time.sleep(wait_for)
-                try:
-                    response = requests.post(
-                        BASE_URL + path, headers=_headers(), json=payload, timeout=25
-                    )
-                finally:
-                    _LAST_REQUEST_AT = time.monotonic()
+                _LAST_REQUEST_AT = time.monotonic()
+            response = requests.post(
+                BASE_URL + path, headers=_headers(), json=payload, timeout=25
+            )
         except (requests.Timeout, requests.ConnectionError) as exc:
             last_error = RuntimeError(
                 f"Dhan API network error ({type(exc).__name__}) on {path}: {str(exc)[:140]}"
