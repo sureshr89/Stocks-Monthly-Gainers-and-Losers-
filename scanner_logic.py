@@ -96,7 +96,7 @@ def detect_mcx_reversal_setup(p3, p2, p1, pattern_bar):
 
     # Engulfing needs only the immediately preceding opposite-colour candle.
     # Do not require a separately established three-candle trend or oversized body.
-    bullish_engulf = bullish_previous is False and bullish and body1 > 0 and op <= c1 and cp >= o1
+    bullish_engulf = bearish_previous and bullish and body1 > 0 and op <= c1 and cp >= o1
     bearish_engulf = bullish_previous and bearish and body1 > 0 and op >= c1 and cp <= o1
 
     # Star patterns retain their natural three-candle structure, but no longer
