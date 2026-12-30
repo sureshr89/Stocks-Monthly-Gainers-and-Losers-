@@ -424,6 +424,27 @@ st.markdown(
     """,
     unsafe_allow_html=True,
 )
+components.html(
+    """
+    <div id="market-live-clock" style="text-align:center;padding:7px 12px;margin:2px 0 10px;border:1px solid rgba(66,217,208,.5);border-radius:10px;background:rgba(8,35,53,.75);color:#dffefa;font:700 15px Inter,Arial,sans-serif;letter-spacing:.04em">
+      LIVE INDIA TIME · <span id="market-live-clock-value">Loading…</span>
+    </div>
+    <script>
+    (() => {
+      const node = document.getElementById("market-live-clock-value");
+      const formatter = new Intl.DateTimeFormat("en-IN", {
+        timeZone: "Asia/Kolkata", weekday: "short", day: "2-digit",
+        month: "short", year: "numeric", hour: "2-digit",
+        minute: "2-digit", second: "2-digit", hour12: true
+      });
+      const tick = () => { if (node) node.textContent = formatter.format(new Date()) + " IST"; };
+      tick();
+      setInterval(tick, 1000);
+    })();
+    </script>
+    """,
+    height=48,
+)
 
 trading_prayers = [
     "🙏🐘 O Lord Ganesha, bless my trading with clarity, patience and disciplined decisions. Help me identify quality setups, follow my entry and stop-loss rules, avoid greed and fear, and protect my capital. May my efforts lead to steady, honest success. 📈🙏",
@@ -461,7 +482,7 @@ st.markdown(
     """,
     unsafe_allow_html=True,
 )
-st.caption("LIVE MARKET DATA  ·  NSE + MCX  ·  60-SECOND REFRESH")
+st.caption("LIVE MARKET DATA  ·  NSE + MCX  ·  60-SECOND DATA REFRESH · INDIA CLOCK UPDATES EVERY SECOND")
 
 st_autorefresh(interval=60_000, key="nifty50_reversal_refresh")
 now = datetime.now(IST)
@@ -665,29 +686,50 @@ def scan_mcx_option_suggestion(spot_signal: dict) -> dict:
         if not valid_stop_for_direction("BUY", entry, stop):
             result.update({"Status": "REJECTED", "Expiry": expiry, "Option Contract": metadata["Contract"], "Reason": "Last three option candles do not provide a valid structural low below entry"})
             return result
-        lot_size = int(metadata["Lot Size"])
-        lots, quantity, one_lot_risk = calculate_option_position_size(entry, stop, lot_size, 2000)
-        if lots < 1:
-            result.update({
-                "Status": "REJECTED", "Expiry": expiry, "Option Contract": metadata["Contract"],
-                "Entry": round(entry, 2), "Stop Loss": round(stop, 2), "Lot Size": lot_size,
-                "Planned Risk (₹)": round(one_lot_risk, 2),
-                "Reason": f"One lot risks ₹{one_lot_risk:,.2f}, above the ₹2,000 MCX risk budget",
-            })
-            return result
+        lot_size = int(metadata.get("Lot Size") or 0)
         risk_per_unit = entry - stop
-        result.update({
-            "Status": "READY", "Expiry": expiry, "Option Contract": metadata["Contract"],
+        target = entry + 2 * risk_per_unit
+        common = {
+            "Expiry": expiry, "Option Contract": metadata.get("Contract"),
             "Security ID": selection["security_id"], "Strike": selection["strike"],
             "Entry": round(entry, 2), "Stop Loss": round(stop, 2),
-            "Target": round(entry + 2 * risk_per_unit, 2), "Lot Size": lot_size,
-            "Lots": lots, "Quantity": quantity,
-            "Planned Risk (₹)": round(risk_per_unit * quantity, 2),
-            "Premium Outlay (₹)": round(entry * quantity, 2),
+            "Target": round(target, 2), "Lot Size": lot_size or None,
             "Delta": round(selection["delta"], 3), "Theta": round(selection["theta"], 3),
             "IV": round(selection["iv"], 2), "Volume": selection["volume"],
             "OI": selection["oi"], "Spread %": round(selection["spread_pct"], 2),
-            "Reason": "Spot signal sets CE/PE direction; option candles up to signal time set entry, structural SL and 1:2 target",
+        }
+        if lot_size <= 0:
+            result.update(common)
+            result.update({
+                "Status": "SIGNAL — LOT SIZE UNAVAILABLE",
+                "Reason": "Qualified CE/PE setup; Dhan instrument metadata did not provide a valid lot size, so quantity and planned risk cannot be calculated.",
+            })
+            return result
+        lots_2k, quantity_2k, one_lot_risk = calculate_option_position_size(entry, stop, lot_size, 2000)
+        lots_5k, quantity_5k, _ = calculate_option_position_size(entry, stop, lot_size, 5000)
+        if lots_2k >= 1:
+            lots, quantity = lots_2k, quantity_2k
+            status = "READY — WITHIN ₹2,000"
+            planned_risk = risk_per_unit * quantity
+            sizing_note = "Primary size fits the ₹2,000 planned-risk limit."
+        elif lots_5k >= 1:
+            lots, quantity = lots_5k, quantity_5k
+            status = "ALTERNATIVE — UP TO ₹5,000"
+            planned_risk = risk_per_unit * quantity
+            sizing_note = f"One lot exceeds ₹2,000 (₹{one_lot_risk:,.2f}); showing the whole-lot alternative within ₹5,000."
+        else:
+            lots, quantity, planned_risk = 0, 0, 0.0
+            status = "SIGNAL — NO SIZE ≤₹5,000"
+            sizing_note = f"Signal and levels are valid, but one lot risks ₹{one_lot_risk:,.2f}; no whole-lot size fits within ₹5,000."
+        result.update(common)
+        result.update({
+            "Status": status, "Lots": lots, "Quantity": quantity,
+            "Planned Risk (₹)": round(planned_risk, 2),
+            "One Lot Risk (₹)": round(one_lot_risk, 2),
+            "Premium Outlay (₹)": round(entry * quantity, 2) if quantity else None,
+            "Alternative Lots (≤₹5,000)": lots_5k if lots_2k < 1 else 0,
+            "Alternative Quantity (≤₹5,000)": quantity_5k if lots_2k < 1 else 0,
+            "Reason": "Spot signal sets CE/PE direction; option candles up to signal time set entry, structural SL and unchanged 1:2 target. " + sizing_note,
         })
         return result
     except Exception as exc:
@@ -860,25 +902,39 @@ def scan_mcx_contract(contract: dict) -> dict:
             result.update({"Signal": "INVALID SETUP", "Reason": "15-minute reversal close and pattern stop-loss are equal"})
             return result
         lot_size = int(contract.get("Lot Size") or 0)
+        target = entry + 2 * risk if direction == "BUY" else entry - 2 * risk
+        result.update({
+            "Signal": direction, "Entry": round(entry, 2),
+            "Stop Loss": round(float(stop), 2), "Target": round(target, 2),
+            "Reason": f"{reason}; 15-minute reversal-candle volume passed; signal levels are independent of position sizing",
+        })
         if lot_size <= 0:
-            result.update({"Signal": "NO DATA", "Reason": "MCX lot size unavailable from Dhan instrument master; position sizing cannot be verified"})
+            result.update({
+                "Lots": 0, "Quantity": 0, "Planned Risk (₹)": None,
+                "Risk Status": "LOT SIZE UNAVAILABLE",
+                "Reason": "Qualified directional signal; Dhan instrument master did not provide a valid lot size, so position sizing cannot be calculated.",
+            })
             return result
         risk_per_lot = risk * lot_size
-        lots = int(2000 // risk_per_lot) if risk_per_lot > 0 else 0
-        if lots < 1:
-            # Keep the qualified directional setup visible, but never imply that
-            # it can be traded within the ₹2,000 per-trade risk budget.
-            result.update({"Signal": direction, "Entry": round(entry, 2), "Stop Loss": round(float(stop), 2),
-                "Target": round(entry + 2 * risk if direction == "BUY" else entry - 2 * risk, 2),
-                "Lots": 0, "Quantity": 0, "Planned Risk (₹)": round(risk_per_lot, 2),
-                "Risk Status": "SKIP — one lot exceeds ₹2,000",
-                "Reason": f"Signal qualified, but one MCX lot risks ₹{risk_per_lot:,.2f}; no valid position fits the ₹2,000 per-trade limit. Do not trade this setup."})
-            return result
+        lots_2k = int(2000 // risk_per_lot) if risk_per_lot > 0 else 0
+        lots_5k = int(5000 // risk_per_lot) if risk_per_lot > 0 else 0
+        if lots_2k >= 1:
+            lots, risk_status = lots_2k, "WITHIN ₹2,000"
+        elif lots_5k >= 1:
+            lots, risk_status = lots_5k, "ALTERNATIVE — UP TO ₹5,000"
+        else:
+            lots, risk_status = 0, "NO WHOLE LOT ≤₹5,000"
         quantity = lots * lot_size
-        result.update({"Signal": direction, "Entry": round(entry, 2), "Stop Loss": round(float(stop), 2),
-            "Target": round(entry + 2 * risk if direction == "BUY" else entry - 2 * risk, 2),
-            "Lots": lots, "Quantity": quantity, "Planned Risk (₹)": round(risk * quantity, 2),
-            "Reason": f"{reason}; 15-minute reversal-candle volume passed; ₹2,000 maximum planned loss per trade"})
+        planned_risk = risk * quantity if quantity else 0.0
+        result.update({
+            "Lots": lots, "Quantity": quantity,
+            "Planned Risk (₹)": round(planned_risk, 2),
+            "One Lot Risk (₹)": round(risk_per_lot, 2),
+            "Alternative Lots (≤₹5,000)": lots_5k if lots_2k < 1 else 0,
+            "Alternative Quantity (≤₹5,000)": lots_5k * lot_size if lots_2k < 1 else 0,
+            "Risk Status": risk_status,
+            "Reason": f"{reason}; 15-minute reversal-candle volume passed; {risk_status}.",
+        })
         return result
     except Exception as exc:
         error_text = str(exc)
@@ -900,7 +956,7 @@ for candidate in index_rows:
         option_key = f'{candidate["Index"]}|{candidate["Signal"]}|{candidate.get("Latest Completed Candle (IST)")}'
         existing = st.session_state.retained_index_option_signals.get(option_key)
         # Retry non-ready suggestions on the next refresh; preserve READY levels.
-        if existing is None or existing.get("Status") != "READY":
+        if existing is None or not str(existing.get("Status", "")).startswith(("READY", "ALTERNATIVE")):
             st.session_state.retained_index_option_signals[option_key] = scan_index_option_suggestion(candidate)
 st.session_state.retained_index_option_signals = dict(
     sorted(
@@ -1077,22 +1133,29 @@ if not mcx_signals:
 else:
     st.caption(f"Showing {min(len(mcx_signals), 6)} latest MCX reversal signals")
     for rank, signal in enumerate(mcx_signals[:6], start=1):
-        css_class = "signal-skip" if signal.get("Risk Status") else ("signal-buy" if signal["Signal"] == "BUY" else "signal-sell")
+        risk_status = signal.get("Risk Status", "WITHIN ₹2,000")
+        css_class = "signal-buy" if signal["Signal"] == "BUY" else "signal-sell"
         op, px = signal.get("Today Open"), signal.get("LTP")
-        move = (px - op) if op is not None and px is not None else None
+        move = (px - op) if op is not None and op is not None and op else None
         move_line = f"Today open: ₹{move:+,.2f} ({move / op * 100:+.2f}%)" if move is not None and op else "Today open movement unavailable"
+        size_line = (
+            f'LOTS {signal["Lots"]} · QTY {signal["Quantity"]:,} · Planned risk ₹{signal["Planned Risk (₹)"]:,.0f}'
+            if signal.get("Lots", 0) else
+            f'No calculated size · One-lot risk ₹{signal.get("One Lot Risk (₹)", 0) or 0:,.0f}'
+            if signal.get("One Lot Risk (₹)") is not None else "Position size unavailable"
+        )
         st.markdown(
-            f'<div class="{css_class}"><div style="display:flex;justify-content:space-between;gap:8px"><b>#{rank} · {signal["Instrument"]} ({signal["Contract"]})</b><b>{signal["Signal"]}</b></div>'
+            f'<div class="{css_class}"><div style="display:flex;justify-content:space-between;gap:8px"><b>#{rank} · {signal["Instrument"]} ({signal["Contract"]})</b><b>{signal["Signal"]} · {risk_status}</b></div>'
             f'<div style="font-size:11px;opacity:.78;margin:4px 0">{signal["Pattern"]} · 15m reversal only · Age {signal["Signal Age (min)"]:.1f} min</div>'
             f'<div style="font-size:11px;font-weight:700">{move_line}</div>'
             f'<div style="display:flex;flex-wrap:wrap;gap:14px"><b>ENTRY ₹{signal["Entry"]:,.2f}</b><b>SL ₹{signal["Stop Loss"]:,.2f}</b><b>TARGET ₹{signal["Target"]:,.2f}</b></div>'
-            f'<div style="font-size:11px;margin-top:4px">LOTS {signal["Lots"]} · QTY {signal["Quantity"]} · {"ONE LOT RISK" if signal.get("Risk Status") else "Planned risk"} ₹{signal["Planned Risk (₹)"]:,.0f} · Max ₹2,000/trade · {signal["Pattern Candle (IST)"]} IST</div>'
-            + (f'<div style="font-size:11px;font-weight:700;color:#ffb36b;margin-top:4px">{signal["Risk Status"]} — directional signal shown for information only; do not trade.</div>' if signal.get("Risk Status") else '') + '</div>',
+            f'<div style="font-size:11px;margin-top:4px">{size_line} · {signal["Pattern Candle (IST)"]} IST</div>'
+            + (f'<div style="font-size:11px;font-weight:700;color:#ffcf83;margin-top:4px">{signal.get("Reason", "")}</div>' if risk_status != "WITHIN ₹2,000" else '') + '</div>',
             unsafe_allow_html=True,
         )
 
 st.markdown('<div class="panel-heading panel-pink">🎯 &nbsp; MCX OPTIONS (CE/PE) SUGGESTIONS</div>', unsafe_allow_html=True)
-st.caption("Underlying reversal sets direction · BUY CE for bullish / BUY PE for bearish · nearest expiry after today · liquid ATM/ITM contracts · ₹2,000 maximum planned risk per trade")
+st.caption("Underlying reversal sets direction · BUY CE for bullish / BUY PE for bearish · liquid ATM/ITM contracts · primary whole-lot size up to ₹2,000; if none fits, show an alternative up to ₹5,000 · structural option SL and 1:2 target remain unchanged")
 option_suggestions = sorted(st.session_state.get("retained_mcx_option_signals", {}).values(), key=lambda item: pd.to_datetime(item.get("Signal Time (IST)"), format="%d %b %Y %H:%M", errors="coerce"), reverse=True)
 if not mcx_session_active:
     st.info("MCX market is outside its 09:00–21:30 IST scanning window. New options suggestions are paused; retained suggestions remain visible.")
@@ -1101,13 +1164,24 @@ if not option_suggestions:
 else:
     st.caption(f"Showing {min(len(option_suggestions), 6)} latest MCX options suggestions")
     for rank, suggestion in enumerate(option_suggestions[:6], start=1):
-        if suggestion.get("Status") == "READY":
+        if suggestion.get("Entry") is not None and suggestion.get("Stop Loss") is not None and suggestion.get("Target") is not None:
+            status = suggestion.get("Status", "SIGNAL")
+            sized = bool(suggestion.get("Quantity"))
+            css_class = "signal-buy" if sized else "signal-skip"
+            size_line = (
+                f'QTY {suggestion["Quantity"]:,} ({suggestion["Lots"]} lots) · Planned risk ₹{suggestion["Planned Risk (₹)"]:,.0f}'
+                if sized else
+                f'No eligible lots · One-lot risk ₹{suggestion.get("One Lot Risk (₹)", 0) or 0:,.0f}'
+                if suggestion.get("One Lot Risk (₹)") is not None else "Position size unavailable"
+            )
+            premium_line = f'Premium outlay ₹{suggestion["Premium Outlay (₹)"]:,.0f} · ' if suggestion.get("Premium Outlay (₹)") is not None else ""
             st.markdown(
-                f'<div class="signal-buy"><div style="display:flex;justify-content:space-between;gap:8px"><b>#{rank} · {suggestion["Underlying"]} · BUY {suggestion["Option Contract"]}</b><b>READY</b></div>'
-                f'<div style="font-size:11px;opacity:.78;margin:4px 0">Expiry {suggestion["Expiry"]} · ATM/ITM · Long option only</div>'
-                f'<div style="display:flex;flex-wrap:wrap;gap:14px"><b>ENTRY ₹{suggestion["Entry"]:,.2f}</b><b>SL ₹{suggestion["Stop Loss"]:,.2f}</b><b>TARGET ₹{suggestion["Target"]:,.2f}</b><b>QTY {suggestion["Quantity"]:,} ({suggestion["Lots"]} lots)</b></div>'
-                f'<div style="font-size:11px;margin-top:5px">Planned risk ₹{suggestion["Planned Risk (₹)"]:,.0f} · Premium outlay ₹{suggestion["Premium Outlay (₹)"]:,.0f} · Lot {suggestion["Lot Size"]}</div>'
-                f'<div style="font-size:11px;margin-top:3px">Delta {suggestion["Delta"]} · Theta {suggestion["Theta"]} · IV {suggestion["IV"]}% · Volume {suggestion["Volume"]:,} · OI {suggestion["OI"]:,} · Spread {suggestion["Spread %"]}%</div></div>',
+                f'<div class="{css_class}"><div style="display:flex;justify-content:space-between;gap:8px"><b>#{rank} · {suggestion["Underlying"]} · BUY {suggestion.get("Option Contract") or suggestion.get("Option Type")}</b><b>{status}</b></div>'
+                f'<div style="font-size:11px;opacity:.78;margin:4px 0">Expiry {suggestion.get("Expiry") or "—"} · ATM/ITM · Long option only</div>'
+                f'<div style="display:flex;flex-wrap:wrap;gap:14px"><b>ENTRY ₹{suggestion["Entry"]:,.2f}</b><b>SL ₹{suggestion["Stop Loss"]:,.2f}</b><b>TARGET ₹{suggestion["Target"]:,.2f}</b></div>'
+                f'<div style="font-size:11px;margin-top:5px">{size_line} · {premium_line}Lot {suggestion.get("Lot Size") or "unavailable"}</div>'
+                f'<div style="font-size:11px;margin-top:3px">Delta {suggestion.get("Delta")} · Theta {suggestion.get("Theta")} · IV {suggestion.get("IV")}% · Volume {suggestion.get("Volume")} · OI {suggestion.get("OI")} · Spread {suggestion.get("Spread %")}%</div>'
+                f'<div style="font-size:11px;margin-top:4px">{suggestion.get("Reason", "")}</div></div>',
                 unsafe_allow_html=True,
             )
         else:
