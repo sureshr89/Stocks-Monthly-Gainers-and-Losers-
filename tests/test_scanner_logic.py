@@ -7,6 +7,7 @@ from scanner_logic import (
     breakout_volume_ratio,
     validate_ohlcv,
     detect_reversal_setup,
+    detect_mcx_reversal_setup,
     parse_constituents_csv,
     valid_stop_for_direction,
     has_consecutive_bars,
@@ -178,14 +179,14 @@ class ReversalPatternTests(unittest.TestCase):
         )
         self.assertEqual(result[:2], ("Bearish Engulfing", "SELL"))
 
-    def test_hammer_does_not_require_three_bar_prior_trend(self):
+    def test_hammer_requires_downtrend_and_long_lower_wick(self):
         result = detect_reversal_setup(
             candle(12, 13, 11, 12), candle(11, 12, 10, 11),
             candle(10, 11, 9, 10), candle(9.8, 10, 7, 9.5),
         )
         self.assertEqual(result[:2], ("Hammer", "BUY"))
 
-    def test_shooting_star_does_not_require_three_bar_prior_trend(self):
+    def test_shooting_star_requires_uptrend_and_long_upper_wick(self):
         result = detect_reversal_setup(
             candle(8, 9, 7, 8), candle(9, 10, 8, 9),
             candle(10, 11, 9, 10), candle(10.5, 13, 10, 10.2),
@@ -234,19 +235,14 @@ class ReversalPatternTests(unittest.TestCase):
         )
         self.assertIsNone(result)
 
-    def test_bullish_engulfing_accepts_body_engulf_without_extra_size_filters(self):
+    def test_weak_marginal_bullish_engulfing_is_rejected(self):
+        # The body technically covers the prior body but is too small relative
+        # to it / the full candle to qualify as a strong engulfing.
         result = detect_reversal_setup(
             candle(12, 13, 11, 12), candle(10, 11, 9, 10),
             candle(10, 10.5, 8, 9), candle(8.9, 10.2, 8.7, 10.1),
         )
-        self.assertEqual(result[:2], ("Bullish Engulfing", "BUY"))
-
-    def test_bullish_engulfing_does_not_need_three_bar_prior_trend(self):
-        result = detect_reversal_setup(
-            candle(8, 9, 7, 8), candle(10, 11, 9, 10),
-            candle(10, 10.5, 9, 9.5), candle(9.4, 11, 9.2, 10.6),
-        )
-        self.assertEqual(result[:2], ("Bullish Engulfing", "BUY"))
+        self.assertIsNone(result)
 
     def test_bullish_engulfing_with_weak_close_is_rejected(self):
         result = detect_reversal_setup(
@@ -262,7 +258,7 @@ class ReversalPatternTests(unittest.TestCase):
         )
         self.assertIsNone(result)
 
-    def test_engulfing_requires_immediately_previous_opposite_body_to_be_engulfed(self):
+    def test_engulfing_requires_prior_trend_and_body_engulf(self):
         no_trend = detect_reversal_setup(
             candle(8, 9, 7, 8), candle(10, 11, 9, 10),
             candle(9, 10, 8, 9), candle(9.5, 10, 7.5, 8),
