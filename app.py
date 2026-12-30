@@ -1133,43 +1133,6 @@ with nse_stock_panel.container():
 
 
 
-# Unified diagnostics list every scanned instrument, including those with no pattern candle.
-# This exposes data failures and filter rejections without changing signal qualification.
-diagnostic_rows = []
-for segment, rows, instrument_key, pattern_key in [
-    ("NSE STOCK", result.to_dict("records"), "Symbol", "Signal Name"),
-    ("NSE INDEX", index_rows, "Index", "Pattern"),
-    ("MCX", locals().get("mcx_rows", []), "Contract", "Pattern"),
-]:
-    for row in rows:
-        diagnostic_rows.append({
-            "Segment": segment,
-            "Instrument": row.get(instrument_key),
-            "Signal": row.get("Signal"),
-            "Pattern": row.get(pattern_key, row.get("Pattern", "—")),
-            "Feed Status": row.get("Feed Status", "NOT SEPARATELY REPORTED"),
-            "Completed 5m Candles": row.get("Completed 5m Candles"),
-            "Completed 15m Candles": row.get("Completed 15m Candles"),
-            "Latest Completed Candle (IST)": row.get("Latest Completed Candle (IST)"),
-            "Reversal Candle (IST)": row.get("Pattern Candle (IST)"),
-            "Previous Candle OHLC": row.get("Previous Candle OHLC"),
-            "Reversal OHLC": row.get("Pattern OHLC"),
-            "Reversal Volume OK": row.get("Pattern Volume OK"),
-            "Volume vs prior 5x": row.get("Pattern Volume vs prior 5x"),
-            "Reason": row.get("Reason"),
-        })
-with st.expander("Full scan diagnostics · NSE stocks, indices and MCX", expanded=False):
-    if diagnostic_rows:
-        diagnostics_frame = pd.DataFrame(diagnostic_rows)
-        st.caption(
-            f"Scanned {len(diagnostics_frame)} instruments · "
-            f"{int(diagnostics_frame['Signal'].isin(['BUY', 'SELL']).sum())} qualified directional signals · "
-            f"{int(diagnostics_frame['Signal'].isin(['NO DATA', 'ERROR']).sum())} data issues"
-        )
-        st.dataframe(diagnostics_frame, use_container_width=True, hide_index=True)
-    else:
-        st.caption("No scan rows are available yet.")
-
 # Optional browser sound alert when a genuinely new qualified NSE or MCX signal appears.
 nse_sound_ids = [
     f'NSE|{row["Symbol"]}|{row["Signal"]}|{row["Signal Time (IST)"]}'
@@ -1328,6 +1291,46 @@ if mcx_session_active:
         st.caption("The MCX panel retries automatically. NSE scanning continues independently.")
 else:
     mcx_signals = sorted(st.session_state.get("retained_mcx_signals", {}).values(), key=lambda item: pd.to_datetime(item.get("Latest Completed Candle (IST)"), format="%d %b %Y %H:%M", errors="coerce"), reverse=True)[:6]
+
+# Unified diagnostics list every scanned instrument, including MCX results.
+# Build this only AFTER the MCX scan so its rows are present.
+# Unified diagnostics list every scanned instrument, including those with no pattern candle.
+# This exposes data failures and filter rejections without changing signal qualification.
+diagnostic_rows = []
+for segment, rows, instrument_key, pattern_key in [
+    ("NSE STOCK", result.to_dict("records"), "Symbol", "Signal Name"),
+    ("NSE INDEX", index_rows, "Index", "Pattern"),
+    ("MCX", locals().get("mcx_rows", []), "Contract", "Pattern"),
+]:
+    for row in rows:
+        diagnostic_rows.append({
+            "Segment": segment,
+            "Instrument": row.get(instrument_key),
+            "Signal": row.get("Signal"),
+            "Pattern": row.get(pattern_key, row.get("Pattern", "—")),
+            "Feed Status": row.get("Feed Status", "NOT SEPARATELY REPORTED"),
+            "Completed 5m Candles": row.get("Completed 5m Candles"),
+            "Completed 15m Candles": row.get("Completed 15m Candles"),
+            "Latest Completed Candle (IST)": row.get("Latest Completed Candle (IST)"),
+            "Reversal Candle (IST)": row.get("Pattern Candle (IST)"),
+            "Previous Candle OHLC": row.get("Previous Candle OHLC"),
+            "Reversal OHLC": row.get("Pattern OHLC"),
+            "Reversal Volume OK": row.get("Pattern Volume OK"),
+            "Volume vs prior 5x": row.get("Pattern Volume vs prior 5x"),
+            "Reason": row.get("Reason"),
+        })
+with st.expander("Full scan diagnostics · NSE stocks, indices and MCX", expanded=False):
+    if diagnostic_rows:
+        diagnostics_frame = pd.DataFrame(diagnostic_rows)
+        st.caption(
+            f"Scanned {len(diagnostics_frame)} instruments · "
+            f"{int(diagnostics_frame['Signal'].isin(['BUY', 'SELL']).sum())} qualified directional signals · "
+            f"{int(diagnostics_frame['Signal'].isin(['NO DATA', 'ERROR']).sum())} data issues"
+        )
+        st.dataframe(diagnostics_frame, use_container_width=True, hide_index=True)
+    else:
+        st.caption("No scan rows are available yet.")
+
 
 # Render both MCX panels outside the session/scan try block so they remain visible
 # when the market is closed or when the live feed raises an exception.
