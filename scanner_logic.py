@@ -1,5 +1,6 @@
 """Pure, deterministic logic for the Nifty 50 reversal scanner."""
 
+import csv
 import math
 from io import StringIO
 
@@ -259,18 +260,46 @@ def market_direction_allows_signal(signal_direction, market_direction):
     return ((signal_direction == "BUY" and market_direction == "BULLISH") or (signal_direction == "SELL" and market_direction == "BEARISH"))
 
 def parse_constituents_csv(csv_text):
-    """Parse NSE Indices constituent CSV into (company name, symbol) pairs."""
-    frame = pd.read_csv(StringIO(csv_text))
-    columns = {str(c).strip().lower(): c for c in frame.columns}
-    symbol_col = columns.get("symbol")
-    name_col = columns.get("company name") or columns.get("company")
-    if symbol_col is None or name_col is None:
-        raise ValueError("CSV must contain Company Name and Symbol columns")
+    """Parse NSE Indices CSV while rejecting malformed or partial rows."""
+    if not isinstance(csv_text, str) or not csv_text.strip():
+        raise ValueError("NSE constituent response is empty")
+    text = csv_text.lstrip("\ufeff").strip()
+    if text.startswith("<") or "<html" in text[:500].lower() or "<!doctype" in text[:500].lower():
+        raise ValueError("NSE constituent endpoint returned HTML instead of CSV")
+
+    sample = "\n".join(line for line in text.splitlines() if line.strip())[:4096]
+    try:
+        delimiter = csv.Sniffer().sniff(sample, delimiters=",;\t|").delimiter
+    except csv.Error:
+        delimiter = ","
+    try:
+        reader = csv.reader(StringIO(text, newline=""), delimiter=delimiter, strict=True)
+        rows = [row for row in reader if row and any(cell.strip() for cell in row)]
+    except csv.Error as exc:
+        raise ValueError(f"Malformed NSE constituent CSV: {exc}") from exc
+    if not rows:
+        raise ValueError("NSE constituent CSV contains no rows")
+
+    headers = [str(value).strip().lstrip("\ufeff").lower() for value in rows[0]]
+    try:
+        symbol_col = headers.index("symbol")
+    except ValueError as exc:
+        raise ValueError("CSV must contain a Symbol column") from exc
+    name_col = next((headers.index(label) for label in ("company name", "company") if label in headers), None)
+    if name_col is None:
+        raise ValueError("CSV must contain a Company Name column")
+
     pairs, seen = [], set()
-    for _, row in frame[[name_col, symbol_col]].dropna().iterrows():
-        name = str(row[name_col]).strip()
-        symbol = str(row[symbol_col]).strip().upper()
-        if name and symbol and symbol not in seen:
+    for line_number, row in enumerate(rows[1:], start=2):
+        if len(row) != len(headers):
+            raise ValueError(
+                f"Malformed NSE constituent CSV row {line_number}: "
+                f"expected {len(headers)} columns, received {len(row)}"
+            )
+        name, symbol = str(row[name_col]).strip(), str(row[symbol_col]).strip().upper()
+        if not name or not symbol:
+            raise ValueError(f"Blank company name or symbol in NSE constituent CSV row {line_number}")
+        if symbol not in seen:
             pairs.append((name, symbol))
             seen.add(symbol)
     return pairs
