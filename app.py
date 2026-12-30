@@ -15,7 +15,7 @@ from dhan_data import get_dhan_client, get_dhan_history, get_mcx_front_contracts
 
 from trader_mindset import get_daily_trader_mindset
 
-from scanner_logic import (classify_trade_status, detect_reversal_setup, parse_constituents_csv, valid_stop_for_direction, confirm_breakout_volume, validate_ohlcv, has_consecutive_bars, validate_ohlc, market_direction_allows_signal, aggregate_completed_15m_candles, select_mcx_option_contract, calculate_option_position_size, select_next_mcx_option_expiry)
+from scanner_logic import (classify_trade_status, detect_reversal_setup, detect_mcx_reversal_setup, parse_constituents_csv, valid_stop_for_direction, confirm_breakout_volume, validate_ohlcv, has_consecutive_bars, validate_ohlc, market_direction_allows_signal, aggregate_completed_15m_candles, select_mcx_option_contract, calculate_option_position_size, select_next_mcx_option_expiry)
 
 st.set_page_config(
     page_title="Indices + NSE + MCX Trading Signals",
@@ -879,7 +879,7 @@ def scan_mcx_contract(contract: dict) -> dict:
         result["Pattern Candle (IST)"] = pattern_start.strftime("%d %b %Y %H:%M")
         result["Pattern OHLC"] = candle_ohlc_text(pattern_bar)
         result["Signal Age (min)"] = round(max(0.0, (pd.Timestamp.now(tz=IST) - pattern_end).total_seconds() / 60), 1)
-        setup = detect_reversal_setup(p3, p2, p1, pattern_bar)
+        setup = detect_mcx_reversal_setup(p3, p2, p1, pattern_bar)
         if setup is None:
             return result
         pattern, direction, stop, reason = setup
