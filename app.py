@@ -15,7 +15,7 @@ from dhan_data import get_dhan_client, get_dhan_history, get_mcx_front_contracts
 
 from trader_mindset import get_daily_trader_mindset
 
-from scanner_logic import (detect_reversal_setup, parse_constituents_csv, valid_stop_for_direction, confirm_breakout_volume, validate_ohlcv, has_consecutive_bars, validate_ohlc, market_direction_allows_signal, aggregate_completed_15m_candles, select_mcx_option_contract, calculate_option_position_size, select_next_mcx_option_expiry)
+from scanner_logic import (classify_trade_status, detect_reversal_setup, parse_constituents_csv, valid_stop_for_direction, confirm_breakout_volume, validate_ohlcv, has_consecutive_bars, validate_ohlc, market_direction_allows_signal, aggregate_completed_15m_candles, select_mcx_option_contract, calculate_option_position_size, select_next_mcx_option_expiry)
 
 st.set_page_config(
     page_title="Indices + NSE + MCX Trading Signals",
@@ -545,17 +545,21 @@ index_signals = sorted(st.session_state.retained_index_signals.values(), key=lam
 if index_signals:
     st.caption(f"Showing {min(len(index_signals), 6)} latest index reversal signals")
     for rank, signal in enumerate(index_signals[:6], start=1):
-        is_buy = signal["Signal"] == "BUY"
-        css_class = "signal-buy" if is_buy else "signal-sell"
+        status = classify_trade_status(
+            signal["Signal"], signal.get("LTP"), signal.get("Entry"),
+            signal.get("Stop Loss"), signal.get("Target")
+        )
+        css_class = "signal-buy" if status == "ENTRY ACTIVE" else "signal-skip" if status in ("ENTRY NOT REACHED", "QUOTE UNAVAILABLE") else "signal-sell" if status == "STOP-LOSS HIT" else "index-neutral"
         op, px = signal.get("Today Open"), signal.get("LTP")
         move = (px - op) if op is not None and px is not None else None
         move_line = f'Today open: {move:+,.2f} pts ({move / op * 100:+.2f}%)' if move is not None and op else 'Today open movement unavailable'
+        ltp_line = f'Live LTP {px:,.2f}' if px is not None else 'Live LTP unavailable'
         st.markdown(
-            f'<div class="{css_class}"><div style="display:flex;justify-content:space-between;gap:8px"><b>#{rank} · {signal["Index"]} SPOT</b><b>{signal["Signal"]}</b></div>'
-            f'<div style="font-size:11px;opacity:.78;margin:4px 0">{signal["Pattern"]} · 5m · {signal["Signal Age (min)"]:.1f} min old</div>'
-            f'<div style="font-size:11px;font-weight:700">{move_line}</div>'
+            f'<div class="{css_class}"><div style="display:flex;justify-content:space-between;gap:8px"><b>#{rank} · {signal["Index"]} SPOT</b><b>{status}</b></div>'
+            f'<div style="font-size:11px;opacity:.78;margin:4px 0">{signal["Signal"]} · {signal["Pattern"]} · 5m · {signal["Signal Age (min)"]:.1f} min old</div>'
+            f'<div style="font-size:11px;font-weight:700">{move_line} · {ltp_line}</div>'
             f'<div style="display:flex;flex-wrap:wrap;gap:14px"><b>ENTRY {signal["Entry"]:,.2f}</b><b>SL {signal["Stop Loss"]:,.2f}</b><b>TARGET {signal["Target"]:,.2f}</b></div>'
-            f'<div style="font-size:11px;margin-top:4px">SPOT INDEX LEVELS · VOLUME NOT AVAILABLE · Completed {signal["Latest Completed Candle (IST)"]} IST</div></div>',
+            f'<div style="font-size:11px;margin-top:4px">SPOT INDEX LEVELS · VOLUME NOT AVAILABLE · Completed {signal["Latest Completed Candle (IST)"]} IST · Status uses dashboard live quote</div></div>',
             unsafe_allow_html=True,
         )
 else:
