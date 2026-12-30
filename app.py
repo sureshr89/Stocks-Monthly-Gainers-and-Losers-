@@ -975,7 +975,7 @@ def render_filter_summary(rows: list[dict]) -> None:
 
 
 
-# Scan NIFTY 50 stocks after rendering MCX panels so a slow NSE scan cannot hide MCX.
+# Scan NIFTY 50 stocks with bounded workers; signal rules are unchanged.
 with ThreadPoolExecutor(max_workers=8) as executor:
     rows = list(executor.map(
         lambda item: scan_stock(item[0], item[1], index_quotes.get("NIFTY 50", {}).get("direction", "UNAVAILABLE")),
