@@ -183,7 +183,7 @@ def scan_stock(name: str, symbol: str, nifty_direction: str = "UNAVAILABLE") -> 
         "Position Size (shares)": 0, "Planned Risk (₹)": 0.0, "Volume vs avg prior 5x": None,
         "LTP": None, "Today Open": None, "Reason": "No qualified completed 5-minute reversal pattern",
         "Pattern Candle (IST)": None, "Pattern OHLC": None, "Pattern Volume OK": None,
-        "Pattern Volume vs prior 5x": None,
+        "Pattern Volume vs prior 5x": None, "Completed 5m Candles": 0,
     }
     if not (time(9, 0) <= detected_at.time().replace(tzinfo=None) < time(16, 0)):
         base.update({"Signal": "OUTSIDE SESSION", "Reason": "NSE scanner window is 09:00–16:00 IST"})
@@ -194,6 +194,7 @@ def scan_stock(name: str, symbol: str, nifty_direction: str = "UNAVAILABLE") -> 
             base.update({"Signal": "NO DATA", "Reason": "Dhan returned no usable completed 5-minute candles"})
             return base
         today_5m = five_min[[ts.date() == detected_at.date() for ts in five_min.index]].copy()
+        base["Completed 5m Candles"] = len(today_5m)
         if today_5m.empty or today_5m.index[0].time().replace(tzinfo=None) != time(9, 15):
             base.update({"Signal": "FILTERED", "Reason": "The 09:15 NSE opening candle is missing"})
             return base
@@ -845,7 +846,8 @@ def scan_mcx_contract(contract: dict) -> dict:
         "Lot Size": int(contract.get("Lot Size") or 0), "Lots": 0, "Quantity": 0, "Planned Risk (₹)": 0.0,
         "Latest Completed Candle (IST)": None, "Reason": "No qualified completed 15-minute reversal pattern",
         "Pattern Volume OK": None, "Pattern Volume vs prior 5x": None,
-        "Pattern Candle (IST)": None, "Pattern OHLC": None, "Today Open": None, "LTP": None}
+        "Pattern Candle (IST)": None, "Pattern OHLC": None, "Today Open": None, "LTP": None,
+        "Completed 5m Candles": 0, "Completed 15m Candles": 0}
     try:
         five_min = load_mcx_history(str(contract["Security ID"]))
         if five_min is None or five_min.empty:
@@ -853,6 +855,7 @@ def scan_mcx_contract(contract: dict) -> dict:
             return result
         result["Feed Status"] = "CONNECTED"
         today_5m = five_min[[ts.date() == now.date() for ts in five_min.index]].copy()
+        result["Completed 5m Candles"] = len(today_5m)
         if today_5m.empty or today_5m.index[0].time().replace(tzinfo=None) != time(9, 0):
             result.update({"Signal": "FILTERED", "Reason": "MCX 09:00 opening candle unavailable; daily-open alignment cannot be verified"})
             return result
@@ -861,6 +864,7 @@ def scan_mcx_contract(contract: dict) -> dict:
         result["LTP"] = float(today_5m["Close"].iloc[-1])
         result["Latest Completed Candle (IST)"] = (five_min.index[-1] + pd.Timedelta("5min")).strftime("%d %b %Y %H:%M")
         fifteen_min = aggregate_completed_15m_candles(today_5m)
+        result["Completed 15m Candles"] = len(fifteen_min)
         if len(fifteen_min) < 6:
             result.update({"Signal": "NO DATA", "Reason": f"Only {len(fifteen_min)} complete 15-minute candles are available; six are required"})
             return result
@@ -1242,7 +1246,8 @@ with nse_stock_panel.container():
 
 
 
-# Unified diagnostics show the exact Dhan reversal candle for broker-chart comparison.
+# Unified diagnostics list every scanned instrument, including those with no pattern candle.
+# This exposes data failures and filter rejections without changing signal qualification.
 diagnostic_rows = []
 for segment, rows, instrument_key, pattern_key in [
     ("NSE STOCK", result.to_dict("records"), "Symbol", "Signal Name"),
@@ -1250,27 +1255,33 @@ for segment, rows, instrument_key, pattern_key in [
     ("MCX", locals().get("mcx_rows", []), "Contract", "Pattern"),
 ]:
     for row in rows:
-        pattern_time = row.get("Pattern Candle (IST)")
-        if not pattern_time:
-            continue
         diagnostic_rows.append({
             "Segment": segment,
             "Instrument": row.get(instrument_key),
+            "Signal": row.get("Signal"),
             "Pattern": row.get(pattern_key, row.get("Pattern", "—")),
-            "Reversal Candle (IST)": pattern_time,
+            "Feed Status": row.get("Feed Status", "NOT SEPARATELY REPORTED"),
+            "Completed 5m Candles": row.get("Completed 5m Candles"),
+            "Completed 15m Candles": row.get("Completed 15m Candles"),
+            "Latest Completed Candle (IST)": row.get("Latest Completed Candle (IST)"),
+            "Reversal Candle (IST)": row.get("Pattern Candle (IST)"),
             "Previous Candle OHLC": row.get("Previous Candle OHLC"),
             "Reversal OHLC": row.get("Pattern OHLC"),
             "Reversal Volume OK": row.get("Pattern Volume OK"),
             "Volume vs prior 5x": row.get("Pattern Volume vs prior 5x"),
-            "Result": row.get("Signal"),
             "Reason": row.get("Reason"),
         })
-with st.expander("Reversal-candle diagnostics · NSE stocks, indices and MCX", expanded=False):
+with st.expander("Full scan diagnostics · NSE stocks, indices and MCX", expanded=False):
     if diagnostic_rows:
-        st.dataframe(pd.DataFrame(diagnostic_rows), use_container_width=True, hide_index=True)
+        diagnostics_frame = pd.DataFrame(diagnostic_rows)
+        st.caption(
+            f"Scanned {len(diagnostics_frame)} instruments · "
+            f"{int(diagnostics_frame['Signal'].isin(['BUY', 'SELL']).sum())} qualified directional signals · "
+            f"{int(diagnostics_frame['Signal'].isin(['NO DATA', 'ERROR']).sum())} data issues"
+        )
+        st.dataframe(diagnostics_frame, use_container_width=True, hide_index=True)
     else:
-        st.caption("No completed reversal-candle diagnostics are available yet.")
-
+        st.caption("No scan rows are available yet.")
 
 # Optional browser sound alert when a genuinely new qualified NSE or MCX signal appears.
 nse_sound_ids = [
