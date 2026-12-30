@@ -1013,8 +1013,10 @@ else:
     st.caption(f"Showing {min(len(index_option_suggestions), 6)} latest index-options suggestions")
     for rank, suggestion in enumerate(index_option_suggestions[:6], start=1):
         if suggestion.get("Status") == "READY":
+            option_status = suggestion.get("Quote Status", "READY")
+            option_class = "signal-skip" if option_status != "READY" else "signal-buy"
             st.markdown(
-                f'<div class="signal-buy"><div style="display:flex;justify-content:space-between;gap:8px"><b>#{rank} · {suggestion["Underlying"]} · BUY {suggestion["Option Contract"]}</b><b>READY</b></div>'
+                f'<div class="{option_class}"><div style="display:flex;justify-content:space-between;gap:8px"><b>#{rank} · {suggestion["Underlying"]} · BUY {suggestion["Option Contract"]}</b><b>{option_status}</b></div>'
                 f'<div style="font-size:11px;opacity:.78;margin:4px 0">Expiry {suggestion["Expiry"]} · {suggestion["Option Type"]} · Strike {suggestion["Strike"]:,.2f}</div>'
                 f'<div style="display:flex;flex-wrap:wrap;gap:14px"><b>ENTRY ₹{suggestion["Entry"]:,.2f}</b><b>SL ₹{suggestion["Stop Loss"]:,.2f}</b><b>TARGET ₹{suggestion["Target"]:,.2f}</b><b>QTY {suggestion["Quantity"]:,} ({suggestion["Lots"]} lots)</b></div>'
                 f'<div style="font-size:11px;margin-top:5px">Planned risk ₹{suggestion["Planned Risk (₹)"]:,.0f} · Premium outlay ₹{suggestion["Premium Outlay (₹)"]:,.0f} · Lot {suggestion["Lot Size"]}</div>'
@@ -1421,7 +1423,7 @@ else:
     st.caption(f"Showing {min(len(option_suggestions), 6)} latest MCX options suggestions")
     for rank, suggestion in enumerate(option_suggestions[:6], start=1):
         if suggestion.get("Entry") is not None and suggestion.get("Stop Loss") is not None and suggestion.get("Target") is not None:
-            status = suggestion.get("Status", "SIGNAL")
+            status = suggestion.get("Quote Status") or suggestion.get("Status", "SIGNAL")
             sized = bool(suggestion.get("Quantity"))
             css_class = "signal-buy" if sized else "signal-skip"
             size_line = (
