@@ -299,7 +299,7 @@ class ConstituentCsvTests(unittest.TestCase):
 
 class OhlcvValidationTests(unittest.TestCase):
     def test_valid_ohlcv_passes(self):
-        frame = pd.DataFrame({"Open":[10.0], "High":[12.0], "Low":[9.0], "Close":[11.0], "Volume":[100]})
+        frame = pd.DataFrame({"Open":[10.0], "High":[12.0], "Low":[9.0], "Close":[11.0], "Volume":[100]}, index=pd.date_range("2026-12-30 09:15", periods=1, freq="5min"))
         self.assertTrue(validate_ohlcv(frame))
 
     def test_non_finite_ohlcv_values_fail_closed(self):
