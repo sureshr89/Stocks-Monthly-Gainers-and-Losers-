@@ -6,128 +6,84 @@ from io import StringIO
 
 import pandas as pd
 
-def detect_reversal_setup(p3, p2, p1, pattern_bar):
-    """Detect only six directional reversals across three requested pattern families."""
+def _detect_clear_reversal_setup(p3, p2, p1, pattern_bar):
+    """Detect clear reversal candles without requiring a separate prior trend."""
     def values(row):
         result = tuple(float(row[key]) for key in ("Open", "High", "Low", "Close"))
         if not all(math.isfinite(value) and value > 0 for value in result):
             raise ValueError("Non-finite or non-positive OHLC value")
-        o, h, l, close = result
-        if h < max(o, close) or l > min(o, close) or h < l:
+        o, h, low, close = result
+        if h < max(o, close) or low > min(o, close) or h < low:
             raise ValueError("Invalid OHLC candle")
         return result
 
-    o3, h3, l3, c3 = values(p3)
+    _, _, _, _ = values(p3)  # Validate context rows, but do not impose a trend filter.
     o2, h2, l2, c2 = values(p2)
     o1, h1, l1, c1 = values(p1)
     op, hp, lp, cp = values(pattern_bar)
     body1, body2, bodyp = abs(c1-o1), abs(c2-o2), abs(cp-op)
     range1, range2, rangep = h1-l1, h2-l2, hp-lp
-    if min(range1, range2, rangep) <= 0:
+    if min(range1, range2, rangep) <= 0 or bodyp <= 0:
         return None
 
-    prior_downtrend, prior_uptrend = c3 > c2 > c1, c3 < c2 < c1
     bullish_previous, bearish_previous = c1 > o1, c1 < o1
     bullish, bearish = cp > op, cp < op
     close_position = (cp-lp) / rangep
 
+    # Engulfing is defined against the immediately preceding opposite-colour body.
+    # The new body must clearly engulf it and finish near the candle extreme.
     bullish_engulf = (
-        prior_downtrend and bearish_previous and bullish and body1 > 0
-        and op <= c1 and cp >= o1 and bodyp >= 1.2 * body1
-        and bodyp / rangep >= 0.50 and close_position >= 0.80
+        bearish_previous and bullish and body1 > 0
+        and op <= c1 and cp >= o1
+        and bodyp >= 1.10 * body1
+        and bodyp / rangep >= 0.45 and close_position >= 0.70
     )
     bearish_engulf = (
-        prior_uptrend and bullish_previous and bearish and body1 > 0
-        and op >= c1 and cp <= o1 and bodyp >= 1.2 * body1
-        and bodyp / rangep >= 0.50 and close_position <= 0.20
+        bullish_previous and bearish and body1 > 0
+        and op >= c1 and cp <= o1
+        and bodyp >= 1.10 * body1
+        and bodyp / rangep >= 0.45 and close_position <= 0.30
     )
-    morning_star = (
-        prior_downtrend and c2 < o2 and body2 >= 0.50 * range2
-        and body1 <= 0.50 * body2 and bullish
-        and cp > (o2+c2)/2 and close_position >= 0.60
-    )
-    evening_star = (
-        prior_uptrend and c2 > o2 and body2 >= 0.50 * range2
-        and body1 <= 0.50 * body2 and bearish
-        and cp < (o2+c2)/2 and close_position <= 0.40
-    )
-    upper_wick, lower_wick = hp - max(op, cp), min(op, cp) - lp
-    small_body = bodyp > 0 and bodyp <= rangep / 3
-    hammer = prior_downtrend and small_body and lower_wick >= 2 * bodyp and upper_wick <= bodyp
-    shooting_star = prior_uptrend and small_body and upper_wick >= 2 * bodyp and lower_wick <= bodyp
 
-    if bullish_engulf:
-        return ("Bullish Engulfing", "BUY", lp, "Strong bullish real-body engulfing after a decline")
-    if bearish_engulf:
-        return ("Bearish Engulfing", "SELL", hp, "Strong bearish real-body engulfing after a rise")
-    if morning_star:
-        return ("Morning Star", "BUY", min(l2, l1, lp), "Morning Star with long first candle and decisive confirmation")
-    if evening_star:
-        return ("Evening Star", "SELL", max(h2, h1, hp), "Evening Star with long first candle and decisive confirmation")
-    if hammer:
-        return ("Hammer", "BUY", lp, "Hammer after a decline")
-    if shooting_star:
-        return ("Shooting Star", "SELL", hp, "Shooting Star after a rise")
-    return None
-
-
-def detect_mcx_reversal_setup(p3, p2, p1, pattern_bar):
-    """Detect six reversal patterns, prioritizing the reversal candle over a multi-bar prior trend."""
-    def values(row):
-        result = tuple(float(row[key]) for key in ("Open", "High", "Low", "Close"))
-        if not all(math.isfinite(value) and value > 0 for value in result):
-            raise ValueError("Non-finite or non-positive OHLC value")
-        o, h, l, close = result
-        if h < max(o, close) or l > min(o, close) or h < l:
-            raise ValueError("Invalid OHLC candle")
-        return result
-
-    _, _, _, c3 = values(p3)
-    o2, h2, l2, c2 = values(p2)
-    o1, h1, l1, c1 = values(p1)
-    op, hp, lp, cp = values(pattern_bar)
-    body1, body2, bodyp = abs(c1-o1), abs(c2-o2), abs(cp-op)
-    range1, range2, rangep = h1-l1, h2-l2, hp-lp
-    if min(range1, range2, rangep) <= 0:
-        return None
-
-    bullish_previous, bearish_previous = c1 > o1, c1 < o1
-    bullish, bearish = cp > op, cp < op
-
-    # Engulfing needs only the immediately preceding opposite-colour candle.
-    # Do not require a separately established three-candle trend or oversized body.
-    bullish_engulf = bearish_previous and bullish and body1 > 0 and op <= c1 and cp >= o1
-    bearish_engulf = bullish_previous and bearish and body1 > 0 and op >= c1 and cp <= o1
-
-    # Star patterns retain their natural three-candle structure, but no longer
-    # require a separately measured trend before the first candle.
+    # Stars retain their defining three-candle structure, but no separate trend test.
     morning_star = (
         c2 < o2 and body2 >= 0.40 * range2 and body1 <= 0.60 * body2
-        and bullish and cp > (o2+c2)/2
+        and bullish and cp > (o2+c2)/2 and close_position >= 0.60
     )
     evening_star = (
         c2 > o2 and body2 >= 0.40 * range2 and body1 <= 0.60 * body2
-        and bearish and cp < (o2+c2)/2
+        and bearish and cp < (o2+c2)/2 and close_position <= 0.40
     )
 
     upper_wick, lower_wick = hp - max(op, cp), min(op, cp) - lp
-    small_body = bodyp > 0 and bodyp <= rangep / 3
-    hammer = small_body and lower_wick >= 1.5 * bodyp and upper_wick <= 1.5 * bodyp
-    shooting_star = small_body and upper_wick >= 1.5 * bodyp and lower_wick <= 1.5 * bodyp
+    small_body = bodyp <= 0.30 * rangep
+    hammer = small_body and lower_wick >= 2.0 * bodyp and upper_wick <= bodyp
+    shooting_star = small_body and upper_wick >= 2.0 * bodyp and lower_wick <= bodyp
 
     if bullish_engulf:
-        return ("Bullish Engulfing", "BUY", lp, "Bullish real-body engulfing of the immediately preceding candle")
+        return ("Bullish Engulfing", "BUY", lp, "Clear bullish real-body engulfing with strong close")
     if bearish_engulf:
-        return ("Bearish Engulfing", "SELL", hp, "Bearish real-body engulfing of the immediately preceding candle")
+        return ("Bearish Engulfing", "SELL", hp, "Clear bearish real-body engulfing with strong close")
     if morning_star:
-        return ("Morning Star", "BUY", min(l2, l1, lp), "Three-candle Morning Star reversal")
+        return ("Morning Star", "BUY", min(l2, l1, lp), "Three-candle Morning Star with bullish confirmation")
     if evening_star:
-        return ("Evening Star", "SELL", max(h2, h1, hp), "Three-candle Evening Star reversal")
+        return ("Evening Star", "SELL", max(h2, h1, hp), "Three-candle Evening Star with bearish confirmation")
     if hammer:
-        return ("Hammer", "BUY", lp, "Hammer-shaped reversal candle")
+        return ("Hammer", "BUY", lp, "Hammer with small body, long lower wick and limited upper wick")
     if shooting_star:
-        return ("Shooting Star", "SELL", hp, "Shooting-star-shaped reversal candle")
+        return ("Shooting Star", "SELL", hp, "Shooting Star with small body, long upper wick and limited lower wick")
     return None
+
+
+def detect_reversal_setup(p3, p2, p1, pattern_bar):
+    """Shared clear reversal rules for NSE stocks and spot indices."""
+    return _detect_clear_reversal_setup(p3, p2, p1, pattern_bar)
+
+
+def detect_mcx_reversal_setup(p3, p2, p1, pattern_bar):
+    """Shared clear reversal rules for MCX futures."""
+    return _detect_clear_reversal_setup(p3, p2, p1, pattern_bar)
+
 
 def breakout_volume_ratio(prior_volumes, breakout_volume):
     """Return breakout volume divided by the prior-five mean; None when data is invalid."""
