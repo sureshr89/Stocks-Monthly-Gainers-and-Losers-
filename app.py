@@ -426,69 +426,27 @@ st.markdown(
     """,
     unsafe_allow_html=True,
 )
-components.html(
-    """
-    <div id="market-live-clock" style="text-align:center;padding:7px 12px;margin:2px 0 10px;border:1px solid rgba(66,217,208,.5);border-radius:10px;background:rgba(8,35,53,.75);color:#dffefa;font:700 15px Inter,Arial,sans-serif;letter-spacing:.04em">
-      LIVE INDIA TIME · <span id="market-live-clock-value">Loading…</span>
-    </div>
-    <script>
-    (() => {
-      const node = document.getElementById("market-live-clock-value");
-      const formatter = new Intl.DateTimeFormat("en-IN", {
-        timeZone: "Asia/Kolkata", weekday: "short", day: "2-digit",
-        month: "short", year: "numeric", hour: "2-digit",
-        minute: "2-digit", second: "2-digit", hour12: true
-      });
-      const tick = () => { if (node) node.textContent = formatter.format(new Date()) + " IST"; };
-      tick();
-      setInterval(tick, 1000);
-    })();
-    </script>
-    """,
-    height=48,
-)
-
-trading_prayers = [
-    "🙏🐘 O Lord Ganesha, bless my trading with clarity, patience and disciplined decisions. Help me identify quality setups, follow my entry and stop-loss rules, avoid greed and fear, and protect my capital. May my efforts lead to steady, honest success. 📈🙏",
-    "🙏🐘 Lord Ganesha, guide me to wait for quality setups, respect my stop-loss, manage risk wisely and never trade from greed or fear. May discipline shape every decision. 📈✨",
-    "🙏🐘 Ganpati Bappa, give me wisdom to read the market calmly, patience to avoid forced trades and courage to accept small losses. Protect my capital and guide me toward honest progress. 🙏📊",
-    "🙏🐘 Lord Ganesha, remove impulsive decisions from my trading. Help me follow my plan, size positions responsibly and preserve my capital while working toward success with humility. 📈🙏",
-    "🙏🐘 Ganpati Bappa, bless my efforts with clear judgement. Let me enter only when my setup is confirmed, exit by my rules and value discipline more than quick profits. 🙏✨",
-    "🙏🐘 O Lord Ganesha, keep my mind steady through market ups and downs. Help me control risk, learn from every trade and build success patiently and honestly. 📈🪷",
-]
-wealth_prayers = [
-    "🙏🪷 Maa Mahalakshmi, bless me with honest wealth, financial stability and lasting prosperity. Guide me to grow my money wisely, protect my savings and trading capital, avoid unnecessary losses, and use every gain with gratitude and responsibility. 💰✨",
-    "🙏🪷 Goddess Lakshmi, may my earnings grow through honest effort and wise choices. Help me save consistently, protect what I have earned and build lasting financial security with gratitude. 💰🙏",
-    "🙏🪷 Maa Lakshmi, bless my home with abundance and my work with prosperity. Guide me to manage money carefully, avoid waste and greed, and use wealth for good. 🌸💰",
-    "🙏🪷 Divine Mother Lakshmi, help me build wealth patiently and ethically. May I protect my capital, make thoughtful financial decisions and create stability for my family and future. 💰✨",
-    "🙏🪷 Maa Mahalakshmi, bless me with opportunities to earn through honest work. Give me wisdom to save, invest prudently, avoid unnecessary risks and share prosperity generously. 🌺💰",
-    "🙏🪷 Goddess Lakshmi, may prosperity come with peace, wisdom and responsibility. Help me preserve my wealth, grow it steadily and remain humble and thankful. 🙏💰",
-]
-day_number = datetime.now(IST).timetuple().tm_yday
-trading_prayer = trading_prayers[(day_number - 1) % len(trading_prayers)]
-wealth_prayer = wealth_prayers[(day_number - 1) % len(wealth_prayers)]
 
 
-st.markdown(
-    f"""
-    <style>
-    .god-blessing-top {{
-      margin: 8px 0 12px; padding: 11px 12px;
-      text-align: center; border: 1px solid rgba(242,198,109,.5);
-      border-radius: 10px; background: rgba(242,198,109,.08);
-      color: var(--text-color); font-size: 14px; font-weight: 750;
-      line-height: 1.45;
-    }}
-    </style>
-    <div class="god-blessing-top">{trading_prayer}</div>
-    """,
-    unsafe_allow_html=True,
-)
-st.caption("LIVE MARKET DATA  ·  NSE + MCX  ·  60-SECOND DATA REFRESH · INDIA CLOCK UPDATES EVERY SECOND")
+st.caption("LIVE MARKET DATA  ·  NSE + MCX  ·  60-SECOND DATA REFRESH")
 
 st_autorefresh(interval=60_000, key="nifty50_reversal_refresh")
 now = datetime.now(IST)
-st.caption(f"Updated {now.strftime('%I:%M:%S %p')} IST")
+components.html(
+    f"""
+    <div style="text-align:center;padding:7px 12px;margin:2px 0 10px;color:#bdcce4;font:600 12px Inter,Arial,sans-serif">
+      WEBSITE LAST UPDATED · <span id="website-updated-time">Loading…</span>
+    </div>
+    <script>
+    (() => {{
+      const node = document.getElementById("website-updated-time");
+      const updatedAt = new Date({int(now.timestamp() * 1000)});
+      if (node) node.textContent = updatedAt.toLocaleString(undefined, {{ dateStyle: "medium", timeStyle: "medium" }});
+    }})();
+    </script>
+    """,
+    height=32,
+)
 
 try:
     get_dhan_client()
