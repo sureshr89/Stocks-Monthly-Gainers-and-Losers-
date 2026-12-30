@@ -227,6 +227,29 @@ class ReversalPatternTests(unittest.TestCase):
         )
         self.assertEqual(result[:2], ("Tweezer Top", "SELL"))
 
+    def test_weak_marginal_bullish_engulfing_is_rejected(self):
+        # The body technically covers the prior body but is too small relative
+        # to it / the full candle to qualify as a strong engulfing.
+        result = detect_reversal_setup(
+            candle(12, 13, 11, 12), candle(10, 11, 9, 10),
+            candle(10, 10.5, 8, 9), candle(8.9, 10.2, 8.7, 10.1),
+        )
+        self.assertIsNone(result)
+
+    def test_bullish_engulfing_with_weak_close_is_rejected(self):
+        result = detect_reversal_setup(
+            candle(12, 13, 11, 12), candle(10, 11, 9, 10),
+            candle(10, 10.5, 8, 9), candle(8.5, 12, 8, 11),
+        )
+        self.assertIsNone(result)
+
+    def test_morning_star_rejects_short_first_candle(self):
+        result = detect_reversal_setup(
+            candle(12, 13, 11, 12), candle(10, 10.5, 9.5, 9.8),
+            candle(9.8, 10.0, 9.6, 9.7), candle(9.6, 10.2, 9.5, 10.1),
+        )
+        self.assertIsNone(result)
+
     def test_engulfing_requires_prior_trend_and_body_engulf(self):
         no_trend = detect_reversal_setup(
             candle(8, 9, 7, 8), candle(10, 11, 9, 10),
