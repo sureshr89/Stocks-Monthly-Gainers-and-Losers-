@@ -974,29 +974,6 @@ def render_filter_summary(rows: list[dict]) -> None:
     ))
 
 
-st.markdown('<div class="panel-heading panel-blue">🇮🇳 &nbsp; NSE STOCK SIGNALS</div>', unsafe_allow_html=True)
-st.caption("Latest 6 qualified signals · retained until a newer qualified reversal replaces the instrument’s signal")
-st.caption("5-minute reversal candle · volume above 1.75× prior-five average · NIFTY direction and stock daily-open alignment · ₹1,000 maximum planned loss per trade")
-if top_signals.empty:
-    st.info("No qualified NSE 5-minute reversal-candle signals right now.")
-    render_filter_summary(result.to_dict("records"))
-else:
-    st.caption(f"Showing {min(len(top_signals), 6)} latest NIFTY 50 stock signals")
-    for rank, (_, signal) in enumerate(top_signals.head(6).iterrows(), start=1):
-        is_buy = signal["Signal"] == "BUY"
-        css_class = "signal-buy" if is_buy else "signal-sell"
-        display_signal = "BUY" if is_buy else "SELL"
-        op, px = signal.get("Today Open"), signal.get("LTP")
-        move = (px - op) if op is not None and px is not None else None
-        move_line = f'Today open: ₹{move:+,.2f} ({move / op * 100:+.2f}%)' if move is not None and op else 'Today open movement unavailable'
-        st.markdown(
-            f'<div class="{css_class}"><div style="display:flex;justify-content:space-between;gap:8px"><b>#{rank} · {signal["Stock"]} ({signal["Symbol"]})</b><b>{display_signal}</b></div>'
-            f'<div style="font-size:11px;opacity:.78;margin:4px 0">{signal["Signal Name"]} · {signal["Signal Time (IST)"]}</div>'
-            f'<div style="font-size:11px;font-weight:700">{move_line}</div>'
-            f'<div style="display:flex;flex-wrap:wrap;gap:14px"><b>ENTRY ₹{signal["Entry"]:,.2f}</b><b>SL ₹{signal["Stop Loss"]:,.2f}</b><b>TARGET ₹{signal["Exit / Target (1:2)"]:,.2f}</b></div>'
-            f'<div style="font-size:11px;margin-top:4px">QTY {int(signal["Position Size (shares)"])} shares · Planned risk ₹{signal["Planned Risk (₹)"]:,.0f} · Reversal vol {signal["Volume vs avg prior 5x"]:.2f}× · Age {signal["Signal Age (min)"]:.1f} min</div></div>',
-            unsafe_allow_html=True,
-        )
 
 mindset_title, mindset_message, mindset_practice = get_daily_trader_mindset()
 mindset_date = datetime.now(IST).strftime("%d %b %Y")
@@ -1159,6 +1136,31 @@ st.session_state.retained_signals = sorted(retained_by_symbol.values(), key=lamb
 top_signals = pd.DataFrame(st.session_state.retained_signals)
 if top_signals.empty:
     top_signals = pd.DataFrame(columns=result.columns.tolist())
+
+
+st.markdown('<div class="panel-heading panel-blue">🇮🇳 &nbsp; NSE STOCK SIGNALS</div>', unsafe_allow_html=True)
+st.caption("Latest 6 qualified signals · retained until a newer qualified reversal replaces the instrument’s signal")
+st.caption("5-minute reversal candle · volume above 1.75× prior-five average · NIFTY direction and stock daily-open alignment · ₹1,000 maximum planned loss per trade")
+if top_signals.empty:
+    st.info("No qualified NSE 5-minute reversal-candle signals right now.")
+    render_filter_summary(result.to_dict("records"))
+else:
+    st.caption(f"Showing {min(len(top_signals), 6)} latest NIFTY 50 stock signals")
+    for rank, (_, signal) in enumerate(top_signals.head(6).iterrows(), start=1):
+        is_buy = signal["Signal"] == "BUY"
+        css_class = "signal-buy" if is_buy else "signal-sell"
+        display_signal = "BUY" if is_buy else "SELL"
+        op, px = signal.get("Today Open"), signal.get("LTP")
+        move = (px - op) if op is not None and px is not None else None
+        move_line = f'Today open: ₹{move:+,.2f} ({move / op * 100:+.2f}%)' if move is not None and op else 'Today open movement unavailable'
+        st.markdown(
+            f'<div class="{css_class}"><div style="display:flex;justify-content:space-between;gap:8px"><b>#{rank} · {signal["Stock"]} ({signal["Symbol"]})</b><b>{display_signal}</b></div>'
+            f'<div style="font-size:11px;opacity:.78;margin:4px 0">{signal["Signal Name"]} · {signal["Signal Time (IST)"]}</div>'
+            f'<div style="font-size:11px;font-weight:700">{move_line}</div>'
+            f'<div style="display:flex;flex-wrap:wrap;gap:14px"><b>ENTRY ₹{signal["Entry"]:,.2f}</b><b>SL ₹{signal["Stop Loss"]:,.2f}</b><b>TARGET ₹{signal["Exit / Target (1:2)"]:,.2f}</b></div>'
+            f'<div style="font-size:11px;margin-top:4px">QTY {int(signal["Position Size (shares)"])} shares · Planned risk ₹{signal["Planned Risk (₹)"]:,.0f} · Reversal vol {signal["Volume vs avg prior 5x"]:.2f}× · Age {signal["Signal Age (min)"]:.1f} min</div></div>',
+            unsafe_allow_html=True,
+        )
 
 
 # Unified diagnostics show the exact Dhan reversal candle for broker-chart comparison.
