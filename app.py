@@ -550,6 +550,8 @@ st.caption("5-minute reversal candle · daily-open alignment · no spot-volume f
 index_rows = [scan_index(name, index_quotes.get(name, {}).get("direction", "UNAVAILABLE")) for name in INDEX_NAMES]
 if "retained_index_signals" not in st.session_state:
     st.session_state.retained_index_signals = {}
+if "stopped_index_signal_keys" not in st.session_state:
+    st.session_state.stopped_index_signal_keys = set()
 for candidate in index_rows:
     quote = index_quotes.get(candidate["Index"], {})
     candidate["Today Open"] = quote.get("open", candidate.get("Today Open"))
@@ -558,7 +560,15 @@ for candidate in index_rows:
     if old:
         old.update({"Today Open": candidate["Today Open"], "LTP": candidate["LTP"]})
     if candidate["Signal"] in ("BUY", "SELL"):
-        st.session_state.retained_index_signals[candidate["Index"]] = candidate
+        signal_key = (candidate["Index"], candidate["Signal"], candidate.get("Latest Completed Candle (IST)"))
+        if signal_key not in st.session_state.stopped_index_signal_keys:
+            st.session_state.retained_index_signals[candidate["Index"]] = candidate
+# Remove a spot-index signal immediately when the live spot quote reaches its SL.
+for index_name, signal in list(st.session_state.retained_index_signals.items()):
+    status = classify_trade_status(signal.get("Signal"), signal.get("LTP"), signal.get("Entry"), signal.get("Stop Loss"), signal.get("Target"))
+    if status == "STOP-LOSS HIT":
+        st.session_state.stopped_index_signal_keys.add((index_name, signal.get("Signal"), signal.get("Latest Completed Candle (IST)")))
+        st.session_state.retained_index_signals.pop(index_name, None)
 index_signals = sorted(st.session_state.retained_index_signals.values(), key=lambda item: pd.to_datetime(item.get("Latest Completed Candle (IST)"), format="%d %b %Y %H:%M", errors="coerce"), reverse=True)
 if index_signals:
     st.caption(f"Showing {min(len(index_signals), 6)} latest index reversal signals")
@@ -729,8 +739,13 @@ def scan_mcx_option_suggestion(spot_signal: dict) -> dict:
             "Reason": "Spot signal sets CE/PE direction; option candles up to signal time set entry, structural SL and unchanged 1:2 target. " + sizing_note,
         })
         return result
-    except Exception as exc:
-        result.update({"Status": "ERROR", "Reason": f"MCX option data unavailable: {type(exc).__name__}: {str(exc)[:150]}"})
+    except Exception:
+        # Keep provider diagnostics out of the public dashboard; transient 5xx
+        # responses often contain raw HTML and are not useful to end users.
+        result.update({
+            "Status": "TEMPORARILY UNAVAILABLE",
+            "Reason": "MCX option data is temporarily unavailable from Dhan. Please retry shortly. The underlying signal is not an option-entry confirmation.",
+        })
         return result
 
 
@@ -832,8 +847,11 @@ def scan_index_option_suggestion(spot_signal: dict) -> dict:
             "Reason": "Index reversal sets CE/PE direction; completed option candles set premium entry, structural SL and 1:2 target",
         })
         return result
-    except Exception as exc:
-        result.update({"Status": "ERROR", "Reason": f"Index option data unavailable: {type(exc).__name__}: {str(exc)[:150]}"})
+    except Exception:
+        result.update({
+            "Status": "TEMPORARILY UNAVAILABLE",
+            "Reason": "Index option data is temporarily unavailable from Dhan. Please retry shortly. The underlying signal is not an option-entry confirmation.",
+        })
         return result
 
 
@@ -953,9 +971,13 @@ st.markdown('<div class="panel-heading panel-purple">🎯 &nbsp; INDEX OPTIONS (
 st.caption("Qualified 5-minute index reversal sets direction · BUY CE for bullish / BUY PE for bearish · liquid ATM/ITM contracts · premium entry, structural SL and 1:2 target · ₹2,000 maximum planned risk")
 if "retained_index_option_signals" not in st.session_state:
     st.session_state.retained_index_option_signals = {}
+if "stopped_index_option_keys" not in st.session_state:
+    st.session_state.stopped_index_option_keys = set()
 for candidate in index_rows:
     if candidate.get("Signal") in ("BUY", "SELL"):
         option_key = f'{candidate["Index"]}|{candidate["Signal"]}|{candidate.get("Latest Completed Candle (IST)")}'
+        if option_key in st.session_state.stopped_index_option_keys:
+            continue
         existing = st.session_state.retained_index_option_signals.get(option_key)
         # Retry non-ready suggestions on the next refresh; preserve READY levels.
         if existing is None or existing.get("Status") != "READY":
@@ -984,11 +1006,13 @@ for option_key, suggestion in st.session_state.retained_index_option_signals.ite
                 premium_ltp = float(option_candles["Close"].iloc[-1])
                 status = classify_trade_status("BUY", premium_ltp, suggestion.get("Entry"), suggestion.get("Stop Loss"), suggestion.get("Target"))
                 if status == "STOP-LOSS HIT":
+                    st.session_state.stopped_index_option_keys.add(option_key)
                     continue
                 suggestion["LTP"] = premium_ltp
         except Exception:
-            pass
-    active_index_options[option_key] = suggestion
+            suggestion["Quote Status"] = "UNAVAILABLE — stop-loss not verified"
+    if option_key not in st.session_state.stopped_index_option_keys:
+        active_index_options[option_key] = suggestion
 st.session_state.retained_index_option_signals = active_index_options
 index_option_suggestions = list(active_index_options.values())
 if not index_option_suggestions:
@@ -997,8 +1021,10 @@ else:
     st.caption(f"Showing {min(len(index_option_suggestions), 6)} latest index-options suggestions")
     for rank, suggestion in enumerate(index_option_suggestions[:6], start=1):
         if suggestion.get("Status") == "READY":
+            option_status = suggestion.get("Quote Status", "READY")
+            option_class = "signal-skip" if option_status != "READY" else "signal-buy"
             st.markdown(
-                f'<div class="signal-buy"><div style="display:flex;justify-content:space-between;gap:8px"><b>#{rank} · {suggestion["Underlying"]} · BUY {suggestion["Option Contract"]}</b><b>READY</b></div>'
+                f'<div class="{option_class}"><div style="display:flex;justify-content:space-between;gap:8px"><b>#{rank} · {suggestion["Underlying"]} · BUY {suggestion["Option Contract"]}</b><b>{option_status}</b></div>'
                 f'<div style="font-size:11px;opacity:.78;margin:4px 0">Expiry {suggestion["Expiry"]} · {suggestion["Option Type"]} · Strike {suggestion["Strike"]:,.2f}</div>'
                 f'<div style="display:flex;flex-wrap:wrap;gap:14px"><b>ENTRY ₹{suggestion["Entry"]:,.2f}</b><b>SL ₹{suggestion["Stop Loss"]:,.2f}</b><b>TARGET ₹{suggestion["Target"]:,.2f}</b><b>QTY {suggestion["Quantity"]:,} ({suggestion["Lots"]} lots)</b></div>'
                 f'<div style="font-size:11px;margin-top:5px">Planned risk ₹{suggestion["Planned Risk (₹)"]:,.0f} · Premium outlay ₹{suggestion["Premium Outlay (₹)"]:,.0f} · Lot {suggestion["Lot Size"]}</div>'
@@ -1006,7 +1032,12 @@ else:
                 unsafe_allow_html=True,
             )
         else:
-            st.warning(f'{suggestion.get("Underlying")}: {suggestion.get("Status")} · {suggestion.get("Reason")}')
+            status = suggestion.get("Status", "TEMPORARILY UNAVAILABLE")
+            reason = suggestion.get("Reason", "Option data is temporarily unavailable. Please retry shortly.")
+            if status == "ERROR" or "502" in str(reason) or "<html" in str(reason).lower() or "<body" in str(reason).lower():
+                status = "TEMPORARILY UNAVAILABLE"
+                reason = "Dhan option data is temporarily unavailable. Please retry shortly."
+            st.info(f'{suggestion.get("Underlying", "MCX")}: {status} · {reason}')
 
 
 def filter_category(row: dict) -> str:
@@ -1080,6 +1111,8 @@ with nse_stock_panel.container():
     # Keep the latest qualified reversal-candle signal per stock until a fresh one replaces it.
     if "retained_signals" not in st.session_state:
         st.session_state.retained_signals = []
+    if "stopped_stock_signal_keys" not in st.session_state:
+        st.session_state.stopped_stock_signal_keys = set()
     nifty_direction = index_quotes.get("NIFTY 50", {}).get("direction", "UNAVAILABLE")
     retained_by_symbol = {
         item["Symbol"]: item for item in st.session_state.retained_signals
@@ -1088,6 +1121,9 @@ with nse_stock_panel.container():
     }
     for _, candidate in result.iterrows():
         symbol = candidate["Symbol"]
+        candidate_key = (symbol, candidate.get("Signal"), candidate.get("Signal Time (IST)"))
+        if candidate["Signal"] in ("BUY", "SELL") and candidate_key in st.session_state.stopped_stock_signal_keys:
+            continue
         if symbol in retained_by_symbol:
             for field in ("Today Open", "LTP"):
                 if pd.notna(candidate.get(field)):
@@ -1095,10 +1131,10 @@ with nse_stock_panel.container():
         if candidate["Signal"] in ("BUY", "SELL"):
             retained_by_symbol[symbol] = candidate.to_dict()
     # Persist the removal so a stopped-out signal cannot return on a later rerun.
-    retained_by_symbol = {
-        symbol: item for symbol, item in retained_by_symbol.items()
-        if classify_trade_status(item.get("Signal"), item.get("LTP"), item.get("Entry"), item.get("Stop Loss"), item.get("Exit / Target (1:2)")) != "STOP-LOSS HIT"
-    }
+    for symbol, item in list(retained_by_symbol.items()):
+        if classify_trade_status(item.get("Signal"), item.get("LTP"), item.get("Entry"), item.get("Stop Loss"), item.get("Exit / Target (1:2)")) == "STOP-LOSS HIT":
+            st.session_state.stopped_stock_signal_keys.add((symbol, item.get("Signal"), item.get("Signal Time (IST)")))
+            retained_by_symbol.pop(symbol, None)
     st.session_state.retained_signals = sorted(retained_by_symbol.values(), key=lambda item: pd.to_datetime(item.get("Signal Time (IST)"), format="%d %b %Y %H:%M:%S", errors="coerce"), reverse=True)
     top_signals = pd.DataFrame(st.session_state.retained_signals)
     if top_signals.empty:
@@ -1270,6 +1306,8 @@ if mcx_session_active:
         )
         if "retained_mcx_signals" not in st.session_state:
             st.session_state.retained_mcx_signals = {}
+        if "stopped_mcx_signal_keys" not in st.session_state:
+            st.session_state.stopped_mcx_signal_keys = set()
         for candidate in mcx_rows:
             old = st.session_state.retained_mcx_signals.get(candidate["Contract"])
             if old:
@@ -1277,12 +1315,14 @@ if mcx_session_active:
                 if pd.notna(candidate.get("LTP")):
                     old["LTP"] = candidate["LTP"]
             if candidate["Signal"] in ("BUY", "SELL"):
-                st.session_state.retained_mcx_signals[candidate["Contract"]] = candidate
+                signal_key = (candidate["Contract"], candidate["Signal"], candidate.get("Latest Completed Candle (IST)"))
+                if signal_key not in st.session_state.stopped_mcx_signal_keys:
+                    st.session_state.retained_mcx_signals[candidate["Contract"]] = candidate
         # Drop retained futures signals as soon as the latest quote confirms SL.
-        st.session_state.retained_mcx_signals = {
-            key: value for key, value in st.session_state.retained_mcx_signals.items()
-            if classify_trade_status(value.get("Signal"), value.get("LTP"), value.get("Entry"), value.get("Stop Loss"), value.get("Target")) != "STOP-LOSS HIT"
-        }
+        for key, value in list(st.session_state.retained_mcx_signals.items()):
+            if classify_trade_status(value.get("Signal"), value.get("LTP"), value.get("Entry"), value.get("Stop Loss"), value.get("Target")) == "STOP-LOSS HIT":
+                st.session_state.stopped_mcx_signal_keys.add((key, value.get("Signal"), value.get("Latest Completed Candle (IST)")))
+                st.session_state.retained_mcx_signals.pop(key, None)
         mcx_signals = sorted(st.session_state.retained_mcx_signals.values(), key=lambda item: pd.to_datetime(item.get("Latest Completed Candle (IST)"), format="%d %b %Y %H:%M", errors="coerce"), reverse=True)
 
     except Exception as exc:
@@ -1366,8 +1406,12 @@ else:
 st.markdown('<div class="panel-heading panel-pink">🎯 &nbsp; MCX OPTIONS (CE/PE) SUGGESTIONS</div>', unsafe_allow_html=True)
 st.caption("Underlying reversal sets direction · BUY CE for bullish / BUY PE for bearish · liquid ATM/ITM contracts · primary whole-lot size up to ₹2,000; if none fits, show an alternative up to ₹5,000 · structural option SL and 1:2 target remain unchanged")
 # Check option premium itself against the stop; underlying movement is not enough.
+if "stopped_mcx_option_keys" not in st.session_state:
+    st.session_state.stopped_mcx_option_keys = set()
 active_mcx_options = {}
 for option_key, suggestion in st.session_state.get("retained_mcx_option_signals", {}).items():
+    if option_key in st.session_state.stopped_mcx_option_keys:
+        continue
     if suggestion.get("Entry") is not None and suggestion.get("Stop Loss") is not None and suggestion.get("Target") is not None and suggestion.get("Security ID"):
         try:
             option_candles = load_mcx_option_history(str(suggestion["Security ID"]))
@@ -1375,11 +1419,13 @@ for option_key, suggestion in st.session_state.get("retained_mcx_option_signals"
                 premium_ltp = float(option_candles["Close"].iloc[-1])
                 status = classify_trade_status("BUY", premium_ltp, suggestion.get("Entry"), suggestion.get("Stop Loss"), suggestion.get("Target"))
                 if status == "STOP-LOSS HIT":
+                    st.session_state.stopped_mcx_option_keys.add(option_key)
                     continue
                 suggestion["LTP"] = premium_ltp
         except Exception:
-            pass
-    active_mcx_options[option_key] = suggestion
+            suggestion["Quote Status"] = "UNAVAILABLE — stop-loss not verified"
+    if option_key not in st.session_state.stopped_mcx_option_keys:
+        active_mcx_options[option_key] = suggestion
 st.session_state.retained_mcx_option_signals = active_mcx_options
 option_suggestions = sorted(active_mcx_options.values(), key=lambda item: pd.to_datetime(item.get("Signal Time (IST)"), format="%d %b %Y %H:%M", errors="coerce"), reverse=True)
 if not mcx_session_active:
@@ -1390,7 +1436,7 @@ else:
     st.caption(f"Showing {min(len(option_suggestions), 6)} latest MCX options suggestions")
     for rank, suggestion in enumerate(option_suggestions[:6], start=1):
         if suggestion.get("Entry") is not None and suggestion.get("Stop Loss") is not None and suggestion.get("Target") is not None:
-            status = suggestion.get("Status", "SIGNAL")
+            status = suggestion.get("Quote Status") or suggestion.get("Status", "SIGNAL")
             sized = bool(suggestion.get("Quantity"))
             css_class = "signal-buy" if sized else "signal-skip"
             size_line = (

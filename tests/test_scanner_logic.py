@@ -162,7 +162,7 @@ class MCXRelaxedReversalPatternTests(unittest.TestCase):
     def test_engulfing_does_not_require_a_three_candle_trend_or_large_body(self):
         result = detect_mcx_reversal_setup(
             candle(10, 11, 9, 10), candle(10, 11, 9, 10),
-            candle(10, 10.5, 9, 9.5), candle(9.4, 10.2, 9.3, 10.0),
+            candle(10, 10.5, 9, 9.5), candle(9.4, 10.1, 9.3, 10.0),
         )
         self.assertEqual(result[:2], ("Bullish Engulfing", "BUY"))
 
@@ -186,6 +186,39 @@ class MCXRelaxedReversalPatternTests(unittest.TestCase):
             candle(10, 11, 9, 10), candle(10.5, 13.0, 10.0, 10.2),
         )
         self.assertEqual(result[:2], ("Shooting Star", "SELL"))
+
+
+class ClearReversalQualityTests(unittest.TestCase):
+    def test_engulfing_needs_opposite_previous_body_and_clear_engulf(self):
+        good = detect_mcx_reversal_setup(
+            candle(10, 11, 9, 10), candle(10, 11, 9, 10),
+            candle(10, 10.5, 9, 9.5), candle(9.4, 10.2, 9.3, 10.1),
+        )
+        self.assertEqual(good[:2], ("Bullish Engulfing", "BUY"))
+        weak = detect_mcx_reversal_setup(
+            candle(10, 11, 9, 10), candle(10, 11, 9, 10),
+            candle(10, 10.5, 9, 9.5), candle(9.4, 10.2, 9.3, 9.9),
+        )
+        self.assertIsNone(weak)
+
+    def test_hammer_and_shooting_star_do_not_need_prior_trend(self):
+        hammer = detect_reversal_setup(
+            candle(10, 11, 9, 10), candle(10, 11, 9, 10),
+            candle(10, 11, 9, 10), candle(9.8, 10.0, 7.0, 9.5),
+        )
+        star = detect_reversal_setup(
+            candle(10, 11, 9, 10), candle(10, 11, 9, 10),
+            candle(10, 11, 9, 10), candle(10.5, 13.0, 10.0, 10.2),
+        )
+        self.assertEqual(hammer[:2], ("Hammer", "BUY"))
+        self.assertEqual(star[:2], ("Shooting Star", "SELL"))
+
+    def test_shared_nse_and_mcx_detectors_agree(self):
+        rows = (
+            candle(10, 11, 9, 10), candle(10, 11, 9, 10),
+            candle(10, 10.5, 9, 9.5), candle(9.4, 10.2, 9.3, 10.1),
+        )
+        self.assertEqual(detect_reversal_setup(*rows), detect_mcx_reversal_setup(*rows))
 
 
 class ReversalPatternTests(unittest.TestCase):
@@ -230,12 +263,12 @@ class ReversalPatternTests(unittest.TestCase):
         )
         self.assertEqual(result[:2], ("Morning Star", "BUY"))
 
-    def test_morning_star_rejected_without_prior_downtrend(self):
+    def test_morning_star_does_not_require_separate_prior_downtrend(self):
         result = detect_reversal_setup(
             candle(8, 9, 7, 8), candle(12, 13, 8, 9),
             candle(8.8, 9.0, 8.5, 8.7), candle(9.2, 12, 9.1, 11.5),
         )
-        self.assertIsNone(result)
+        self.assertEqual(result[:2], ("Morning Star", "BUY"))
 
     def test_piercing_line_is_disabled(self):
         result = detect_reversal_setup(
@@ -272,7 +305,7 @@ class ReversalPatternTests(unittest.TestCase):
             candle(12, 13, 11, 12), candle(10, 11, 9, 10),
             candle(10, 10.5, 8, 9), candle(8.9, 10.2, 8.7, 10.1),
         )
-        self.assertIsNone(result)
+        self.assertEqual(result[:2], ("Bullish Engulfing", "BUY"))
 
     def test_bullish_engulfing_with_weak_close_is_rejected(self):
         result = detect_reversal_setup(
@@ -308,12 +341,12 @@ class ReversalPatternTests(unittest.TestCase):
         self.assertEqual(result[:2], ("Evening Star", "SELL"))
         self.assertEqual(result[2], 13.0)
 
-    def test_evening_star_rejected_without_prior_uptrend(self):
+    def test_evening_star_does_not_require_separate_prior_uptrend(self):
         result = detect_reversal_setup(
             candle(12, 13, 11, 12), candle(9, 13, 9, 12),
             candle(12.2, 12.4, 12.0, 12.3), candle(11.8, 11.9, 9, 9.5),
         )
-        self.assertIsNone(result)
+        self.assertEqual(result[:2], ("Evening Star", "SELL"))
 
 class PatternVolumeTests(unittest.TestCase):
     def test_reversal_candle_volume_requires_175x_its_previous_five(self):
