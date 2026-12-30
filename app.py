@@ -138,6 +138,7 @@ def scan_index(index_name: str, market_direction: str = "UNAVAILABLE") -> dict:
         result["Latest Completed Candle (IST)"] = signal_end.strftime("%d %b %Y %H:%M")
         result["Signal Age (min)"] = round(max(0.0, (pd.Timestamp.now(tz=IST) - signal_end).total_seconds() / 60), 1)
         p3, p2, p1 = [today_candles.iloc[i] for i in (-4, -3, -2)]
+        result["Previous Candle OHLC"] = candle_ohlc_text(p1)
         setup = detect_reversal_setup(p3, p2, p1, pattern_bar)
         if setup is None:
             return result
@@ -1172,6 +1173,7 @@ for segment, rows, instrument_key, pattern_key in [
             "Instrument": row.get(instrument_key),
             "Pattern": row.get(pattern_key, row.get("Pattern", "—")),
             "Reversal Candle (IST)": pattern_time,
+            "Previous Candle OHLC": row.get("Previous Candle OHLC"),
             "Reversal OHLC": row.get("Pattern OHLC"),
             "Reversal Volume OK": row.get("Pattern Volume OK"),
             "Volume vs prior 5x": row.get("Pattern Volume vs prior 5x"),
