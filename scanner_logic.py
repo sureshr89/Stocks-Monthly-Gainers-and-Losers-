@@ -49,13 +49,13 @@ def detect_reversal_setup(p3, p2, p1, pattern_bar):
         prior_downtrend and bearish_previous and bullish and body1 > 0
         and op <= c1 and cp >= o1
         and bodyp >= 1.2 * body1 and bodyp / rangep >= 0.50
-        and close_position >= 0.70
+        and close_position >= 0.80
     )
     bearish_engulf = (
         prior_uptrend and bullish_previous and bearish and body1 > 0
         and op >= c1 and cp <= o1
         and bodyp >= 1.2 * body1 and bodyp / rangep >= 0.50
-        and close_position <= 0.30
+        and close_position <= 0.20
     )
 
     # Star: long first candle, small middle body, decisive third candle.
