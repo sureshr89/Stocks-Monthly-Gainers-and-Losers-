@@ -428,9 +428,25 @@ st.markdown(
 )
 
 
+st.caption("LIVE MARKET DATA  ·  NSE + MCX  ·  60-SECOND DATA REFRESH")
+
 st_autorefresh(interval=60_000, key="nifty50_reversal_refresh")
 now = datetime.now(IST)
-st.caption(f"Updated {now.strftime('%I:%M:%S %p')} IST")
+components.html(
+    f"""
+    <div style="text-align:center;padding:7px 12px;margin:2px 0 10px;color:#bdcce4;font:600 12px Inter,Arial,sans-serif">
+      WEBSITE LAST UPDATED · <span id="website-updated-time">Loading…</span>
+    </div>
+    <script>
+    (() => {{
+      const node = document.getElementById("website-updated-time");
+      const updatedAt = new Date({int(now.timestamp() * 1000)});
+      if (node) node.textContent = updatedAt.toLocaleString(undefined, {{ dateStyle: "medium", timeStyle: "medium" }});
+    }})();
+    </script>
+    """,
+    height=32,
+)
 
 try:
     get_dhan_client()
