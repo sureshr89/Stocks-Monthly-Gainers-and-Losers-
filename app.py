@@ -1224,7 +1224,8 @@ with nse_stock_panel.container():
                 f'<div style="font-size:11px;opacity:.78;margin:4px 0">{signal["Signal Name"]} · {signal["Signal Time (IST)"]}</div>'
                 f'<div style="font-size:11px;font-weight:700">{move_line}</div>'
                 f'<div style="display:flex;flex-wrap:wrap;gap:14px"><b>ENTRY ₹{signal["Entry"]:,.2f}</b><b>SL ₹{signal["Stop Loss"]:,.2f}</b><b>TARGET ₹{signal["Exit / Target (1:2)"]:,.2f}</b></div>'
-                f'<div style="font-size:11px;margin-top:4px">QTY {int(signal["Position Size (shares)"])} shares · Planned risk ₹{signal["Planned Risk (₹)"]:,.0f} · Reversal vol {signal["Volume vs avg prior 5x"]:.2f}× · Age {signal["Signal Age (min)"]:.1f} min</div></div>',
+                f'<div style="font-size:11px;margin-top:4px">QTY {int(signal["Position Size (shares)"])} shares · Planned risk ₹{signal["Planned Risk (₹)"]:,.0f} · One-share risk ₹{signal.get("One Share Risk (₹)", 0):,.2f} · Reversal vol {signal["Volume vs avg prior 5x"]:.2f}× · Age {signal["Signal Age (min)"]:.1f} min</div>'
+            + (f'<div style="font-size:11px;font-weight:800;color:#ffcf83;margin-top:4px">{signal.get("Risk Status")} — MANUAL REVIEW ONLY; above the ₹1,000 limit.</div>' if signal.get("Risk Status") != "WITHIN ₹1,000" else '') + '</div>',
                 unsafe_allow_html=True,
             )
 
