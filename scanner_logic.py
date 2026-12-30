@@ -7,15 +7,7 @@ from io import StringIO
 import pandas as pd
 
 def detect_reversal_setup(p3, p2, p1, pattern_bar):
-    """Detect strong, completed-candle reversal patterns using explicit candle anatomy.
-
-    Engulfing patterns require a real-body engulf, a meaningful prior trend,
-    a reversal body at least 1.2x the prior body, and a close in the outer
-    30% of the candle range. Star patterns require a genuinely long first
-    candle, a small middle candle, and a directional third-candle close.
-    Hammer/shooting-star, piercing/dark-cloud and tweezer definitions retain
-    their structural rules. Volume remains the caller's responsibility.
-    """
+    """Detect only six directional reversals across three requested pattern families."""
     def values(row):
         result = tuple(float(row[key]) for key in ("Open", "High", "Low", "Close"))
         if not all(math.isfinite(value) and value > 0 for value in result):
@@ -29,36 +21,26 @@ def detect_reversal_setup(p3, p2, p1, pattern_bar):
     o2, h2, l2, c2 = values(p2)
     o1, h1, l1, c1 = values(p1)
     op, hp, lp, cp = values(pattern_bar)
-
     body1, body2, bodyp = abs(c1-o1), abs(c2-o2), abs(cp-op)
     range1, range2, rangep = h1-l1, h2-l2, hp-lp
     if min(range1, range2, rangep) <= 0:
         return None
 
-    prior_downtrend = c3 > c2 > c1
-    prior_uptrend = c3 < c2 < c1
-    bearish_previous = c1 < o1
-    bullish_previous = c1 > o1
-    bullish = cp > op
-    bearish = cp < op
+    prior_downtrend, prior_uptrend = c3 > c2 > c1, c3 < c2 < c1
+    bullish_previous, bearish_previous = c1 > o1, c1 < o1
+    bullish, bearish = cp > op, cp < op
     close_position = (cp-lp) / rangep
 
-    # Strong engulfing: full prior real-body coverage plus a substantial,
-    # decisive reversal body. Tiny marginal engulfments are rejected.
     bullish_engulf = (
         prior_downtrend and bearish_previous and bullish and body1 > 0
-        and op <= c1 and cp >= o1
-        and bodyp >= 1.2 * body1 and bodyp / rangep >= 0.50
-        and close_position >= 0.80
+        and op <= c1 and cp >= o1 and bodyp >= 1.2 * body1
+        and bodyp / rangep >= 0.50 and close_position >= 0.80
     )
     bearish_engulf = (
         prior_uptrend and bullish_previous and bearish and body1 > 0
-        and op >= c1 and cp <= o1
-        and bodyp >= 1.2 * body1 and bodyp / rangep >= 0.50
-        and close_position <= 0.20
+        and op >= c1 and cp <= o1 and bodyp >= 1.2 * body1
+        and bodyp / rangep >= 0.50 and close_position <= 0.20
     )
-
-    # Star: long first candle, small middle body, decisive third candle.
     morning_star = (
         prior_downtrend and c2 < o2 and body2 >= 0.50 * range2
         and body1 <= 0.50 * body2 and bullish
@@ -69,38 +51,10 @@ def detect_reversal_setup(p3, p2, p1, pattern_bar):
         and body1 <= 0.50 * body2 and bearish
         and cp < (o2+c2)/2 and close_position <= 0.40
     )
-
-    upper_wick = hp - max(op, cp)
-    lower_wick = min(op, cp) - lp
+    upper_wick, lower_wick = hp - max(op, cp), min(op, cp) - lp
     small_body = bodyp > 0 and bodyp <= rangep / 3
-    hammer = (
-        prior_downtrend and small_body
-        and lower_wick >= 2 * bodyp and upper_wick <= bodyp
-    )
-    shooting_star = (
-        prior_uptrend and small_body
-        and upper_wick >= 2 * bodyp and lower_wick <= bodyp
-    )
-
-    previous_midpoint = (o1+c1)/2
-    piercing = (
-        prior_downtrend and bearish_previous and bullish
-        and op < l1 and cp > previous_midpoint and cp < o1
-    )
-    dark_cloud = (
-        prior_uptrend and bullish_previous and bearish
-        and op > h1 and cp < previous_midpoint and cp > o1
-    )
-
-    tweezer_tolerance = max(abs((h1+l1)/2) * 0.0005, 0.01)
-    tweezer_bottom = (
-        prior_downtrend and bearish_previous and bullish
-        and abs(l1-lp) <= tweezer_tolerance and close_position >= 0.60
-    )
-    tweezer_top = (
-        prior_uptrend and bullish_previous and bearish
-        and abs(h1-hp) <= tweezer_tolerance and close_position <= 0.40
-    )
+    hammer = prior_downtrend and small_body and lower_wick >= 2 * bodyp and upper_wick <= bodyp
+    shooting_star = prior_uptrend and small_body and upper_wick >= 2 * bodyp and lower_wick <= bodyp
 
     if bullish_engulf:
         return ("Bullish Engulfing", "BUY", lp, "Strong bullish real-body engulfing after a decline")
@@ -114,16 +68,7 @@ def detect_reversal_setup(p3, p2, p1, pattern_bar):
         return ("Hammer", "BUY", lp, "Hammer after a decline")
     if shooting_star:
         return ("Shooting Star", "SELL", hp, "Shooting Star after a rise")
-    if piercing:
-        return ("Piercing Line", "BUY", min(l1, lp), "Piercing Line after a decline")
-    if dark_cloud:
-        return ("Dark Cloud Cover", "SELL", max(h1, hp), "Dark Cloud Cover after a rise")
-    if tweezer_bottom:
-        return ("Tweezer Bottom", "BUY", min(l1, lp), "Tweezer Bottom after a decline")
-    if tweezer_top:
-        return ("Tweezer Top", "SELL", max(h1, hp), "Tweezer Top after a rise")
     return None
-
 
 def breakout_volume_ratio(prior_volumes, breakout_volume):
     """Return breakout volume divided by the prior-five mean; None when data is invalid."""
