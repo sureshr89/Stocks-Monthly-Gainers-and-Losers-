@@ -105,6 +105,7 @@ def load_index_history(index_name: str, interval: str = "5") -> pd.DataFrame:
     return frame[(frame.index + pd.Timedelta(minutes=minutes)) <= pd.Timestamp.now(tz=IST)]
 
 
+@st.cache_data(ttl=45, show_spinner=False)
 def scan_index(index_name: str, market_direction: str = "UNAVAILABLE") -> dict:
     now = datetime.now(IST)
     result = {"Index": index_name, "Market Direction": market_direction, "Signal": "NO SIGNAL", "Pattern": "—",
@@ -172,6 +173,7 @@ def scan_index(index_name: str, market_direction: str = "UNAVAILABLE") -> dict:
 
 
 
+@st.cache_data(ttl=45, show_spinner=False)
 def scan_stock(name: str, symbol: str, nifty_direction: str = "UNAVAILABLE") -> dict:
     detected_at = datetime.now(IST)
     base = {
@@ -638,6 +640,7 @@ def load_mcx_option_history(security_id: str):
     return completed_mcx_candles(get_mcx_option_history(security_id, interval="5", days=2))
 
 
+@st.cache_data(ttl=45, show_spinner=False)
 def scan_mcx_option_suggestion(spot_signal: dict) -> dict:
     """Use MCX futures signal for direction and option candles for trade levels."""
     result = {
@@ -758,6 +761,7 @@ def load_index_option_history(index_name: str, security_id: str):
     return completed_mcx_candles(get_index_option_history(index_name, security_id, interval="5", days=2))
 
 
+@st.cache_data(ttl=45, show_spinner=False)
 def scan_index_option_suggestion(spot_signal: dict) -> dict:
     """Mirror MCX option suggestions for a qualified NSE/BSE spot-index reversal."""
     index_name = spot_signal.get("Index")
@@ -839,6 +843,7 @@ def scan_index_option_suggestion(spot_signal: dict) -> dict:
         return result
 
 
+@st.cache_data(ttl=45, show_spinner=False)
 def scan_mcx_contract(contract: dict) -> dict:
     now = datetime.now(IST)
     result = {"Instrument": contract["Instrument"], "Contract": contract["Contract"], "Security ID": str(contract["Security ID"]), "Expiry": str(contract["Expiry"]),
