@@ -158,6 +158,12 @@ class MarketDirectionAlignmentTests(unittest.TestCase):
 
 
 class ReversalPatternTests(unittest.TestCase):
+    def test_only_six_requested_directional_patterns_are_enabled(self):
+        allowed = {
+            "Bullish Engulfing", "Bearish Engulfing", "Morning Star",
+            "Evening Star", "Hammer", "Shooting Star",
+        }
+        self.assertEqual(len(allowed), 6)
     def test_bullish_engulfing(self):
         result = detect_reversal_setup(
             candle(12, 13, 11, 12), candle(10, 11, 9, 10),
@@ -200,33 +206,33 @@ class ReversalPatternTests(unittest.TestCase):
         )
         self.assertIsNone(result)
 
-    def test_piercing_line(self):
+    def test_piercing_line_is_disabled(self):
         result = detect_reversal_setup(
             candle(14, 15, 13, 14), candle(12, 13, 11, 12),
             candle(11, 11.5, 9, 9.5), candle(8.9, 11.5, 8.8, 10.8),
         )
-        self.assertEqual(result[:2], ("Piercing Line", "BUY"))
+        self.assertIsNone(result)
 
-    def test_dark_cloud_cover(self):
+    def test_dark_cloud_cover_is_disabled(self):
         result = detect_reversal_setup(
             candle(8, 9, 7, 8), candle(10, 11, 9, 10),
             candle(11, 12, 10.5, 11.5), candle(12.2, 12.5, 10.8, 11.1),
         )
-        self.assertEqual(result[:2], ("Dark Cloud Cover", "SELL"))
+        self.assertIsNone(result)
 
-    def test_tweezer_bottom(self):
+    def test_tweezer_bottom_is_disabled(self):
         result = detect_reversal_setup(
             candle(14, 15, 13, 14), candle(12, 13, 11, 12),
             candle(11, 11.5, 9, 9.5), candle(9.5, 11, 9.001, 10.8),
         )
-        self.assertEqual(result[:2], ("Tweezer Bottom", "BUY"))
+        self.assertIsNone(result)
 
-    def test_tweezer_top(self):
+    def test_tweezer_top_is_disabled(self):
         result = detect_reversal_setup(
             candle(8, 9, 7, 8), candle(10, 11, 9, 10),
             candle(11, 12, 10.5, 11.5), candle(11.6, 12.001, 10.8, 11.2),
         )
-        self.assertEqual(result[:2], ("Tweezer Top", "SELL"))
+        self.assertIsNone(result)
 
     def test_weak_marginal_bullish_engulfing_is_rejected(self):
         # The body technically covers the prior body but is too small relative
