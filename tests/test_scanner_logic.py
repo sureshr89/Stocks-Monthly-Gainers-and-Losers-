@@ -15,6 +15,7 @@ from scanner_logic import (
     select_mcx_option_contract,
     select_next_mcx_option_expiry,
     calculate_option_position_size,
+    classify_trade_status,
 )
 
 def candle(open_, high, low, close):
@@ -397,6 +398,24 @@ class ScannerSafetyTests(unittest.TestCase):
     def test_duplicate_timestamps_fail_continuity(self):
         ts = pd.Timestamp("2026-12-28 09:15", tz="Asia/Kolkata")
         self.assertFalse(has_consecutive_bars(pd.DatetimeIndex([ts, ts]), 5))
+
+class LiveTradeStatusTests(unittest.TestCase):
+    def test_buy_status_transitions(self):
+        self.assertEqual(classify_trade_status("BUY", 95, 100, 90, 120), "ENTRY NOT REACHED")
+        self.assertEqual(classify_trade_status("BUY", 105, 100, 90, 120), "ENTRY ACTIVE")
+        self.assertEqual(classify_trade_status("BUY", 90, 100, 90, 120), "STOP-LOSS HIT")
+        self.assertEqual(classify_trade_status("BUY", 120, 100, 90, 120), "TARGET REACHED")
+
+    def test_sell_status_transitions(self):
+        self.assertEqual(classify_trade_status("SELL", 105, 100, 110, 80), "ENTRY NOT REACHED")
+        self.assertEqual(classify_trade_status("SELL", 95, 100, 110, 80), "ENTRY ACTIVE")
+        self.assertEqual(classify_trade_status("SELL", 110, 100, 110, 80), "STOP-LOSS HIT")
+        self.assertEqual(classify_trade_status("SELL", 80, 100, 110, 80), "TARGET REACHED")
+
+    def test_invalid_quote_or_levels_fail_closed(self):
+        self.assertEqual(classify_trade_status("BUY", None, 100, 90, 120), "QUOTE UNAVAILABLE")
+        self.assertEqual(classify_trade_status("HOLD", 100, 100, 90, 120), "QUOTE UNAVAILABLE")
+
 
 class IndexDirectionTests(unittest.TestCase):
     def test_bullish_requires_ltp_above_today_open_only(self):

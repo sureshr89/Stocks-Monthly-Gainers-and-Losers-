@@ -411,6 +411,34 @@ def validate_ohlc(frame):
 
 
 
+
+def classify_trade_status(direction, ltp, entry, stop_loss, target):
+    """Classify a retained signal against a current quote without changing its setup."""
+    try:
+        ltp, entry, stop_loss, target = map(float, (ltp, entry, stop_loss, target))
+    except (TypeError, ValueError):
+        return "QUOTE UNAVAILABLE"
+    if direction not in ("BUY", "SELL") or not all(
+        math.isfinite(value) and value > 0 for value in (ltp, entry, stop_loss, target)
+    ):
+        return "QUOTE UNAVAILABLE"
+    if direction == "BUY":
+        if ltp <= stop_loss:
+            return "STOP-LOSS HIT"
+        if ltp >= target:
+            return "TARGET REACHED"
+        if ltp < entry:
+            return "ENTRY NOT REACHED"
+        return "ENTRY ACTIVE"
+    if ltp >= stop_loss:
+        return "STOP-LOSS HIT"
+    if ltp <= target:
+        return "TARGET REACHED"
+    if ltp > entry:
+        return "ENTRY NOT REACHED"
+    return "ENTRY ACTIVE"
+
+
 def classify_index_direction(ltp, day_open):
     """Classify direction using LTP versus today's session open only."""
     try:
