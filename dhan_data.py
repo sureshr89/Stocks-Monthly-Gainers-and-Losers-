@@ -32,7 +32,7 @@ def _classify_index_direction(ltp, day_open):
 
 _REQUEST_LOCK = threading.Lock()
 _LAST_REQUEST_AT = 0.0
-_MIN_REQUEST_INTERVAL_SECONDS = 0.40
+_MIN_REQUEST_INTERVAL_SECONDS = 0.21
 _MAX_RETRIES = 5
 
 def _secret(name):

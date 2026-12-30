@@ -85,7 +85,7 @@ def candle_ohlc_text(row: pd.Series) -> str:
 @st.cache_data(ttl=60, show_spinner=False)
 def load_history(symbol: str, interval: str = "5") -> pd.DataFrame:
     minutes = int(interval)
-    return completed_intraday_candles(get_dhan_history(symbol, days=5, interval=interval), minutes=minutes)
+    return completed_intraday_candles(get_dhan_history(symbol, days=2, interval=interval), minutes=minutes)
 
 
 
@@ -975,58 +975,8 @@ def render_filter_summary(rows: list[dict]) -> None:
 
 
 
-# Scan NIFTY 50 stocks with bounded workers; signal rules are unchanged.
-with ThreadPoolExecutor(max_workers=8) as executor:
-    rows = list(executor.map(
-        lambda item: scan_stock(item[0], item[1], index_quotes.get("NIFTY 50", {}).get("direction", "UNAVAILABLE")),
-        STOCKS,
-    ))
-result = pd.DataFrame(rows)
-
-# Keep the latest qualified reversal-candle signal per stock until a fresh one replaces it.
-if "retained_signals" not in st.session_state:
-    st.session_state.retained_signals = []
-nifty_direction = index_quotes.get("NIFTY 50", {}).get("direction", "UNAVAILABLE")
-retained_by_symbol = {item["Symbol"]: item for item in st.session_state.retained_signals if market_direction_allows_signal(item.get("Signal", ""), nifty_direction)}
-for _, candidate in result.iterrows():
-    symbol = candidate["Symbol"]
-    if symbol in retained_by_symbol:
-        for field in ("Today Open", "LTP"):
-            if pd.notna(candidate.get(field)):
-                retained_by_symbol[symbol][field] = candidate[field]
-    if candidate["Signal"] in ("BUY", "SELL"):
-        retained_by_symbol[symbol] = candidate.to_dict()
-st.session_state.retained_signals = sorted(retained_by_symbol.values(), key=lambda item: pd.to_datetime(item.get("Signal Time (IST)"), format="%d %b %Y %H:%M:%S", errors="coerce"), reverse=True)
-top_signals = pd.DataFrame(st.session_state.retained_signals)
-if top_signals.empty:
-    top_signals = pd.DataFrame(columns=result.columns.tolist())
-
-
-st.markdown('<div class="panel-heading panel-blue">🇮🇳 &nbsp; NSE STOCK SIGNALS</div>', unsafe_allow_html=True)
-st.caption("Latest 6 qualified signals · retained until a newer qualified reversal replaces the instrument’s signal")
-st.caption("5-minute reversal candle · volume above 1.75× prior-five average · NIFTY direction and stock daily-open alignment · ₹1,000 maximum planned loss per trade")
-if top_signals.empty:
-    st.info("No qualified NSE 5-minute reversal-candle signals right now.")
-    render_filter_summary(result.to_dict("records"))
-else:
-    st.caption(f"Showing {min(len(top_signals), 6)} latest NIFTY 50 stock signals")
-    for rank, (_, signal) in enumerate(top_signals.head(6).iterrows(), start=1):
-        is_buy = signal["Signal"] == "BUY"
-        css_class = "signal-buy" if is_buy else "signal-sell"
-        display_signal = "BUY" if is_buy else "SELL"
-        op, px = signal.get("Today Open"), signal.get("LTP")
-        move = (px - op) if op is not None and px is not None else None
-        move_line = f'Today open: ₹{move:+,.2f} ({move / op * 100:+.2f}%)' if move is not None and op else 'Today open movement unavailable'
-        st.markdown(
-            f'<div class="{css_class}"><div style="display:flex;justify-content:space-between;gap:8px"><b>#{rank} · {signal["Stock"]} ({signal["Symbol"]})</b><b>{display_signal}</b></div>'
-            f'<div style="font-size:11px;opacity:.78;margin:4px 0">{signal["Signal Name"]} · {signal["Signal Time (IST)"]}</div>'
-            f'<div style="font-size:11px;font-weight:700">{move_line}</div>'
-            f'<div style="display:flex;flex-wrap:wrap;gap:14px"><b>ENTRY ₹{signal["Entry"]:,.2f}</b><b>SL ₹{signal["Stop Loss"]:,.2f}</b><b>TARGET ₹{signal["Exit / Target (1:2)"]:,.2f}</b></div>'
-            f'<div style="font-size:11px;margin-top:4px">QTY {int(signal["Position Size (shares)"])} shares · Planned risk ₹{signal["Planned Risk (₹)"]:,.0f} · Reversal vol {signal["Volume vs avg prior 5x"]:.2f}× · Age {signal["Signal Age (min)"]:.1f} min</div></div>',
-            unsafe_allow_html=True,
-        )
-
-
+# Reserve the classic NSE panel position, but run its slow stock scan after MCX.
+nse_stock_panel = st.empty()
 
 
 mindset_title, mindset_message, mindset_practice = get_daily_trader_mindset()
@@ -1162,6 +1112,59 @@ else:
             )
         else:
             st.warning(f'{suggestion.get("Underlying")}: {suggestion.get("Status")} · {suggestion.get("Reason")}')
+
+
+with nse_stock_panel.container():
+    # Scan NIFTY 50 stocks with bounded workers; signal rules are unchanged.
+    with ThreadPoolExecutor(max_workers=8) as executor:
+        rows = list(executor.map(
+            lambda item: scan_stock(item[0], item[1], index_quotes.get("NIFTY 50", {}).get("direction", "UNAVAILABLE")),
+            STOCKS,
+        ))
+    result = pd.DataFrame(rows)
+    
+    # Keep the latest qualified reversal-candle signal per stock until a fresh one replaces it.
+    if "retained_signals" not in st.session_state:
+        st.session_state.retained_signals = []
+    nifty_direction = index_quotes.get("NIFTY 50", {}).get("direction", "UNAVAILABLE")
+    retained_by_symbol = {item["Symbol"]: item for item in st.session_state.retained_signals if market_direction_allows_signal(item.get("Signal", ""), nifty_direction)}
+    for _, candidate in result.iterrows():
+        symbol = candidate["Symbol"]
+        if symbol in retained_by_symbol:
+            for field in ("Today Open", "LTP"):
+                if pd.notna(candidate.get(field)):
+                    retained_by_symbol[symbol][field] = candidate[field]
+        if candidate["Signal"] in ("BUY", "SELL"):
+            retained_by_symbol[symbol] = candidate.to_dict()
+    st.session_state.retained_signals = sorted(retained_by_symbol.values(), key=lambda item: pd.to_datetime(item.get("Signal Time (IST)"), format="%d %b %Y %H:%M:%S", errors="coerce"), reverse=True)
+    top_signals = pd.DataFrame(st.session_state.retained_signals)
+    if top_signals.empty:
+        top_signals = pd.DataFrame(columns=result.columns.tolist())
+    
+    
+    st.markdown('<div class="panel-heading panel-blue">🇮🇳 &nbsp; NSE STOCK SIGNALS</div>', unsafe_allow_html=True)
+    st.caption("Latest 6 qualified signals · retained until a newer qualified reversal replaces the instrument’s signal")
+    st.caption("5-minute reversal candle · volume above 1.75× prior-five average · NIFTY direction and stock daily-open alignment · ₹1,000 maximum planned loss per trade")
+    if top_signals.empty:
+        st.info("No qualified NSE 5-minute reversal-candle signals right now.")
+        render_filter_summary(result.to_dict("records"))
+    else:
+        st.caption(f"Showing {min(len(top_signals), 6)} latest NIFTY 50 stock signals")
+        for rank, (_, signal) in enumerate(top_signals.head(6).iterrows(), start=1):
+            is_buy = signal["Signal"] == "BUY"
+            css_class = "signal-buy" if is_buy else "signal-sell"
+            display_signal = "BUY" if is_buy else "SELL"
+            op, px = signal.get("Today Open"), signal.get("LTP")
+            move = (px - op) if op is not None and px is not None else None
+            move_line = f'Today open: ₹{move:+,.2f} ({move / op * 100:+.2f}%)' if move is not None and op else 'Today open movement unavailable'
+            st.markdown(
+                f'<div class="{css_class}"><div style="display:flex;justify-content:space-between;gap:8px"><b>#{rank} · {signal["Stock"]} ({signal["Symbol"]})</b><b>{display_signal}</b></div>'
+                f'<div style="font-size:11px;opacity:.78;margin:4px 0">{signal["Signal Name"]} · {signal["Signal Time (IST)"]}</div>'
+                f'<div style="font-size:11px;font-weight:700">{move_line}</div>'
+                f'<div style="display:flex;flex-wrap:wrap;gap:14px"><b>ENTRY ₹{signal["Entry"]:,.2f}</b><b>SL ₹{signal["Stop Loss"]:,.2f}</b><b>TARGET ₹{signal["Exit / Target (1:2)"]:,.2f}</b></div>'
+                f'<div style="font-size:11px;margin-top:4px">QTY {int(signal["Position Size (shares)"])} shares · Planned risk ₹{signal["Planned Risk (₹)"]:,.0f} · Reversal vol {signal["Volume vs avg prior 5x"]:.2f}× · Age {signal["Signal Age (min)"]:.1f} min</div></div>',
+                unsafe_allow_html=True,
+            )
 
 
 
