@@ -609,7 +609,7 @@ def load_mcx_contracts():
     return get_mcx_front_contracts()
 
 
-@st.cache_data(ttl=60, show_spinner=False)
+@st.cache_data(ttl=75, show_spinner=False)
 def load_mcx_history(security_id: str):
     return completed_mcx_candles(get_mcx_history(security_id, interval="5", days=5))
 
