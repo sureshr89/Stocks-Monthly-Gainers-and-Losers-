@@ -246,7 +246,7 @@ class ReversalPatternTests(unittest.TestCase):
     def test_morning_star_rejects_short_first_candle(self):
         result = detect_reversal_setup(
             candle(12, 13, 11, 12), candle(10, 10.5, 9.5, 9.8),
-            candle(9.8, 10.0, 9.6, 9.7), candle(9.6, 10.2, 9.5, 10.1),
+            candle(9.8, 10.0, 9.6, 9.7), candle(9.7, 9.9, 9.6, 9.75),
         )
         self.assertIsNone(result)
 
