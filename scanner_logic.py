@@ -7,23 +7,14 @@ from io import StringIO
 import pandas as pd
 
 def detect_reversal_setup(p3, p2, p1, pattern_bar):
-    """Detect conventional OHLC reversal patterns from three prior bars and one completed bar.
+    """Detect strong, completed-candle reversal patterns using explicit candle anatomy.
 
-    Definitions:
-    - Engulfing: current real body fully covers the previous real body.
-    - Morning/evening star: long first body, small middle body, third body
-      closes beyond the first body's midpoint. A price gap is not required:
-      gaps are uncommon/unreliable in continuous intraday markets.
-    - Hammer/shooting star: small real body near one end, opposite wick at
-      least twice the body, and a preceding downtrend/uptrend respectively.
-    - Piercing/dark-cloud: opening gap beyond the prior full range, then close
-      beyond the prior candle's midpoint but not beyond its open.
-    - Tweezer: two consecutive candles with approximately equal lows/highs
-      (within 0.05% of price), opposite colours, and prior trend context.
-
-    Trend context is assessed from the three candles before the reversal bar.
-    Volume is deliberately not checked here; callers retain their existing
-    volume policy. Returns the existing (name, direction, stop, reason) tuple.
+    Engulfing patterns require a real-body engulf, a meaningful prior trend,
+    a reversal body at least 1.2x the prior body, and a close in the outer
+    30% of the candle range. Star patterns require a genuinely long first
+    candle, a small middle candle, and a directional third-candle close.
+    Hammer/shooting-star, piercing/dark-cloud and tweezer definitions retain
+    their structural rules. Volume remains the caller's responsibility.
     """
     def values(row):
         result = tuple(float(row[key]) for key in ("Open", "High", "Low", "Close"))
@@ -39,43 +30,46 @@ def detect_reversal_setup(p3, p2, p1, pattern_bar):
     o1, h1, l1, c1 = values(p1)
     op, hp, lp, cp = values(pattern_bar)
 
-    body1 = abs(c1 - o1)
-    bodyp = abs(cp - op)
-    range1 = h1 - l1
-    rangep = hp - lp
-    if rangep <= 0 or range1 <= 0:
+    body1, body2, bodyp = abs(c1-o1), abs(c2-o2), abs(cp-op)
+    range1, range2, rangep = h1-l1, h2-l2, hp-lp
+    if min(range1, range2, rangep) <= 0:
         return None
 
     prior_downtrend = c3 > c2 > c1
     prior_uptrend = c3 < c2 < c1
+    bearish_previous = c1 < o1
+    bullish_previous = c1 > o1
     bullish = cp > op
     bearish = cp < op
+    close_position = (cp-lp) / rangep
 
-    # Engulfing: real body covers the prior real body; shadows need not.
+    # Strong engulfing: full prior real-body coverage plus a substantial,
+    # decisive reversal body. Tiny marginal engulfments are rejected.
     bullish_engulf = (
-        prior_downtrend and c1 < o1 and bullish
-        and op <= c1 and cp >= o1 and bodyp > body1
+        prior_downtrend and bearish_previous and bullish and body1 > 0
+        and op <= c1 and cp >= o1
+        and bodyp >= 1.2 * body1 and bodyp / rangep >= 0.50
+        and close_position >= 0.80
     )
     bearish_engulf = (
-        prior_uptrend and c1 > o1 and bearish
-        and op >= c1 and cp <= o1 and bodyp > body1
+        prior_uptrend and bullish_previous and bearish and body1 > 0
+        and op >= c1 and cp <= o1
+        and bodyp >= 1.2 * body1 and bodyp / rangep >= 0.50
+        and close_position <= 0.20
     )
 
-    # Star patterns: p2 is candle one, p1 is the small middle candle.
-    first_body = abs(c2 - o2)
-    middle_body = body1
+    # Star: long first candle, small middle body, decisive third candle.
     morning_star = (
-        prior_downtrend and c2 < o2 and first_body > 0
-        and middle_body <= 0.5 * first_body
-        and bullish and cp > (o2 + c2) / 2
+        prior_downtrend and c2 < o2 and body2 >= 0.50 * range2
+        and body1 <= 0.50 * body2 and bullish
+        and cp > (o2+c2)/2 and close_position >= 0.60
     )
     evening_star = (
-        prior_uptrend and c2 > o2 and first_body > 0
-        and middle_body <= 0.5 * first_body
-        and bearish and cp < (o2 + c2) / 2
+        prior_uptrend and c2 > o2 and body2 >= 0.50 * range2
+        and body1 <= 0.50 * body2 and bearish
+        and cp < (o2+c2)/2 and close_position <= 0.40
     )
 
-    # Hammer / shooting star: body in the upper/lower third, long rejection wick.
     upper_wick = hp - max(op, cp)
     lower_wick = min(op, cp) - lp
     small_body = bodyp > 0 and bodyp <= rangep / 3
@@ -88,49 +82,48 @@ def detect_reversal_setup(p3, p2, p1, pattern_bar):
         and upper_wick >= 2 * bodyp and lower_wick <= bodyp
     )
 
-    previous_midpoint = (o1 + c1) / 2
+    previous_midpoint = (o1+c1)/2
     piercing = (
-        prior_downtrend and c1 < o1 and bullish
+        prior_downtrend and bearish_previous and bullish
         and op < l1 and cp > previous_midpoint and cp < o1
     )
     dark_cloud = (
-        prior_uptrend and c1 > o1 and bearish
+        prior_uptrend and bullish_previous and bearish
         and op > h1 and cp < previous_midpoint and cp > o1
     )
 
-    # "Approximately equal" extrema: 0.05% relative-price tolerance.
-    tweezer_tolerance = max(abs((h1 + l1) / 2) * 0.0005, 0.01)
+    tweezer_tolerance = max(abs((h1+l1)/2) * 0.0005, 0.01)
     tweezer_bottom = (
-        prior_downtrend and c1 < o1 and bullish
-        and abs(l1 - lp) <= tweezer_tolerance
+        prior_downtrend and bearish_previous and bullish
+        and abs(l1-lp) <= tweezer_tolerance and close_position >= 0.60
     )
     tweezer_top = (
-        prior_uptrend and c1 > o1 and bearish
-        and abs(h1 - hp) <= tweezer_tolerance
+        prior_uptrend and bullish_previous and bearish
+        and abs(h1-hp) <= tweezer_tolerance and close_position <= 0.40
     )
 
-    # Specific multi-candle patterns take priority over single-candle patterns.
     if bullish_engulf:
-        return ("Bullish Engulfing", "BUY", lp, "Bullish engulfing; reversal-candle volume confirmation required")
+        return ("Bullish Engulfing", "BUY", lp, "Strong bullish real-body engulfing after a decline")
     if bearish_engulf:
-        return ("Bearish Engulfing", "SELL", hp, "Bearish engulfing; reversal-candle volume confirmation required")
+        return ("Bearish Engulfing", "SELL", hp, "Strong bearish real-body engulfing after a rise")
     if morning_star:
-        return ("Morning Star", "BUY", min(l2, l1, lp), "Morning Star; reversal-candle volume confirmation required")
+        return ("Morning Star", "BUY", min(l2, l1, lp), "Morning Star with long first candle and decisive confirmation")
     if evening_star:
-        return ("Evening Star", "SELL", max(h2, h1, hp), "Evening Star; reversal-candle volume confirmation required")
+        return ("Evening Star", "SELL", max(h2, h1, hp), "Evening Star with long first candle and decisive confirmation")
     if hammer:
-        return ("Hammer", "BUY", lp, "Hammer after a decline; reversal-candle volume confirmation required")
+        return ("Hammer", "BUY", lp, "Hammer after a decline")
     if shooting_star:
-        return ("Shooting Star", "SELL", hp, "Shooting Star after a rise; reversal-candle volume confirmation required")
+        return ("Shooting Star", "SELL", hp, "Shooting Star after a rise")
     if piercing:
-        return ("Piercing Line", "BUY", min(l1, lp), "Piercing Line; reversal-candle volume confirmation required")
+        return ("Piercing Line", "BUY", min(l1, lp), "Piercing Line after a decline")
     if dark_cloud:
-        return ("Dark Cloud Cover", "SELL", max(h1, hp), "Dark Cloud Cover; reversal-candle volume confirmation required")
+        return ("Dark Cloud Cover", "SELL", max(h1, hp), "Dark Cloud Cover after a rise")
     if tweezer_bottom:
-        return ("Tweezer Bottom", "BUY", min(l1, lp), "Tweezer Bottom; reversal-candle volume confirmation required")
+        return ("Tweezer Bottom", "BUY", min(l1, lp), "Tweezer Bottom after a decline")
     if tweezer_top:
-        return ("Tweezer Top", "SELL", max(h1, hp), "Tweezer Top; reversal-candle volume confirmation required")
+        return ("Tweezer Top", "SELL", max(h1, hp), "Tweezer Top after a rise")
     return None
+
 
 def breakout_volume_ratio(prior_volumes, breakout_volume):
     """Return breakout volume divided by the prior-five mean; None when data is invalid."""
