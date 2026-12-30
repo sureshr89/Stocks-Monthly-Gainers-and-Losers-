@@ -13,7 +13,7 @@ import streamlit.components.v1 as components
 from streamlit_autorefresh import st_autorefresh
 from dhan_data import get_dhan_client, get_dhan_history, get_mcx_front_contracts, get_mcx_history, get_mcx_option_expiries, get_mcx_option_chain, get_mcx_option_metadata, get_mcx_option_history, get_index_history, get_all_index_quotes, get_index_option_expiries, get_index_option_chain, get_index_option_metadata, get_index_option_history
 
-from scanner_logic import (detect_reversal_setup, parse_constituents_csv, valid_stop_for_direction, confirm_breakout_volume, validate_ohlcv, has_consecutive_bars, validate_ohlc, market_direction_allows_signal, aggregate_completed_15m_candles, select_mcx_option_contract, calculate_option_position_size, select_next_mcx_option_expiry)
+from trader_mindset import get_daily_trader_mindset\n\nfrom scanner_logic import (detect_reversal_setup, parse_constituents_csv, valid_stop_for_direction, confirm_breakout_volume, validate_ohlcv, has_consecutive_bars, validate_ohlc, market_direction_allows_signal, aggregate_completed_15m_candles, select_mcx_option_contract, calculate_option_position_size, select_next_mcx_option_expiry)
 
 st.set_page_config(
     page_title="Indices + NSE + MCX Trading Signals",
@@ -274,6 +274,17 @@ st.markdown(
     .panel-blue { background:linear-gradient(100deg,#1b58c9,#09285f); border-color:#4b94ff; }
     .panel-purple { background:linear-gradient(100deg,#7131df,#351078); border-color:#b184ff; }
     .panel-gold { background:linear-gradient(100deg,#a76b08,#4a3007); border-color:#f0c238; }
+    .trader-mindset {
+      box-sizing:border-box; width:100%; margin:.45rem 0 1rem; padding:clamp(14px,2.2vw,22px);
+      border:1px solid rgba(240,194,56,.78); border-radius:16px;
+      background:linear-gradient(115deg,rgba(65,43,12,.92),rgba(20,28,48,.96) 58%,rgba(54,35,10,.9));
+      box-shadow:0 5px 18px rgba(0,0,0,.2); color:#fff7df; overflow-wrap:anywhere;
+    }
+    .trader-mindset .mindset-kicker { color:#f5ca62; font-size:.72rem; font-weight:850; letter-spacing:.14em; }
+    .trader-mindset .mindset-title { margin:.35rem 0 .5rem; color:#ffe29a; font-size:clamp(1rem,2vw,1.25rem); font-weight:900; line-height:1.3; }
+    .trader-mindset .mindset-message { color:#fff; font-size:clamp(1rem,2.1vw,1.28rem); font-weight:850; line-height:1.45; }
+    .trader-mindset .mindset-practice { margin-top:.65rem; padding-top:.6rem; border-top:1px solid rgba(240,194,56,.28); color:#f4e9cf; font-size:.86rem; line-height:1.5; }
+    .trader-mindset .mindset-date { margin-top:.55rem; color:#cbb98f; font-size:.72rem; }
     .panel-pink { background:linear-gradient(100deg,#aa198e,#4b0c60); border-color:#ed5bd5; }
 
     /* Consistent typography, descriptions and status/empty-state boxes */
@@ -963,6 +974,18 @@ else:
             f'<div style="font-size:11px;margin-top:4px">QTY {int(signal["Position Size (shares)"])} shares · Planned risk ₹{signal["Planned Risk (₹)"]:,.0f} · Reversal vol {signal["Volume vs avg prior 5x"]:.2f}× · Age {signal["Signal Age (min)"]:.1f} min</div></div>',
             unsafe_allow_html=True,
         )
+
+mindset_title, mindset_message, mindset_practice = get_daily_trader_mindset()
+mindset_date = datetime.now(IST).strftime("%d %b %Y")
+st.markdown(
+    '<div class="panel-heading panel-gold">🧠 &nbsp; TRADER\'S MINDSET</div>'
+    f'<section class="trader-mindset"><div class="mindset-kicker">TODAY\'S DISCIPLINE REMINDER</div>'
+    f'<div class="mindset-title">{mindset_title}</div>'
+    f'<div class="mindset-message">{mindset_message}</div>'
+    f'<div class="mindset-practice"><b>PUT IT INTO PRACTICE:</b> {mindset_practice}</div>'
+    f'<div class="mindset-date">Daily reminder · {mindset_date} IST</div></section>',
+    unsafe_allow_html=True,
+)
 
 st.markdown('<div class="panel-heading panel-gold">🪙 &nbsp; MCX COMMODITIES</div>', unsafe_allow_html=True)
 st.caption("15-minute reversal candle · volume above 1.75× prior-five average · structure-based stop · 1:2 risk/reward · ₹2,000 maximum planned loss per trade")
