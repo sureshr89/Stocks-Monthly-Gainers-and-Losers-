@@ -277,7 +277,11 @@ def validate_ohlcv(frame):
     if frame is None or frame.empty or any(c not in frame.columns for c in required):
         return False
     data = frame.loc[:, required].apply(pd.to_numeric, errors="coerce")
-    if data.isna().any().any() or not data.index.is_unique:
+    if (data.isna().any().any() or not data.index.is_unique
+            or not isinstance(data.index, pd.DatetimeIndex)
+            or data.index.hasnans or not data.index.is_monotonic_increasing):
+        return False
+    if not all(math.isfinite(float(value)) for value in data.to_numpy().ravel()):
         return False
     prices = data[["Open", "High", "Low", "Close"]]
     if (prices <= 0).any().any() or (data["Volume"] < 0).any():
@@ -304,9 +308,11 @@ def valid_stop_for_direction(direction, entry, stop):
 
 def has_consecutive_bars(index, minutes):
     """True only when timestamps are unique and every adjacent bar is contiguous."""
-    if index is None or len(index) < 2 or not index.is_unique:
+    if (index is None or len(index) < 2 or not index.is_unique
+            or not isinstance(index, pd.DatetimeIndex) or index.hasnans
+            or not index.is_monotonic_increasing):
         return False
-    ordered = pd.DatetimeIndex(index).sort_values()
+    ordered = pd.DatetimeIndex(index)
     expected = pd.Timedelta(minutes=minutes)
     return all((ordered[i] - ordered[i - 1]) == expected for i in range(1, len(ordered)))
 
@@ -360,7 +366,11 @@ def validate_ohlc(frame):
     if frame is None or frame.empty or any(column not in frame.columns for column in required):
         return False
     values = frame.loc[:, required].apply(pd.to_numeric, errors="coerce")
-    if values.isna().any().any() or not values.index.is_unique:
+    if (values.isna().any().any() or not values.index.is_unique
+            or not isinstance(values.index, pd.DatetimeIndex)
+            or values.index.hasnans or not values.index.is_monotonic_increasing):
+        return False
+    if not all(math.isfinite(float(value)) for value in values.to_numpy().ravel()):
         return False
     if (values <= 0).any().any():
         return False
