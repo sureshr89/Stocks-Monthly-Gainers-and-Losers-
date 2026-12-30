@@ -1295,19 +1295,28 @@ daily_mantras = [
 ]
 day_number = datetime.now(IST).timetuple().tm_yday
 mantra_name, mantra_script, mantra_transliteration, mantra_meaning = daily_mantras[(day_number - 1) % len(daily_mantras)]
-st.markdown(
-    f"""
-    <div style="text-align:center; padding:24px 12px 34px; margin-top:12px; border-top:1px solid rgba(160,160,160,.18);">
-      <div style="font-size:27px; line-height:1.5;">🙏 🪷</div>
-      <div style="font-size:12px; color:#A8A8A8; letter-spacing:.08em; margin-top:5px;">TODAY'S DEVOTIONAL MANTRA · {now.strftime('%d %b %Y')}</div>
-      <div style="font-size:17px; font-weight:700; color:#F2C66D; margin-top:10px;">{mantra_name}</div>
-      <div style="font-size:20px; line-height:1.8; font-weight:600; margin:8px auto; max-width:850px;">{mantra_script}</div>
-      <div style="font-size:13px; color:#A8A8A8; margin-top:5px;">{mantra_transliteration}</div>
-      <div style="font-size:13px; color:var(--text-color); opacity:.85; margin:9px auto 0; max-width:700px;">{mantra_meaning}</div>
-      <div style="font-size:14px; color:#A8A8A8; margin-top:12px;">शुभ लाभ • श्री गणेशाय नमः • श्री महालक्ष्म्यै नमः 🙏</div>
-      <div style="font-size:15px; line-height:1.7; font-weight:600; color:#F2C66D; margin:14px auto 0; max-width:760px;">{wealth_prayer}</div>
-      <div style="font-size:11px; color:#A8A8A8; margin-top:10px;">For devotion and positive focus; trading outcomes depend on risk management and market conditions.</div>
-    </div>
-    """,
-    unsafe_allow_html=True,
-)
+# Keep the mantra control on the right, with the devotional panel at the bottom.
+if "show_daily_mantra" not in st.session_state:
+    st.session_state.show_daily_mantra = True
+_, mantra_button_col = st.columns([5, 1])
+with mantra_button_col:
+    if st.button("Hide Mantra" if st.session_state.show_daily_mantra else "Today's Mantra", key="daily_mantra_toggle", use_container_width=True):
+        st.session_state.show_daily_mantra = not st.session_state.show_daily_mantra
+
+if st.session_state.show_daily_mantra:
+    st.markdown(
+        f"""
+        <div style="text-align:center; padding:24px 12px 34px; margin-top:12px; border-top:1px solid rgba(160,160,160,.18);">
+          <div style="font-size:27px; line-height:1.5;">🙏 🪷</div>
+          <div style="font-size:12px; color:#A8A8A8; letter-spacing:.08em; margin-top:5px;">TODAY'S DEVOTIONAL MANTRA · {now.strftime('%d %b %Y')}</div>
+          <div style="font-size:17px; font-weight:700; color:#F2C66D; margin-top:10px;">{mantra_name}</div>
+          <div style="font-size:20px; line-height:1.8; font-weight:600; margin:8px auto; max-width:850px;">{mantra_script}</div>
+          <div style="font-size:13px; color:#A8A8A8; margin-top:5px;">{mantra_transliteration}</div>
+          <div style="font-size:13px; color:var(--text-color); opacity:.85; margin:9px auto 0; max-width:700px;">{mantra_meaning}</div>
+          <div style="font-size:14px; color:#A8A8A8; margin-top:12px;">शुभ लाभ • श्री गणेशाय नमः • श्री महालक्ष्म्यै नमः 🙏</div>
+          <div style="font-size:15px; line-height:1.7; font-weight:600; color:#F2C66D; margin:14px auto 0; max-width:760px;">{wealth_prayer}</div>
+          <div style="font-size:11px; color:#A8A8A8; margin-top:10px;">For devotion and positive focus; trading outcomes depend on risk management and market conditions.</div>
+        </div>
+        """,
+        unsafe_allow_html=True,
+    )
