@@ -932,31 +932,6 @@ else:
         else:
             st.warning(f'{suggestion.get("Underlying")}: {suggestion.get("Status")} · {suggestion.get("Reason")}')
 
-# Scan NIFTY 50 stocks concurrently with bounded workers.
-with ThreadPoolExecutor(max_workers=8) as executor:
-    rows = list(executor.map(
-        lambda item: scan_stock(item[0], item[1], index_quotes.get("NIFTY 50", {}).get("direction", "UNAVAILABLE")),
-        STOCKS,
-    ))
-result = pd.DataFrame(rows)
-
-# Keep the latest qualified reversal-candle signal per stock until a fresh one replaces it.
-if "retained_signals" not in st.session_state:
-    st.session_state.retained_signals = []
-nifty_direction = index_quotes.get("NIFTY 50", {}).get("direction", "UNAVAILABLE")
-retained_by_symbol = {item["Symbol"]: item for item in st.session_state.retained_signals if market_direction_allows_signal(item.get("Signal", ""), nifty_direction)}
-for _, candidate in result.iterrows():
-    symbol = candidate["Symbol"]
-    if symbol in retained_by_symbol:
-        for field in ("Today Open", "LTP"):
-            if pd.notna(candidate.get(field)):
-                retained_by_symbol[symbol][field] = candidate[field]
-    if candidate["Signal"] in ("BUY", "SELL"):
-        retained_by_symbol[symbol] = candidate.to_dict()
-st.session_state.retained_signals = sorted(retained_by_symbol.values(), key=lambda item: pd.to_datetime(item.get("Signal Time (IST)"), format="%d %b %Y %H:%M:%S", errors="coerce"), reverse=True)
-top_signals = pd.DataFrame(st.session_state.retained_signals)
-if top_signals.empty:
-    top_signals = pd.DataFrame(columns=result.columns.tolist())
 
 def filter_category(row: dict) -> str:
     """Map scanner rejection reasons to the same short labels for NSE and MCX."""
@@ -1155,6 +1130,35 @@ else:
         else:
             st.warning(f'{suggestion.get("Underlying")}: {suggestion.get("Status")} · {suggestion.get("Reason")}')
 
+
+
+# Scan NIFTY 50 stocks after rendering MCX panels so a slow NSE scan cannot hide MCX.
+with st.status("Scanning NIFTY 50 stocks… MCX panels are already available above.", expanded=False) as scan_status:
+    with ThreadPoolExecutor(max_workers=8) as executor:
+        rows = list(executor.map(
+            lambda item: scan_stock(item[0], item[1], index_quotes.get("NIFTY 50", {}).get("direction", "UNAVAILABLE")),
+            STOCKS,
+        ))
+    scan_status.update(label="NIFTY 50 scan complete", state="complete", expanded=False)
+result = pd.DataFrame(rows)
+
+# Keep the latest qualified reversal-candle signal per stock until a fresh one replaces it.
+if "retained_signals" not in st.session_state:
+    st.session_state.retained_signals = []
+nifty_direction = index_quotes.get("NIFTY 50", {}).get("direction", "UNAVAILABLE")
+retained_by_symbol = {item["Symbol"]: item for item in st.session_state.retained_signals if market_direction_allows_signal(item.get("Signal", ""), nifty_direction)}
+for _, candidate in result.iterrows():
+    symbol = candidate["Symbol"]
+    if symbol in retained_by_symbol:
+        for field in ("Today Open", "LTP"):
+            if pd.notna(candidate.get(field)):
+                retained_by_symbol[symbol][field] = candidate[field]
+    if candidate["Signal"] in ("BUY", "SELL"):
+        retained_by_symbol[symbol] = candidate.to_dict()
+st.session_state.retained_signals = sorted(retained_by_symbol.values(), key=lambda item: pd.to_datetime(item.get("Signal Time (IST)"), format="%d %b %Y %H:%M:%S", errors="coerce"), reverse=True)
+top_signals = pd.DataFrame(st.session_state.retained_signals)
+if top_signals.empty:
+    top_signals = pd.DataFrame(columns=result.columns.tolist())
 
 
 # Unified diagnostics show the exact Dhan reversal candle for broker-chart comparison.
