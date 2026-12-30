@@ -986,7 +986,6 @@ for option_key, suggestion in st.session_state.retained_index_option_signals.ite
                 if status == "STOP-LOSS HIT":
                     continue
                 suggestion["LTP"] = premium_ltp
-                suggestion["Status"] = status
         except Exception:
             pass
     active_index_options[option_key] = suggestion
@@ -1146,7 +1145,9 @@ if mcx_session_active:
         for candidate in mcx_rows:
             old = st.session_state.retained_mcx_signals.get(candidate["Contract"])
             if old:
-                old.update({"Today Open": candidate.get("Today Open", old.get("Today Open")), "LTP": candidate.get("LTP", old.get("LTP"))})
+                old["Today Open"] = candidate.get("Today Open", old.get("Today Open"))
+                if pd.notna(candidate.get("LTP")):
+                    old["LTP"] = candidate["LTP"]
             if candidate["Signal"] in ("BUY", "SELL"):
                 st.session_state.retained_mcx_signals[candidate["Contract"]] = candidate
         # Drop retained futures signals as soon as the latest quote confirms SL.
@@ -1208,7 +1209,6 @@ for option_key, suggestion in st.session_state.get("retained_mcx_option_signals"
                 if status == "STOP-LOSS HIT":
                     continue
                 suggestion["LTP"] = premium_ltp
-                suggestion["Status"] = status
         except Exception:
             pass
     active_mcx_options[option_key] = suggestion
