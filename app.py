@@ -1147,13 +1147,11 @@ else:
 
 
 # Scan NIFTY 50 stocks after rendering MCX panels so a slow NSE scan cannot hide MCX.
-with st.status("Scanning NIFTY 50 stocks… MCX panels are already available above.", expanded=False) as scan_status:
-    with ThreadPoolExecutor(max_workers=8) as executor:
-        rows = list(executor.map(
-            lambda item: scan_stock(item[0], item[1], index_quotes.get("NIFTY 50", {}).get("direction", "UNAVAILABLE")),
-            STOCKS,
-        ))
-    scan_status.update(label="NIFTY 50 scan complete", state="complete", expanded=False)
+with ThreadPoolExecutor(max_workers=8) as executor:
+    rows = list(executor.map(
+        lambda item: scan_stock(item[0], item[1], index_quotes.get("NIFTY 50", {}).get("direction", "UNAVAILABLE")),
+        STOCKS,
+    ))
 result = pd.DataFrame(rows)
 
 # Keep the latest qualified reversal-candle signal per stock until a fresh one replaces it.
