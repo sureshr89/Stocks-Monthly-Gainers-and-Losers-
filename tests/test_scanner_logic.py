@@ -297,6 +297,19 @@ class ConstituentCsvTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             parse_constituents_csv("Name,Ticker\nAlpha,ALPHA")
 
+    def test_handles_bom_crlf_and_quoted_commas_in_company_names(self):
+        source = "\ufeffCompany Name,Industry,Symbol,Series\r\n" + '"Alpha, Limited",Sector,ALPHA,EQ\r\n'
+        self.assertEqual(parse_constituents_csv(source), [("Alpha, Limited", "ALPHA")])
+
+    def test_rejects_malformed_rows_instead_of_returning_partial_universe(self):
+        source = "Company Name,Symbol\nAlpha,ALPHA\nBroken,ROW,EXTRA"
+        with self.assertRaisesRegex(ValueError, "Malformed NSE constituent CSV row"):
+            parse_constituents_csv(source)
+
+    def test_rejects_html_error_page(self):
+        with self.assertRaisesRegex(ValueError, "returned HTML"):
+            parse_constituents_csv("<html><body>Access denied</body></html>")
+
 class OhlcvValidationTests(unittest.TestCase):
     def test_valid_ohlcv_passes(self):
         frame = pd.DataFrame({"Open":[10.0], "High":[12.0], "Low":[9.0], "Close":[11.0], "Volume":[100]}, index=pd.date_range("2026-12-30 09:15", periods=1, freq="5min"))
