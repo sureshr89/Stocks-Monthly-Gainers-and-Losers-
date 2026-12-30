@@ -15,6 +15,7 @@ from scanner_logic import (
     select_mcx_option_contract,
     select_next_mcx_option_expiry,
     calculate_option_position_size,
+    classify_trade_status,
 )
 
 def candle(open_, high, low, close):
