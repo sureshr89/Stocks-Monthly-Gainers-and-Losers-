@@ -312,18 +312,55 @@ st.markdown(
     [data-testid="stAlert"] p { color:#edf4ff !important; font-size:.9rem !important; line-height:1.55 !important; margin:0 !important; }
     hr { margin:.65rem 0 !important; border-color:rgba(160,180,215,.2) !important; }
 
-    /* One reusable BUY/SELL card format for stocks, futures and options */
-    .signal-buy,.signal-sell {
-      box-sizing:border-box; width:100%; border-radius:14px; padding:12px 14px;
-      margin:7px 0 10px; color:#f8fbff !important; font-size:.88rem;
-      line-height:1.48; box-shadow:0 4px 14px rgba(0,0,0,.18);
-      overflow-wrap:anywhere;
+    /* High-contrast signal cards: direction is immediately recognisable at a glance. */
+    .signal-buy,.signal-sell,.signal-skip {
+      box-sizing:border-box; width:100%; min-width:0; border-radius:15px; padding:14px 15px;
+      margin:7px 0 11px; color:#f8fbff !important; font-size:.9rem;
+      line-height:1.5; box-shadow:0 5px 16px rgba(0,0,0,.2);
+      overflow-wrap:anywhere; word-break:normal;
     }
-    .signal-buy { border:1.5px solid #19db70 !important; background:linear-gradient(110deg,rgba(0,91,57,.92),rgba(0,34,33,.94)) !important; }
-    .signal-sell { border:1.5px solid #ff5c68 !important; background:linear-gradient(110deg,rgba(118,20,36,.94),rgba(45,9,27,.94)) !important; }
-    .signal-buy > div:first-child,.signal-sell > div:first-child { font-size:.94rem !important; line-height:1.4 !important; }
-    .signal-buy > div:not(:first-child),.signal-sell > div:not(:first-child) { line-height:1.5; }
-    .signal-buy b,.signal-sell b { font-weight:800; }
+    .signal-buy { border:1.5px solid #28e58a !important; border-left:5px solid #28e58a !important; background:linear-gradient(112deg,rgba(0,91,57,.96),rgba(0,34,37,.97)) !important; }
+    .signal-sell { border:1.5px solid #ff6878 !important; border-left:5px solid #ff6878 !important; background:linear-gradient(112deg,rgba(118,20,43,.96),rgba(45,9,31,.97)) !important; }
+    .signal-skip { border:1.5px solid #f5b942 !important; border-left:5px solid #f5b942 !important; background:linear-gradient(112deg,rgba(105,66,8,.96),rgba(49,33,13,.97)) !important; }
+    .signal-buy > div:first-child,.signal-sell > div:first-child,.signal-skip > div:first-child {
+      display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:6px 12px;
+      font-size:1rem !important; line-height:1.4 !important; margin-bottom:5px;
+    }
+    .signal-buy > div:first-child b:last-child,.signal-sell > div:first-child b:last-child,.signal-skip > div:first-child b:last-child {
+      display:inline-flex; align-items:center; justify-content:center; min-width:54px;
+      padding:3px 10px; border-radius:999px; font-size:.76rem; letter-spacing:.07em;
+      background:rgba(0,0,0,.24); border:1px solid currentColor;
+    }
+    .signal-buy > div:first-child b:last-child { color:#7dffb8; }
+    .signal-sell > div:first-child b:last-child { color:#ff9aa5; }
+    .signal-skip > div:first-child b:last-child { color:#ffd477; }
+    .signal-buy > div:not(:first-child),.signal-sell > div:not(:first-child),.signal-skip > div:not(:first-child) { line-height:1.55; }
+    .signal-buy b,.signal-sell b,.signal-skip b { font-weight:800; }
+    .signal-buy > div:nth-child(3),.signal-sell > div:nth-child(3),.signal-skip > div:nth-child(3) {
+      margin:.35rem 0; color:#eaf3ff; font-weight:650;
+    }
+    /* Mobile: compact cards, comfortable tap-free reading, and no horizontal overflow. */
+    @media (max-width: 640px) {
+      .block-container { padding:.65rem .62rem 1rem !important; }
+      [data-testid="stVerticalBlock"] { gap:.42rem; }
+      [data-testid="stHorizontalBlock"] { gap:.42rem; }
+      .panel-heading { min-height:43px; margin:.78rem 0 .28rem; padding:.55rem .72rem; border-radius:11px; font-size:1rem; }
+      .signal-buy,.signal-sell,.signal-skip { padding:11px 11px 12px; margin:6px 0 9px; border-radius:12px; font-size:.84rem; line-height:1.48; }
+      .signal-buy > div:first-child,.signal-sell > div:first-child,.signal-skip > div:first-child { font-size:.92rem !important; }
+      .signal-buy > div:nth-child(2),.signal-sell > div:nth-child(2),.signal-skip > div:nth-child(2) { font-size:.76rem !important; }
+      .signal-buy > div:nth-child(3),.signal-sell > div:nth-child(3),.signal-skip > div:nth-child(3) { font-size:.8rem !important; }
+      .signal-buy > div:nth-child(4),.signal-sell > div:nth-child(4),.signal-skip > div:nth-child(4) {
+        display:flex !important; flex-wrap:wrap !important; gap:5px 12px !important; font-size:.82rem !important;
+      }
+      .trader-mindset { padding:15px 14px; margin:.35rem 0 .8rem; border-radius:15px; }
+      .trader-mindset .mindset-message { font-size:1.02rem; line-height:1.5; }
+      [data-testid="stDataFrame"],[data-testid="stTable"] { max-width:100%; overflow-x:auto; }
+    }
+    @media (max-width: 380px) {
+      .block-container { padding-left:.48rem !important; padding-right:.48rem !important; }
+      .signal-buy,.signal-sell,.signal-skip { padding:10px 9px; }
+      .signal-buy > div:first-child b:first-child,.signal-sell > div:first-child b:first-child,.signal-skip > div:first-child b:first-child { max-width:100%; }
+    }
     .index-neutral {
       box-sizing:border-box; width:100%; border:1px solid #5e81b6;
       background:linear-gradient(110deg,#182c4e,#091a33); color:#f2f6ff;
@@ -1077,7 +1114,7 @@ if not mcx_signals:
 else:
     st.caption(f"Showing {min(len(mcx_signals), 6)} latest MCX reversal signals")
     for rank, signal in enumerate(mcx_signals[:6], start=1):
-        css_class = "signal-buy" if signal["Signal"] == "BUY" else "signal-sell"
+        css_class = "signal-skip" if signal.get("Risk Status") else ("signal-buy" if signal["Signal"] == "BUY" else "signal-sell")
         op, px = signal.get("Today Open"), signal.get("LTP")
         move = (px - op) if op is not None and px is not None else None
         move_line = f"Today open: ₹{move:+,.2f} ({move / op * 100:+.2f}%)" if move is not None and op else "Today open movement unavailable"
