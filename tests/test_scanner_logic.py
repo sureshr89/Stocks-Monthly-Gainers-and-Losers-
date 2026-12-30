@@ -7,6 +7,7 @@ from scanner_logic import (
     breakout_volume_ratio,
     validate_ohlcv,
     detect_reversal_setup,
+    detect_mcx_reversal_setup,
     parse_constituents_csv,
     valid_stop_for_direction,
     has_consecutive_bars,
@@ -155,6 +156,36 @@ class MarketDirectionAlignmentTests(unittest.TestCase):
         self.assertFalse(market_direction_allows_signal("SELL", "BULLISH"))
         self.assertFalse(market_direction_allows_signal("BUY", "MIXED"))
         self.assertFalse(market_direction_allows_signal("SELL", "UNAVAILABLE"))
+
+
+class MCXRelaxedReversalPatternTests(unittest.TestCase):
+    def test_engulfing_does_not_require_a_three_candle_trend_or_large_body(self):
+        result = detect_mcx_reversal_setup(
+            candle(10, 11, 9, 10), candle(10, 11, 9, 10),
+            candle(10, 10.5, 9, 9.5), candle(9.4, 10.2, 9.3, 10.0),
+        )
+        self.assertEqual(result[:2], ("Bullish Engulfing", "BUY"))
+
+    def test_doji_is_not_treated_as_opposite_colour_engulfing_candle(self):
+        result = detect_mcx_reversal_setup(
+            candle(10, 11, 9, 10), candle(10, 11, 9, 10),
+            candle(9.5, 10.5, 9.0, 9.5), candle(9.4, 10.2, 9.3, 10.0),
+        )
+        self.assertIsNone(result)
+
+    def test_hammer_uses_its_shape_without_prior_trend_filter(self):
+        result = detect_mcx_reversal_setup(
+            candle(10, 11, 9, 10), candle(10, 11, 9, 10),
+            candle(10, 11, 9, 10), candle(9.8, 10.0, 7.0, 9.5),
+        )
+        self.assertEqual(result[:2], ("Hammer", "BUY"))
+
+    def test_shooting_star_uses_its_shape_without_prior_trend_filter(self):
+        result = detect_mcx_reversal_setup(
+            candle(10, 11, 9, 10), candle(10, 11, 9, 10),
+            candle(10, 11, 9, 10), candle(10.5, 13.0, 10.0, 10.2),
+        )
+        self.assertEqual(result[:2], ("Shooting Star", "SELL"))
 
 
 class ReversalPatternTests(unittest.TestCase):

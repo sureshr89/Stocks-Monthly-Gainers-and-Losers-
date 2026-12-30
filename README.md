@@ -21,7 +21,7 @@ Both MCX Futures and MCX Options panels remain visible when the MCX market is cl
 2. Entry reference is the completed reversal candle close; no following candle is required for price or volume confirmation.
 3. NSE stocks use a completed 5-minute reversal candle. Its volume must be strictly greater than 1.75× the average volume of the five immediately preceding completed 5-minute candles.
 4. NSE spot indices use a completed 5-minute reversal pattern without a volume filter because dependable spot-index volume is unavailable.
-5. MCX futures use completed 15-minute reversal candles. The reversal candle's volume must be strictly greater than 1.75× the average volume of the five immediately preceding completed 15-minute candles.
+5. MCX futures use completed 15-minute reversal candles. Engulfing checks the immediately preceding opposite-colour candle only; Hammer and Shooting Star are judged by the reversal candle's shape; Morning/Evening Star retain their three-candle structure without an additional prior-trend filter. The reversal candle's volume must be strictly greater than 1.75× the average volume of the five immediately preceding completed 15-minute candles.
 6. NIFTY 50 direction alignment applies to stock signals. Each stock, index and MCX underlying must also pass its own daily-open alignment.
 7. Stops are derived from the reversal pattern's structure. Targets use a 1:2 risk/reward ratio.
 
