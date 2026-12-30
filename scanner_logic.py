@@ -36,13 +36,13 @@ def _detect_clear_reversal_setup(p3, p2, p1, pattern_bar):
         bearish_previous and bullish and body1 > 0
         and op <= c1 and cp >= o1
         and bodyp >= 1.10 * body1
-        and bodyp / rangep >= 0.45 and close_position >= 0.70
+        and bodyp / rangep >= 0.45 and close_position >= 0.80
     )
     bearish_engulf = (
         bullish_previous and bearish and body1 > 0
         and op >= c1 and cp <= o1
         and bodyp >= 1.10 * body1
-        and bodyp / rangep >= 0.45 and close_position <= 0.30
+        and bodyp / rangep >= 0.45 and close_position <= 0.20
     )
 
     # Stars retain their defining three-candle structure, but no separate trend test.
