@@ -13,7 +13,9 @@ import streamlit.components.v1 as components
 from streamlit_autorefresh import st_autorefresh
 from dhan_data import get_dhan_client, get_dhan_history, get_mcx_front_contracts, get_mcx_history, get_mcx_option_expiries, get_mcx_option_chain, get_mcx_option_metadata, get_mcx_option_history, get_index_history, get_all_index_quotes, get_index_option_expiries, get_index_option_chain, get_index_option_metadata, get_index_option_history
 
-from trader_mindset import get_daily_trader_mindset\n\nfrom scanner_logic import (detect_reversal_setup, parse_constituents_csv, valid_stop_for_direction, confirm_breakout_volume, validate_ohlcv, has_consecutive_bars, validate_ohlc, market_direction_allows_signal, aggregate_completed_15m_candles, select_mcx_option_contract, calculate_option_position_size, select_next_mcx_option_expiry)
+from trader_mindset import get_daily_trader_mindset
+
+from scanner_logic import (detect_reversal_setup, parse_constituents_csv, valid_stop_for_direction, confirm_breakout_volume, validate_ohlcv, has_consecutive_bars, validate_ohlc, market_direction_allows_signal, aggregate_completed_15m_candles, select_mcx_option_contract, calculate_option_position_size, select_next_mcx_option_expiry)
 
 st.set_page_config(
     page_title="Indices + NSE + MCX Trading Signals",
