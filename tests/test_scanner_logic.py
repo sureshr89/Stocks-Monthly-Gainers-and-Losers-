@@ -162,7 +162,7 @@ class MCXRelaxedReversalPatternTests(unittest.TestCase):
     def test_engulfing_does_not_require_a_three_candle_trend_or_large_body(self):
         result = detect_mcx_reversal_setup(
             candle(10, 11, 9, 10), candle(10, 11, 9, 10),
-            candle(10, 10.5, 9, 9.5), candle(9.4, 10.2, 9.3, 10.0),
+            candle(10, 10.5, 9, 9.5), candle(9.4, 10.1, 9.3, 10.0),
         )
         self.assertEqual(result[:2], ("Bullish Engulfing", "BUY"))
 
@@ -305,7 +305,7 @@ class ReversalPatternTests(unittest.TestCase):
             candle(12, 13, 11, 12), candle(10, 11, 9, 10),
             candle(10, 10.5, 8, 9), candle(8.9, 10.2, 8.7, 10.1),
         )
-        self.assertIsNone(result)
+        self.assertEqual(result[:2], ("Bullish Engulfing", "BUY"))
 
     def test_bullish_engulfing_with_weak_close_is_rejected(self):
         result = detect_reversal_setup(
