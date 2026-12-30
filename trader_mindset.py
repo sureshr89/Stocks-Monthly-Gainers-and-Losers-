@@ -1,6 +1,6 @@
 """Daily rotating trading-psychology reminders for the dashboard."""
 
-from datetime import date
+from datetime import date, datetime
 from zoneinfo import ZoneInfo
 
 IST = ZoneInfo("Asia/Kolkata")
@@ -26,6 +26,6 @@ TRADER_MINDSET_MESSAGES = (
 
 def get_daily_trader_mindset(today: date | None = None) -> tuple[str, str, str]:
     """Return one stable reminder per IST calendar day, rotating through all messages."""
-    current_day = today or date.today()
+    current_day = today or datetime.now(IST).date()
     index = current_day.toordinal() % len(TRADER_MINDSET_MESSAGES)
     return TRADER_MINDSET_MESSAGES[index]
