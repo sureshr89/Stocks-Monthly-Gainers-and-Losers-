@@ -263,12 +263,12 @@ class ReversalPatternTests(unittest.TestCase):
         )
         self.assertEqual(result[:2], ("Morning Star", "BUY"))
 
-    def test_morning_star_rejected_without_prior_downtrend(self):
+    def test_morning_star_does_not_require_separate_prior_downtrend(self):
         result = detect_reversal_setup(
             candle(8, 9, 7, 8), candle(12, 13, 8, 9),
             candle(8.8, 9.0, 8.5, 8.7), candle(9.2, 12, 9.1, 11.5),
         )
-        self.assertIsNone(result)
+        self.assertEqual(result[:2], ("Morning Star", "BUY"))
 
     def test_piercing_line_is_disabled(self):
         result = detect_reversal_setup(
@@ -341,12 +341,12 @@ class ReversalPatternTests(unittest.TestCase):
         self.assertEqual(result[:2], ("Evening Star", "SELL"))
         self.assertEqual(result[2], 13.0)
 
-    def test_evening_star_rejected_without_prior_uptrend(self):
+    def test_evening_star_does_not_require_separate_prior_uptrend(self):
         result = detect_reversal_setup(
             candle(12, 13, 11, 12), candle(9, 13, 9, 12),
             candle(12.2, 12.4, 12.0, 12.3), candle(11.8, 11.9, 9, 9.5),
         )
-        self.assertIsNone(result)
+        self.assertEqual(result[:2], ("Evening Star", "SELL"))
 
 class PatternVolumeTests(unittest.TestCase):
     def test_reversal_candle_volume_requires_175x_its_previous_five(self):
