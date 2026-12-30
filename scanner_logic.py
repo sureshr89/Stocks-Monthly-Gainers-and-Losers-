@@ -6,11 +6,23 @@ from io import StringIO
 import pandas as pd
 
 def detect_reversal_setup(p3, p2, p1, pattern_bar):
-    """Return a reversal candidate from four context candles and the completed pattern candle.
+    """Detect conventional OHLC reversal patterns from three prior bars and one completed bar.
 
-    The caller validates only the reversal candle's volume where available.
-    No following candle is needed. Pattern definitions use OHLC bodies/wicks,
-    trend context and explicit invalid-data guards.
+    Definitions:
+    - Engulfing: current real body fully covers the previous real body.
+    - Morning/evening star: long first body, small middle body, third body
+      closes beyond the first body's midpoint. A price gap is not required:
+      gaps are uncommon/unreliable in continuous intraday markets.
+    - Hammer/shooting star: small real body near one end, opposite wick at
+      least twice the body, and a preceding downtrend/uptrend respectively.
+    - Piercing/dark-cloud: opening gap beyond the prior full range, then close
+      beyond the prior candle's midpoint but not beyond its open.
+    - Tweezer: two consecutive candles with approximately equal lows/highs
+      (within 0.05% of price), opposite colours, and prior trend context.
+
+    Trend context is assessed from the three candles before the reversal bar.
+    Volume is deliberately not checked here; callers retain their existing
+    volume policy. Returns the existing (name, direction, stop, reason) tuple.
     """
     def values(row):
         result = tuple(float(row[key]) for key in ("Open", "High", "Low", "Close"))
@@ -30,18 +42,15 @@ def detect_reversal_setup(p3, p2, p1, pattern_bar):
     bodyp = abs(cp - op)
     range1 = h1 - l1
     rangep = hp - lp
-    if min(range1, rangep) <= 0:
+    if rangep <= 0 or range1 <= 0:
         return None
 
-    # Require a visible short-term move into the reversal. The two most recent
-    # closes establish direction; the older close prevents one-bar noise.
-    prior_downtrend = c3 > c2 and c2 > c1
-    prior_uptrend = c3 < c2 and c2 < c1
+    prior_downtrend = c3 > c2 > c1
+    prior_uptrend = c3 < c2 < c1
     bullish = cp > op
     bearish = cp < op
 
-    # Engulfing is defined by the real body, not by the shadows. Requiring the
-    # entire high/low range to engulf made valid engulfing candles disappear.
+    # Engulfing: real body covers the prior real body; shadows need not.
     bullish_engulf = (
         prior_downtrend and c1 < o1 and bullish
         and op <= c1 and cp >= o1 and bodyp > body1
@@ -51,58 +60,55 @@ def detect_reversal_setup(p3, p2, p1, pattern_bar):
         and op >= c1 and cp <= o1 and bodyp > body1
     )
 
-    # Three-candle stars: long first candle, small middle real body, and a
-    # decisive third candle closing through the first candle's midpoint.
+    # Star patterns: p2 is candle one, p1 is the small middle candle.
     first_body = abs(c2 - o2)
     middle_body = body1
     morning_star = (
         prior_downtrend and c2 < o2 and first_body > 0
         and middle_body <= 0.5 * first_body
-        and bullish and bodyp > middle_body
-        and cp > (o2 + c2) / 2
+        and bullish and cp > (o2 + c2) / 2
     )
     evening_star = (
         prior_uptrend and c2 > o2 and first_body > 0
         and middle_body <= 0.5 * first_body
-        and bearish and bodyp > middle_body
-        and cp < (o2 + c2) / 2
+        and bearish and cp < (o2 + c2) / 2
     )
 
+    # Hammer / shooting star: body in the upper/lower third, long rejection wick.
     upper_wick = hp - max(op, cp)
     lower_wick = min(op, cp) - lp
-    small_body = bodyp > 0 and bodyp <= 0.35 * rangep
+    small_body = bodyp > 0 and bodyp <= rangep / 3
     hammer = (
-        prior_downtrend and small_body and lower_wick >= 2 * bodyp
-        and upper_wick <= bodyp
+        prior_downtrend and small_body
+        and lower_wick >= 2 * bodyp and upper_wick <= bodyp
     )
     shooting_star = (
-        prior_uptrend and small_body and upper_wick >= 2 * bodyp
-        and lower_wick <= bodyp
+        prior_uptrend and small_body
+        and upper_wick >= 2 * bodyp and lower_wick <= bodyp
     )
 
-    midpoint = (o1 + c1) / 2
+    previous_midpoint = (o1 + c1) / 2
     piercing = (
-        prior_downtrend and c1 < o1 and bullish and op < l1
-        and cp > midpoint and cp < o1
+        prior_downtrend and c1 < o1 and bullish
+        and op < l1 and cp > previous_midpoint and cp < o1
     )
     dark_cloud = (
-        prior_uptrend and c1 > o1 and bearish and op > h1
-        and cp < midpoint and cp > o1
+        prior_uptrend and c1 > o1 and bearish
+        and op > h1 and cp < previous_midpoint and cp > o1
     )
 
-    # Tweezer highs/lows must be nearly equal relative to instrument price,
-    # and both candles must have opposite colours in the prior trend.
-    tolerance = max(abs((h1 + l1) / 2) * 0.0002, 0.01)
+    # "Approximately equal" extrema: 0.05% relative-price tolerance.
+    tweezer_tolerance = max(abs((h1 + l1) / 2) * 0.0005, 0.01)
     tweezer_bottom = (
         prior_downtrend and c1 < o1 and bullish
-        and abs(l1 - lp) <= tolerance
+        and abs(l1 - lp) <= tweezer_tolerance
     )
     tweezer_top = (
         prior_uptrend and c1 > o1 and bearish
-        and abs(h1 - hp) <= tolerance
+        and abs(h1 - hp) <= tweezer_tolerance
     )
 
-    # Prefer the most structurally specific matching setup.
+    # Specific multi-candle patterns take priority over single-candle patterns.
     if bullish_engulf:
         return ("Bullish Engulfing", "BUY", lp, "Bullish engulfing; reversal-candle volume confirmation required")
     if bearish_engulf:
@@ -124,7 +130,6 @@ def detect_reversal_setup(p3, p2, p1, pattern_bar):
     if tweezer_top:
         return ("Tweezer Top", "SELL", max(h1, hp), "Tweezer Top; reversal-candle volume confirmation required")
     return None
-
 
 def breakout_volume_ratio(prior_volumes, breakout_volume):
     """Return breakout volume divided by the prior-five mean; None when data is invalid."""
@@ -277,7 +282,11 @@ def validate_ohlcv(frame):
     if frame is None or frame.empty or any(c not in frame.columns for c in required):
         return False
     data = frame.loc[:, required].apply(pd.to_numeric, errors="coerce")
-    if data.isna().any().any() or not data.index.is_unique:
+    if (data.isna().any().any() or not data.index.is_unique
+            or not isinstance(data.index, pd.DatetimeIndex)
+            or data.index.hasnans or not data.index.is_monotonic_increasing):
+        return False
+    if not all(math.isfinite(float(value)) for value in data.to_numpy().ravel()):
         return False
     prices = data[["Open", "High", "Low", "Close"]]
     if (prices <= 0).any().any() or (data["Volume"] < 0).any():
@@ -304,9 +313,11 @@ def valid_stop_for_direction(direction, entry, stop):
 
 def has_consecutive_bars(index, minutes):
     """True only when timestamps are unique and every adjacent bar is contiguous."""
-    if index is None or len(index) < 2 or not index.is_unique:
+    if (index is None or len(index) < 2 or not index.is_unique
+            or not isinstance(index, pd.DatetimeIndex) or index.hasnans
+            or not index.is_monotonic_increasing):
         return False
-    ordered = pd.DatetimeIndex(index).sort_values()
+    ordered = pd.DatetimeIndex(index)
     expected = pd.Timedelta(minutes=minutes)
     return all((ordered[i] - ordered[i - 1]) == expected for i in range(1, len(ordered)))
 
@@ -360,7 +371,11 @@ def validate_ohlc(frame):
     if frame is None or frame.empty or any(column not in frame.columns for column in required):
         return False
     values = frame.loc[:, required].apply(pd.to_numeric, errors="coerce")
-    if values.isna().any().any() or not values.index.is_unique:
+    if (values.isna().any().any() or not values.index.is_unique
+            or not isinstance(values.index, pd.DatetimeIndex)
+            or values.index.hasnans or not values.index.is_monotonic_increasing):
+        return False
+    if not all(math.isfinite(float(value)) for value in values.to_numpy().ravel()):
         return False
     if (values <= 0).any().any():
         return False

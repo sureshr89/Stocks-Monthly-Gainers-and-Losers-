@@ -299,8 +299,24 @@ class ConstituentCsvTests(unittest.TestCase):
 
 class OhlcvValidationTests(unittest.TestCase):
     def test_valid_ohlcv_passes(self):
-        frame = pd.DataFrame({"Open":[10.0], "High":[12.0], "Low":[9.0], "Close":[11.0], "Volume":[100]})
+        frame = pd.DataFrame({"Open":[10.0], "High":[12.0], "Low":[9.0], "Close":[11.0], "Volume":[100]}, index=pd.date_range("2026-12-30 09:15", periods=1, freq="5min"))
         self.assertTrue(validate_ohlcv(frame))
+
+    def test_non_finite_ohlcv_values_fail_closed(self):
+        for bad_value in (float("inf"), float("-inf")):
+            frame = pd.DataFrame({
+                "Open": [10.0], "High": [12.0], "Low": [9.0],
+                "Close": [11.0], "Volume": [bad_value],
+            }, index=pd.date_range("2026-12-30 09:15", periods=1, freq="5min"))
+            self.assertFalse(validate_ohlcv(frame))
+
+    def test_ohlcv_requires_valid_ordered_datetime_index(self):
+        frame = pd.DataFrame(
+            {"Open":[10.0, 11.0], "High":[12.0, 13.0], "Low":[9.0, 10.0],
+             "Close":[11.0, 12.0], "Volume":[100, 110]},
+            index=pd.DatetimeIndex(["2026-12-30 09:20", "2026-12-30 09:15"]),
+        )
+        self.assertFalse(validate_ohlcv(frame))
 
     def test_invalid_ohlc_and_negative_volume_fail(self):
         bad = pd.DataFrame({"Open":[10.0], "High":[8.0], "Low":[9.0], "Close":[10.0], "Volume":[100]})
@@ -326,6 +342,13 @@ class ScannerSafetyTests(unittest.TestCase):
     def test_consecutive_five_minute_bars_pass(self):
         idx = pd.date_range("2026-12-28 09:15", periods=6, freq="5min", tz="Asia/Kolkata")
         self.assertTrue(has_consecutive_bars(idx, 5))
+
+    def test_out_of_order_bars_fail_continuity(self):
+        idx = pd.DatetimeIndex([
+            pd.Timestamp("2026-12-28 09:20", tz="Asia/Kolkata"),
+            pd.Timestamp("2026-12-28 09:15", tz="Asia/Kolkata"),
+        ])
+        self.assertFalse(has_consecutive_bars(idx, 5))
 
     def test_missing_bar_fails_continuity(self):
         idx = pd.DatetimeIndex([
