@@ -956,7 +956,7 @@ for candidate in index_rows:
         option_key = f'{candidate["Index"]}|{candidate["Signal"]}|{candidate.get("Latest Completed Candle (IST)")}'
         existing = st.session_state.retained_index_option_signals.get(option_key)
         # Retry non-ready suggestions on the next refresh; preserve READY levels.
-        if existing is None or not str(existing.get("Status", "")).startswith(("READY", "ALTERNATIVE")):
+        if existing is None or existing.get("Status") != "READY":
             st.session_state.retained_index_option_signals[option_key] = scan_index_option_suggestion(candidate)
 st.session_state.retained_index_option_signals = dict(
     sorted(
@@ -1136,7 +1136,7 @@ else:
         risk_status = signal.get("Risk Status", "WITHIN ₹2,000")
         css_class = "signal-buy" if signal["Signal"] == "BUY" else "signal-sell"
         op, px = signal.get("Today Open"), signal.get("LTP")
-        move = (px - op) if op is not None and op is not None and op else None
+        move = (px - op) if px is not None and op is not None and op else None
         move_line = f"Today open: ₹{move:+,.2f} ({move / op * 100:+.2f}%)" if move is not None and op else "Today open movement unavailable"
         size_line = (
             f'LOTS {signal["Lots"]} · QTY {signal["Quantity"]:,} · Planned risk ₹{signal["Planned Risk (₹)"]:,.0f}'
