@@ -384,16 +384,3 @@ def classify_trade_status(direction, ltp, entry, stop_loss, target):
     return "ENTRY ACTIVE"
 
 
-def classify_index_direction(ltp, day_open):
-    """Classify direction using LTP versus today's session open only."""
-    try:
-        ltp, day_open = map(float, (ltp, day_open))
-    except (TypeError, ValueError):
-        return "UNAVAILABLE"
-    if not all(math.isfinite(value) and value > 0 for value in (ltp, day_open)):
-        return "UNAVAILABLE"
-    if ltp > day_open:
-        return "BULLISH"
-    if ltp < day_open:
-        return "BEARISH"
-    return "MIXED"
