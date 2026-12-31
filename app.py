@@ -230,6 +230,12 @@ def scan_stock(name: str, symbol: str, nifty_direction: str = "UNAVAILABLE") -> 
         if setup is None:
             return base
         pattern, direction, stop, reason = setup
+        if direction == "BUY" and nifty_direction != "BULLISH":
+            base.update({"Signal": "FILTERED", "Reason": f"{pattern} BUY rejected: NIFTY 50 must be BULLISH (live LTP above both today's open and previous trading-day close); current NIFTY direction is {nifty_direction}"})
+            return base
+        if direction == "SELL" and nifty_direction != "BEARISH":
+            base.update({"Signal": "FILTERED", "Reason": f"{pattern} SELL rejected: NIFTY 50 must be BEARISH (live LTP below both today's open and previous trading-day close); current NIFTY direction is {nifty_direction}"})
+            return base
         base["Signal Name"] = pattern
         base["Pattern Candle (IST)"] = pattern_time.strftime("%d %b %Y %H:%M")
         base["Pattern OHLC"] = candle_ohlc_text(pattern_bar)
@@ -1182,8 +1188,8 @@ with nse_stock_panel.container():
     
     
     st.markdown('<div class="panel-heading panel-blue">🇮🇳 &nbsp; NSE STOCK SIGNALS</div>', unsafe_allow_html=True)
-    st.caption("Latest 6 qualified signals · each active signal stays visible until its stop-loss or target is reached")
-    st.caption("5-minute reversal candle · volume above 1.5× prior-five average · NIFTY direction and stock daily-open alignment · ₹1,000 maximum planned loss per trade")
+    st.caption("Freshest qualified signals appear first · each active signal stays visible until its stop-loss or target is reached")
+    st.caption("BUY only when NIFTY 50 LTP is above both today's open and previous close; SELL only when below both · 5-minute reversal candle · volume above 1.5× prior-five average")
     if top_signals.empty:
         st.info("No qualified NSE 5-minute reversal-candle signals right now.")
         render_filter_summary(result.to_dict("records"))
