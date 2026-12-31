@@ -255,21 +255,21 @@ class ReversalPatternTests(unittest.TestCase):
     def test_bearish_engulfing(self):
         result = detect_reversal_setup(
             candle(8, 9, 7, 8.5), candle(9, 10, 8, 9.8),
-            candle(9, 12, 9.5, 11.5), candle(11.5, 12, 8, 8.5),
+            candle(9, 12, 8.5, 11.5), candle(11.5, 12, 8, 8.5),
         )
         self.assertEqual(result[:2], ("Bearish Engulfing", "SELL"))
 
     def test_hammer_requires_downtrend_and_long_lower_wick(self):
         result = detect_reversal_setup(
             candle(12, 13, 11, 12), candle(11, 12, 10, 11),
-            candle(10, 11, 9, 10), candle(9.8, 10, 7, 9.5),
+            candle(10, 11, 9, 9.5), candle(9.8, 10, 7, 9.5),
         )
         self.assertEqual(result[:2], ("Hammer", "BUY"))
 
     def test_shooting_star_requires_uptrend_and_long_upper_wick(self):
         result = detect_reversal_setup(
             candle(8, 9, 7, 8), candle(9, 10, 8, 9),
-            candle(10, 11, 9, 10), candle(10.5, 13, 10, 10.2),
+            candle(10, 11, 9, 10.5), candle(10.5, 13, 10, 10.2),
         )
         self.assertEqual(result[:2], ("Shooting Star", "SELL"))
 
@@ -319,7 +319,7 @@ class ReversalPatternTests(unittest.TestCase):
         # The body technically covers the prior body but is too small relative
         # to it / the full candle to qualify as a strong engulfing.
         result = detect_reversal_setup(
-            candle(12, 13, 11, 12), candle(10, 11, 9, 10),
+            candle(12, 13, 11, 11.5), candle(10, 11, 9, 9.5),
             candle(10, 10.5, 8, 9), candle(8.9, 10.2, 8.7, 10.1),
         )
         self.assertEqual(result[:2], ("Bullish Engulfing", "BUY"))
