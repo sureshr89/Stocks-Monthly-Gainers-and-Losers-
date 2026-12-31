@@ -579,3 +579,74 @@ def get_index_option_history(index_name, security_id, interval="5", days=2):
     frame.index = timestamps.tz_convert(IST)
     frame.index.name = "Timestamp"
     return frame.sort_index()
+
+
+def get_nifty_front_future_contract():
+    """Resolve the nearest active NSE NIFTY FUTIDX contract from Dhan's master."""
+    frame = _instrument_master().copy()
+    required = {"SEM_SMST_SECURITY_ID", "SEM_EXM_EXCH_ID", "SEM_INSTRUMENT_NAME",
+                "SEM_TRADING_SYMBOL", "SEM_EXPIRY_DATE", "SEM_LOT_UNITS"}
+    if not required.issubset(frame.columns):
+        raise RuntimeError("Dhan instrument master is missing NIFTY futures fields")
+    expiry = pd.to_datetime(frame["SEM_EXPIRY_DATE"], errors="coerce").dt.date
+    symbol = frame["SEM_TRADING_SYMBOL"].astype("string").str.upper()
+    matches = frame[
+        (frame["SEM_EXM_EXCH_ID"].str.upper() == "NSE")
+        & (frame["SEM_INSTRUMENT_NAME"].str.upper() == "FUTIDX")
+        & symbol.str.match(r"^NIFTY(?:\s|[-_0-9]|$)", na=False)
+        & expiry.notna() & (expiry >= datetime.now(IST).date())
+    ].copy()
+    if matches.empty:
+        raise RuntimeError("No active NIFTY FUTIDX contract found in Dhan instrument master")
+    matches["resolved_expiry"] = expiry.loc[matches.index]
+    row = matches.sort_values("resolved_expiry").iloc[0]
+    lot_size = int(float(row["SEM_LOT_UNITS"]))
+    if lot_size <= 0:
+        raise RuntimeError("Dhan returned an invalid NIFTY futures lot size")
+    return {
+        "Security ID": str(row["SEM_SMST_SECURITY_ID"]),
+        "Contract": str(row["SEM_TRADING_SYMBOL"]),
+        "Expiry": row["resolved_expiry"].isoformat(),
+        "Lot Size": lot_size,
+    }
+
+
+def get_nifty_future_history(security_id, interval="5", days=5):
+    """Fetch NIFTY FUTIDX OHLCV and OI candles; never substitutes spot volume."""
+    if str(interval) not in {"1", "5", "15"}:
+        raise ValueError("NIFTY futures history supports 1, 5 or 15 minute candles")
+    now = datetime.now(IST)
+    start = now - timedelta(days=max(2, min(int(days), 10)))
+    response = _post(
+        "/charts/intraday",
+        {
+            "securityId": str(security_id),
+            "exchangeSegment": "NSE_FNO",
+            "instrument": "FUTIDX",
+            "interval": str(interval),
+            "oi": True,
+            "fromDate": start.strftime("%Y-%m-%d %H:%M:%S"),
+            "toDate": now.strftime("%Y-%m-%d %H:%M:%S"),
+        },
+    )
+    data = response.get("data", response)
+    if not isinstance(data, dict) or not data.get("timestamp"):
+        return pd.DataFrame(columns=["Open", "High", "Low", "Close", "Volume", "OI"])
+    keys = ("open", "high", "low", "close", "volume", "timestamp")
+    if any(key not in data for key in keys):
+        raise RuntimeError("Dhan NIFTY futures response is missing OHLCV fields")
+    frame = pd.DataFrame({
+        "Open": data["open"], "High": data["high"], "Low": data["low"],
+        "Close": data["close"], "Volume": data["volume"],
+    })
+    oi_values = data.get("oi") or data.get("open_interest")
+    if oi_values is not None and len(oi_values) == len(frame):
+        frame["OI"] = pd.to_numeric(pd.Series(oi_values), errors="coerce").values
+    else:
+        frame["OI"] = float("nan")
+    timestamps = pd.to_datetime(
+        pd.to_numeric(data["timestamp"], errors="coerce"), unit="s", utc=True
+    )
+    frame.index = timestamps.tz_convert(IST)
+    frame.index.name = "Timestamp"
+    return frame.sort_index()
