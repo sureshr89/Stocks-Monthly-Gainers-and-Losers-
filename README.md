@@ -7,7 +7,7 @@ A Streamlit dashboard for manual monitoring of NIFTY 50 stocks, NSE spot indices
 - Live index direction: NIFTY 50, BANK NIFTY, SENSEX, FINNIFTY and MIDCPNIFTY, classified by live price versus the current session open.
 - NIFTY 50 directional options engine: replaces the NIFTY candlestick-reversal signal with a multi-factor model using NIFTY spot OHLC structure, front-month NIFTY futures price/OI/volume, futures VWAP, and successive CE/PE option-chain OI/volume/premium snapshots. NIFTY spot volume is never used.
 - Other NSE spot indices retain the existing completed 5-minute reversal-pattern signals.
-- Index options (CE/PE): a bullish spot signal selects a CE; a bearish spot signal selects a PE. Premium entry, structural stop, 1:2 target and whole-lot position sizing are shown when the contract passes the data and liquidity checks.
+- NIFTY options (CE/PE): the multi-factor NIFTY score selects long CE or PE only after futures OI and two option-chain snapshots confirm direction. The panel shows premium entry, SL, T1/T2/T3, Greeks, liquidity and whole-lot sizing.
 - NSE stock signals: up to six latest qualified NIFTY 50 constituent signals, with share quantity calculated against a ₹1,000 maximum planned loss per trade.
 - MCX futures signals: completed 15-minute reversal patterns, with whole-lot sizing against a ₹2,000 maximum planned loss per trade.
 - MCX options (CE/PE): a qualified MCX futures signal sets option direction. Premium candles determine the indicative entry, structural stop and 1:2 target.
@@ -19,14 +19,14 @@ Both MCX Futures and MCX Options panels remain visible when the MCX market is cl
 ## Signal method
 
 1. Only completed candles are evaluated. The dashboard refreshes every 60 seconds.
-2. Entry reference is the completed reversal candle close; no following candle is required for price or volume confirmation.
-3. NSE stocks use a completed 5-minute reversal candle. Its volume must be strictly greater than 1.5× the average volume of the five immediately preceding completed 5-minute candles.
-4. NSE spot indices use a completed 5-minute reversal pattern without a volume filter because dependable spot-index volume is unavailable.
-5. MCX futures use completed 15-minute reversal candles. Engulfing checks the immediately preceding opposite-colour candle only; Hammer and Shooting Star are judged by the reversal candle's shape; Morning/Evening Star retain their three-candle structure without an additional prior-trend filter. The reversal candle's volume must be strictly greater than 1.5× the average volume of the five immediately preceding completed 15-minute candles.
-6. NIFTY 50 direction alignment applies to stock signals. Each stock, index and MCX underlying must also pass its own daily-open alignment.
-7. Stops are derived from the reversal pattern's structure. Targets use a 1:2 risk/reward ratio.
+2. NIFTY 50 direction is no longer based on a candlestick-reversal pattern. Spot index OHLC is used only for price structure and EMA context; spot-index volume is never used.
+3. NIFTY futures supply traded volume and OI. The engine classifies long buildup, short buildup, short covering and long unwinding; compares the latest futures volume with the five preceding completed one-minute bars; and calculates session VWAP from futures volume.
+4. NIFTY option-chain snapshots are compared across refreshes. CE/PE OI changes are interpreted together with premium changes to estimate writing/unwinding; cumulative option volume deltas are also measured around ATM. A first snapshot is only a warm-up.
+5. A NIFTY signal requires valid futures OI, two comparable option-chain snapshots, a bullish or bearish score of at least 70/100, and at least a 15-point gap over the opposing score. Otherwise the result is NO TRADE.
+6. NIFTY option selection is long-only: BUY CE for bullish direction and BUY PE for bearish direction. The premium stop uses the last three completed option candles; targets are 1R, 1.5R and 2R. Whole-lot sizing is capped by the existing ₹2,000 planned-risk budget.
+7. Other NSE spot indices retain their completed 5-minute reversal-pattern signals. NSE stocks retain their completed 5-minute reversal and volume filters. MCX futures retain their completed 15-minute reversal and volume filters.
 
-The 1.5× volume threshold is strict: exactly 1.5× does not pass. The reversal candle is excluded from its own five-candle baseline.
+NIFTY futures OI/volume and option-chain changes are participation inputs. OI changes do not prove which participant initiated a position; the engine requires price/premium confirmation and fails closed when comparable snapshots are unavailable.
 
 ## Per-trade risk and position sizing
 
@@ -50,7 +50,7 @@ Actual losses can exceed planned risk because of gaps, slippage, brokerage, taxe
 - Legacy index/MCX option suggestions use the nearest eligible expiry at least seven calendar days away. NIFTY 50 uses the nearest Dhan-listed expiry at least one calendar day away (same-day expiry is skipped).
 - ATM/ITM contracts are screened for two-sided quotes, volume, open interest, spread, Delta and Theta.
 - Option entry is based on the latest completed premium candle available at or before the underlying spot-signal completion time.
-- The structural stop uses the last three completed option candles; the target is 2R.
+- The NIFTY structural stop uses the last three completed option candles; targets are 1R, 1.5R and 2R. Other option panels retain their existing 2R target.
 - Option levels are retained with the signal rather than automatically trailed.
 - Missing chain data, contract metadata, candles, Greeks, lot size or liquidity fails closed. Suggestions are not orders.
 
