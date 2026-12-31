@@ -985,7 +985,6 @@ def scan_index_option_suggestion(spot_signal: dict) -> dict:
             "Target 1": round(round((entry + risk) / tick) * tick, 2),
             "Target 2": round(round((entry + 1.5 * risk) / tick) * tick, 2),
             "Target 3": round(round((entry + 2 * risk) / tick) * tick, 2),
-            "Target 1": round(round((entry + risk) / tick) * tick, 2),\n            "Target 2": round(round((entry + 1.5 * risk) / tick) * tick, 2),\n            "Target 3": round(round((entry + 2 * risk) / tick) * tick, 2),
             "Lot Size": lot_size, "Lots": lots, "Quantity": quantity,
             "Planned Risk (₹)": round(risk * quantity, 2), "Premium Outlay (₹)": round(entry * quantity, 2),
             "Delta": round(selection["delta"], 3), "Theta": round(selection["theta"], 3),
