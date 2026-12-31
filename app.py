@@ -535,6 +535,14 @@ if time(9, 15) <= now.time().replace(tzinfo=None) < time(15, 30):
     for index_name in INDEX_NAMES:
         quote = index_quotes.get(index_name, {"direction": "UNAVAILABLE"})
         direction = quote.get("direction", "UNAVAILABLE")
+        # Fail closed: never display a directional label unless both reference
+        # prices are present in the same quote payload.
+        required_quote_fields = ("ltp", "open", "previous_close", "open_change_points", "open_change_pct")
+        if direction in ("BULLISH", "BEARISH") and not all(
+            quote.get(field) is not None for field in required_quote_fields
+        ):
+            direction = "UNAVAILABLE"
+            quote = {**quote, "reason": "Dhan quote is missing previous close or today's open; direction cannot be verified"}
         card_class = "signal-buy" if direction == "BULLISH" else "signal-sell" if direction == "BEARISH" else "index-neutral"
         if direction in ("BULLISH", "BEARISH"):
             details = (
