@@ -42,7 +42,7 @@ class NiftyDirectionalEngineTests(unittest.TestCase):
         now = datetime(2026, 12, 31, 9, 25, tzinfo=IST)
         start = datetime(2026, 12, 31, 9, 15, tzinfo=IST)
         spot = candles(start, 10, 25100, 3, volume=0)
-        futures = candles(start, 10, 25110, 3, volume=2500, oi_start=100000)
+        futures = candles(start, 10, 25110, 3, volume=1000, oi_start=100000)
         current = chain(25130, 10000, 10000, 100, 100, 1000)
         result = evaluate_nifty_direction(
             spot, futures, current, None, previous_close=25050, now=now
@@ -55,6 +55,10 @@ class NiftyDirectionalEngineTests(unittest.TestCase):
         start = datetime(2026, 12, 31, 9, 15, tzinfo=IST)
         spot = candles(start, 10, 25100, 3, volume=0)
         futures = candles(start, 10, 25110, 3, volume=2500, oi_start=100000)
+        previous_spot = candles(datetime(2026, 12, 30, 15, 0, tzinfo=IST), 30, 25000, 1, volume=0)
+        spot = pd.concat([previous_spot, spot])
+        futures = candles(start, 10, 25110, 3, volume=1000, oi_start=100000)
+        futures.iloc[-1, futures.columns.get_loc("Volume")] = 3000
         previous = chain(25100, 10000, 10000, 100, 100, 1000)
         current = chain(25130, 9000, 11000, 112, 88, 1400)
         previous_snapshot = make_option_chain_snapshot(previous)
