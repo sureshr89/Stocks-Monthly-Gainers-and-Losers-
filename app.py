@@ -52,20 +52,8 @@ except Exception as exc:
 
 IST = ZoneInfo("Asia/Kolkata")
 
-# Retained cards and their stop-out memory belong to one trading date only.
-# Clear only display/lifecycle state at the IST date boundary; scanner rules and
-# all entry, structural stop-loss, and 1:2 target calculations remain untouched.
-today_ist = datetime.now(IST).date().isoformat()
-if st.session_state.get("signal_lifecycle_date") != today_ist:
-    for state_key in (
-        "retained_index_signals", "retained_signals", "retained_mcx_signals",
-        "retained_index_option_signals", "retained_mcx_option_signals",
-        "stopped_index_signal_keys", "stopped_stock_signal_keys",
-        "stopped_mcx_signal_keys", "stopped_index_option_keys",
-        "stopped_mcx_option_keys",
-    ):
-        st.session_state.pop(state_key, None)
-    st.session_state.signal_lifecycle_date = today_ist
+# Keep active signal cards across trading-date boundaries. Their lifecycle ends
+# only when the monitored price reaches the existing structural SL or target.
 
 
 def completed_intraday_candles(frame: pd.DataFrame, minutes: int = 5) -> pd.DataFrame:
@@ -1059,8 +1047,7 @@ for option_key, suggestion in st.session_state.retained_index_option_signals.ite
                 premium_ltp = float(option_candles["Close"].iloc[-1])
                 status = classify_trade_status("BUY", premium_ltp, suggestion.get("Entry"), suggestion.get("Stop Loss"), suggestion.get("Target"))
                 if status in ("STOP-LOSS HIT", "TARGET REACHED"):
-                    if status == "STOP-LOSS HIT":
-                        st.session_state.stopped_index_option_keys.add(option_key)
+                    st.session_state.stopped_index_option_keys.add(option_key)
                     continue
                 suggestion["LTP"] = premium_ltp
         except Exception:
@@ -1170,8 +1157,7 @@ with nse_stock_panel.container():
     nifty_direction = index_quotes.get("NIFTY 50", {}).get("direction", "UNAVAILABLE")
     retained_by_symbol = {
         item["Symbol"]: item for item in st.session_state.retained_signals
-        if market_direction_allows_signal(item.get("Signal", ""), nifty_direction)
-        and classify_trade_status(item.get("Signal"), item.get("LTP"), item.get("Entry"), item.get("Stop Loss"), item.get("Exit / Target (1:2)")) not in ("STOP-LOSS HIT", "TARGET REACHED")
+        if classify_trade_status(item.get("Signal"), item.get("LTP"), item.get("Entry"), item.get("Stop Loss"), item.get("Exit / Target (1:2)")) not in ("STOP-LOSS HIT", "TARGET REACHED")
     }
     for _, candidate in result.iterrows():
         symbol = candidate["Symbol"]
@@ -1182,7 +1168,7 @@ with nse_stock_panel.container():
             for field in ("Today Open", "LTP"):
                 if pd.notna(candidate.get(field)):
                     retained_by_symbol[symbol][field] = candidate[field]
-        if candidate["Signal"] in ("BUY", "SELL"):
+        if candidate["Signal"] in ("BUY", "SELL") and symbol not in retained_by_symbol:
             retained_by_symbol[symbol] = candidate.to_dict()
     # Persist the removal so a stopped-out signal cannot return on a later rerun.
     for symbol, item in list(retained_by_symbol.items()):
@@ -1196,7 +1182,7 @@ with nse_stock_panel.container():
     
     
     st.markdown('<div class="panel-heading panel-blue">🇮🇳 &nbsp; NSE STOCK SIGNALS</div>', unsafe_allow_html=True)
-    st.caption("Latest 6 qualified signals · retained until a newer qualified reversal replaces the instrument’s signal")
+    st.caption("Latest 6 qualified signals · each active signal stays visible until its stop-loss or target is reached")
     st.caption("5-minute reversal candle · volume above 1.5× prior-five average · NIFTY direction and stock daily-open alignment · ₹1,000 maximum planned loss per trade")
     if top_signals.empty:
         st.info("No qualified NSE 5-minute reversal-candle signals right now.")
@@ -1473,8 +1459,7 @@ for option_key, suggestion in st.session_state.get("retained_mcx_option_signals"
                 premium_ltp = float(option_candles["Close"].iloc[-1])
                 status = classify_trade_status("BUY", premium_ltp, suggestion.get("Entry"), suggestion.get("Stop Loss"), suggestion.get("Target"))
                 if status in ("STOP-LOSS HIT", "TARGET REACHED"):
-                    if status == "STOP-LOSS HIT":
-                        st.session_state.stopped_mcx_option_keys.add(option_key)
+                    st.session_state.stopped_mcx_option_keys.add(option_key)
                     continue
                 suggestion["LTP"] = premium_ltp
         except Exception:
