@@ -52,6 +52,21 @@ except Exception as exc:
 
 IST = ZoneInfo("Asia/Kolkata")
 
+# A signal is valid for at most ten minutes from its signal timestamp.
+SIGNAL_MAX_AGE = pd.Timedelta(minutes=10)
+
+
+def signal_has_expired(signal: dict, timestamp_field: str) -> bool:
+    """Fail closed for missing timestamps; expire signals at ten minutes."""
+    stamp = pd.to_datetime(signal.get(timestamp_field), dayfirst=True, errors="coerce")
+    if pd.isna(stamp):
+        return True
+    now = pd.Timestamp.now(tz=IST).tz_localize(None)
+    if getattr(stamp, "tzinfo", None) is not None:
+        stamp = stamp.tz_convert(IST).tz_localize(None)
+    return now - stamp >= SIGNAL_MAX_AGE
+
+
 # Keep active signal cards across trading-date boundaries. Their lifecycle ends
 # only when the monitored price reaches the existing structural SL or target.
 
@@ -591,14 +606,14 @@ for candidate in index_rows:
     old = st.session_state.retained_index_signals.get(candidate["Index"])
     if old:
         old.update({"Today Open": candidate["Today Open"], "LTP": candidate["LTP"]})
-    if candidate["Signal"] in ("BUY", "SELL"):
+    if candidate["Signal"] in ("BUY", "SELL") and not signal_has_expired(candidate, "Latest Completed Candle (IST)"):
         signal_key = (candidate["Index"], candidate["Signal"], candidate.get("Latest Completed Candle (IST)"))
         if signal_key not in st.session_state.stopped_index_signal_keys and old is None:
             st.session_state.retained_index_signals[candidate["Index"]] = candidate
 # Remove a spot-index signal immediately when the live spot quote reaches its SL.
 for index_name, signal in list(st.session_state.retained_index_signals.items()):
     status = classify_trade_status(signal.get("Signal"), signal.get("LTP"), signal.get("Entry"), signal.get("Stop Loss"), signal.get("Target"))
-    if status in ("STOP-LOSS HIT", "TARGET REACHED"):
+    if signal_has_expired(signal, "Latest Completed Candle (IST)") or status in ("STOP-LOSS HIT", "TARGET REACHED"):
         if status == "STOP-LOSS HIT":
             st.session_state.stopped_index_signal_keys.add((index_name, signal.get("Signal"), signal.get("Latest Completed Candle (IST)")))
         st.session_state.retained_index_signals.pop(index_name, None)
@@ -1021,7 +1036,7 @@ if "retained_index_option_signals" not in st.session_state:
 if "stopped_index_option_keys" not in st.session_state:
     st.session_state.stopped_index_option_keys = set()
 for candidate in index_rows:
-    if candidate.get("Signal") in ("BUY", "SELL"):
+    if candidate.get("Signal") in ("BUY", "SELL") and not signal_has_expired(candidate, "Latest Completed Candle (IST)"):
         option_key = f'{candidate["Index"]}|{candidate["Signal"]}|{candidate.get("Latest Completed Candle (IST)")}'
         if option_key in st.session_state.stopped_index_option_keys:
             continue
@@ -1046,6 +1061,9 @@ index_option_suggestions = sorted(
 # closes at or below their original structural stop.
 active_index_options = {}
 for option_key, suggestion in st.session_state.retained_index_option_signals.items():
+    if signal_has_expired(suggestion, "Signal Time (IST)"):
+        st.session_state.stopped_index_option_keys.add(option_key)
+        continue
     if suggestion.get("Status") == "READY" and suggestion.get("Security ID"):
         try:
             option_candles = load_index_option_history(suggestion["Underlying"], str(suggestion["Security ID"]))
@@ -1163,12 +1181,12 @@ with nse_stock_panel.container():
     nifty_direction = index_quotes.get("NIFTY 50", {}).get("direction", "UNAVAILABLE")
     retained_by_symbol = {
         item["Symbol"]: item for item in st.session_state.retained_signals
-        if classify_trade_status(item.get("Signal"), item.get("LTP"), item.get("Entry"), item.get("Stop Loss"), item.get("Exit / Target (1:2)")) not in ("STOP-LOSS HIT", "TARGET REACHED")
+        if not signal_has_expired(item, "Signal Time (IST)") and classify_trade_status(item.get("Signal"), item.get("LTP"), item.get("Entry"), item.get("Stop Loss"), item.get("Exit / Target (1:2)")) not in ("STOP-LOSS HIT", "TARGET REACHED")
     }
     for _, candidate in result.iterrows():
         symbol = candidate["Symbol"]
         candidate_key = (symbol, candidate.get("Signal"), candidate.get("Signal Time (IST)"))
-        if candidate["Signal"] in ("BUY", "SELL") and candidate_key in st.session_state.stopped_stock_signal_keys:
+        if candidate["Signal"] in ("BUY", "SELL") and (candidate_key in st.session_state.stopped_stock_signal_keys or signal_has_expired(candidate.to_dict(), "Signal Time (IST)")):
             continue
         if symbol in retained_by_symbol:
             for field in ("Today Open", "LTP"):
@@ -1336,7 +1354,7 @@ if mcx_session_active:
         if "retained_mcx_option_signals" not in st.session_state:
             st.session_state.retained_mcx_option_signals = {}
         for candidate in mcx_rows:
-            if candidate.get("Signal") in ("BUY", "SELL"):
+            if candidate.get("Signal") in ("BUY", "SELL") and not signal_has_expired(candidate, "Latest Completed Candle (IST)"):
                 option_key = f'{candidate["Contract"]}|{candidate["Signal"]}|{candidate.get("Latest Completed Candle (IST)")}'
                 existing = st.session_state.retained_mcx_option_signals.get(option_key)
                 # Keep READY suggestions fixed to their original signal, but retry
@@ -1360,14 +1378,14 @@ if mcx_session_active:
                 old["Today Open"] = candidate.get("Today Open", old.get("Today Open"))
                 if pd.notna(candidate.get("LTP")):
                     old["LTP"] = candidate["LTP"]
-            if candidate["Signal"] in ("BUY", "SELL"):
+            if candidate["Signal"] in ("BUY", "SELL") and not signal_has_expired(candidate, "Latest Completed Candle (IST)"):
                 signal_key = (candidate["Contract"], candidate["Signal"], candidate.get("Latest Completed Candle (IST)"))
                 if signal_key not in st.session_state.stopped_mcx_signal_keys:
                     if candidate["Contract"] not in st.session_state.retained_mcx_signals:
                         st.session_state.retained_mcx_signals[candidate["Contract"]] = candidate
         # Drop retained futures signals as soon as the latest quote confirms SL.
         for key, value in list(st.session_state.retained_mcx_signals.items()):
-            if classify_trade_status(value.get("Signal"), value.get("LTP"), value.get("Entry"), value.get("Stop Loss"), value.get("Target")) in ("STOP-LOSS HIT", "TARGET REACHED"):
+            if signal_has_expired(value, "Latest Completed Candle (IST)") or classify_trade_status(value.get("Signal"), value.get("LTP"), value.get("Entry"), value.get("Stop Loss"), value.get("Target")) in ("STOP-LOSS HIT", "TARGET REACHED"):
                 st.session_state.stopped_mcx_signal_keys.add((key, value.get("Signal"), value.get("Latest Completed Candle (IST)")))
                 st.session_state.retained_mcx_signals.pop(key, None)
         mcx_signals = sorted(st.session_state.retained_mcx_signals.values(), key=lambda item: pd.to_datetime(item.get("Latest Completed Candle (IST)"), format="%d %b %Y %H:%M", errors="coerce"), reverse=True)
@@ -1378,6 +1396,9 @@ if mcx_session_active:
         st.caption("The MCX panel retries automatically. NSE scanning continues independently.")
 else:
     mcx_signals = sorted(st.session_state.get("retained_mcx_signals", {}).values(), key=lambda item: pd.to_datetime(item.get("Latest Completed Candle (IST)"), format="%d %b %Y %H:%M", errors="coerce"), reverse=True)[:6]
+
+# Enforce the same expiry when MCX data is unavailable or its session is closed.
+mcx_signals = [signal for signal in mcx_signals if not signal_has_expired(signal, "Latest Completed Candle (IST)")]
 
 # Unified diagnostics list every scanned instrument, including MCX results.
 # Build this only AFTER the MCX scan so its rows are present.
@@ -1457,6 +1478,9 @@ if "stopped_mcx_option_keys" not in st.session_state:
     st.session_state.stopped_mcx_option_keys = set()
 active_mcx_options = {}
 for option_key, suggestion in st.session_state.get("retained_mcx_option_signals", {}).items():
+    if signal_has_expired(suggestion, "Signal Time (IST)"):
+        st.session_state.stopped_mcx_option_keys.add(option_key)
+        continue
     if option_key in st.session_state.stopped_mcx_option_keys:
         continue
     if suggestion.get("Entry") is not None and suggestion.get("Stop Loss") is not None and suggestion.get("Target") is not None and suggestion.get("Security ID"):
