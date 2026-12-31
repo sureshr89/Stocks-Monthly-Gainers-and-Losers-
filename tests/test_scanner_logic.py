@@ -378,7 +378,9 @@ class BreakoutVolumeTests(unittest.TestCase):
         self.assertAlmostEqual(ratio, 25000 / 12000, places=6)
 
     def test_exact_1_75_threshold_fails_strict_rule(self):
-        self.assertEqual(breakout_volume_ratio([10000] * 5, 17500), 1.75)
+        self.assertEqual(breakout_volume_ratio([10000] * 5, 15000), 1.5)
+        self.assertFalse(confirm_breakout_volume([10000] * 5, 15000)[0])
+        self.assertTrue(confirm_breakout_volume([10000] * 5, 15001)[0])
         self.assertFalse(confirm_breakout_volume([10000] * 5, 17500)[0])
 
     def test_above_1_75_threshold_passes(self):
