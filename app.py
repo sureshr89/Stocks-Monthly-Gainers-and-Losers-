@@ -120,7 +120,14 @@ def scan_index(index_name: str, market_direction: str = "UNAVAILABLE") -> dict:
         if candles is None or candles.empty:
             result.update({"Signal": "NO DATA", "Reason": "Dhan returned no valid completed 5-minute index candles"})
             return result
+        previous_days = candles[[ts.date() < now.date() for ts in candles.index]]
         today_candles = candles[[ts.date() == now.date() for ts in candles.index]]
+        if previous_days.empty:
+            result.update({"Signal": "NO DATA", "Reason": "Previous trading-day index close is unavailable"})
+            return result
+        previous_day = previous_days.index[-1].date()
+        previous_day_close = float(previous_days[previous_days.index.date == previous_day]["Close"].iloc[-1])
+        result["Previous Day Close"] = previous_day_close
         if today_candles.empty or today_candles.index[0].time().replace(tzinfo=None) != time(9, 15):
             result.update({"Signal": "FILTERED", "Reason": "09:15 index opening candle unavailable; daily-open alignment cannot be verified"})
             return result
@@ -146,15 +153,14 @@ def scan_index(index_name: str, market_direction: str = "UNAVAILABLE") -> dict:
         pattern, direction, stop, reason = setup
         result["Pattern"] = pattern
         entry = float(pattern_bar["Close"])
-        required_direction = "BULLISH" if direction == "BUY" else "BEARISH"
-        if market_direction != required_direction:
-            result.update({"Signal": "FILTERED", "Reason": f"{direction} setup blocked: {index_name} direction is {market_direction}; {required_direction} alignment is required"})
-            return result
         index_open = float(today_candles["Open"].iloc[0])
         result["Today Open"] = index_open
         result["LTP"] = entry
-        if (direction == "BUY" and entry <= index_open) or (direction == "SELL" and entry >= index_open):
-            result.update({"Signal": "FILTERED", "Reason": f"{direction} blocked: reversal close is on the wrong side of this index's 09:15 open"})
+        if direction == "BUY" and not (entry > previous_day_close and entry > index_open):
+            result.update({"Signal": "FILTERED", "Reason": "BUY requires the completed reversal close to be above both the previous trading-day close and today's 09:15 open"})
+            return result
+        if direction == "SELL" and not (entry < previous_day_close and entry < index_open):
+            result.update({"Signal": "FILTERED", "Reason": "SELL requires the completed reversal close to be below both the previous trading-day close and today's 09:15 open"})
             return result
         if not valid_stop_for_direction(direction, entry, stop):
             result.update({"Signal": "INVALID SETUP", "Reason": "Pattern stop-loss is on the wrong side of index reversal close"})
@@ -193,6 +199,13 @@ def scan_stock(name: str, symbol: str, nifty_direction: str = "UNAVAILABLE") -> 
         if five_min is None or five_min.empty:
             base.update({"Signal": "NO DATA", "Reason": "Dhan returned no usable completed 5-minute candles"})
             return base
+        previous_days = five_min[[ts.date() < detected_at.date() for ts in five_min.index]]
+        if previous_days.empty:
+            base.update({"Signal": "NO DATA", "Reason": "Previous trading-day close is unavailable"})
+            return base
+        previous_day = previous_days.index[-1].date()
+        previous_day_close = float(previous_days[previous_days.index.date == previous_day]["Close"].iloc[-1])
+        base["Previous Day Close"] = previous_day_close
         today_5m = five_min[[ts.date() == detected_at.date() for ts in five_min.index]].copy()
         base["Completed 5m Candles"] = len(today_5m)
         if today_5m.empty or today_5m.index[0].time().replace(tzinfo=None) != time(9, 15):
@@ -225,13 +238,13 @@ def scan_stock(name: str, symbol: str, nifty_direction: str = "UNAVAILABLE") -> 
         if not volume_ok:
             base.update({"Signal": "FILTERED", "Reason": f"{pattern} rejected: 5-minute reversal-candle volume must be strictly above 1.75x the average of its five preceding completed candles"})
             return base
-        if not market_direction_allows_signal(direction, nifty_direction):
-            base.update({"Signal": "FILTERED", "Reason": f"{direction} blocked: NIFTY 50 direction is {nifty_direction}; matching direction is required"})
-            return base
         entry = float(pattern_bar["Close"])
         stock_open = base["Today Open"]
-        if (direction == "BUY" and entry <= stock_open) or (direction == "SELL" and entry >= stock_open):
-            base.update({"Signal": "FILTERED", "Reason": f"{pattern} rejected: reversal-candle close is on the wrong side of today's open"})
+        if direction == "BUY" and not (entry > previous_day_close and entry > stock_open):
+            base.update({"Signal": "FILTERED", "Reason": f"{pattern} BUY rejected: reversal close must be above both previous trading-day close and today's open"})
+            return base
+        if direction == "SELL" and not (entry < previous_day_close and entry < stock_open):
+            base.update({"Signal": "FILTERED", "Reason": f"{pattern} SELL rejected: reversal close must be below both previous trading-day close and today's open"})
             return base
         if not valid_stop_for_direction(direction, entry, stop):
             base.update({"Signal": "INVALID SETUP", "Reason": "Pattern stop-loss is not on the correct side of the reversal-candle close"})
@@ -492,7 +505,8 @@ except Exception as exc:
     st.stop()
 
 nse_session_active = time(9, 0) <= now.time().replace(tzinfo=None) < time(16, 0)
-mcx_session_active = time(9, 0) <= now.time().replace(tzinfo=None) < time(21, 30)
+# User-requested MCX signal window: 17:00–21:00 IST.
+mcx_session_active = time(17, 0) <= now.time().replace(tzinfo=None) < time(21, 0)
 
 @st.cache_data(ttl=60, show_spinner=False)
 def load_all_index_quotes():
@@ -872,6 +886,13 @@ def scan_mcx_contract(contract: dict) -> dict:
             result.update({"Signal": "NO DATA", "Feed Status": "NO DATA", "Reason": "Dhan returned no usable completed 5-minute candles"})
             return result
         result["Feed Status"] = "CONNECTED"
+        previous_days = five_min[[ts.date() < now.date() for ts in five_min.index]]
+        if previous_days.empty:
+            result.update({"Signal": "NO DATA", "Feed Status": "NO DATA", "Reason": "Previous trading-day MCX close is unavailable"})
+            return result
+        previous_day = previous_days.index[-1].date()
+        previous_day_close = float(previous_days[previous_days.index.date == previous_day]["Close"].iloc[-1])
+        result["Previous Day Close"] = previous_day_close
         today_5m = five_min[[ts.date() == now.date() for ts in five_min.index]].copy()
         result["Completed 5m Candles"] = len(today_5m)
         if today_5m.empty or today_5m.index[0].time().replace(tzinfo=None) != time(9, 0):
@@ -911,8 +932,11 @@ def scan_mcx_contract(contract: dict) -> dict:
             result.update({"Signal": "FILTERED", "Reason": f"15-minute {pattern} rejected: reversal-candle volume must be strictly above 1.75x the average of its five preceding completed 15-minute candles"})
             return result
         entry = float(pattern_bar["Close"])
-        if (direction == "BUY" and entry <= commodity_open) or (direction == "SELL" and entry >= commodity_open):
-            result.update({"Signal": "FILTERED", "Reason": f"{direction} blocked: 15-minute reversal close is on the wrong side of today's MCX open"})
+        if direction == "BUY" and not (entry > previous_day_close and entry > commodity_open):
+            result.update({"Signal": "FILTERED", "Reason": "BUY requires the completed 15-minute reversal close to be above both previous trading-day close and today's MCX open"})
+            return result
+        if direction == "SELL" and not (entry < previous_day_close and entry < commodity_open):
+            result.update({"Signal": "FILTERED", "Reason": "SELL requires the completed 15-minute reversal close to be below both previous trading-day close and today's MCX open"})
             return result
         if not valid_stop_for_direction(direction, entry, stop):
             result.update({"Signal": "INVALID SETUP", "Reason": "15-minute pattern stop-loss is on the wrong side of the reversal close"})
@@ -1376,7 +1400,7 @@ with st.expander("Full scan diagnostics · NSE stocks, indices and MCX", expande
 # when the market is closed or when the live feed raises an exception.
 st.markdown('<div class="panel-heading panel-gold">📈 &nbsp; MCX FUTURES SIGNALS</div>', unsafe_allow_html=True)
 if not mcx_session_active:
-    st.info("MCX scanner is outside its 09:00–21:30 IST operating window. No new futures signals are generated now.")
+    st.info("MCX scanner is outside its 17:00–21:00 IST operating window. No new futures signals are generated now.")
 if not mcx_signals:
     st.info("No retained MCX futures signals right now. A completed 15-minute reversal-candle signal is required.")
 else:
@@ -1429,7 +1453,7 @@ for option_key, suggestion in st.session_state.get("retained_mcx_option_signals"
 st.session_state.retained_mcx_option_signals = active_mcx_options
 option_suggestions = sorted(active_mcx_options.values(), key=lambda item: pd.to_datetime(item.get("Signal Time (IST)"), format="%d %b %Y %H:%M", errors="coerce"), reverse=True)
 if not mcx_session_active:
-    st.info("MCX market is outside its 09:00–21:30 IST scanning window. New options suggestions are paused; retained suggestions remain visible.")
+    st.info("MCX market is outside its 17:00–21:00 IST scanning window. New options suggestions are paused; retained suggestions remain visible.")
 if not option_suggestions:
     st.info("No retained MCX options suggestions right now. A completed underlying reversal signal and valid option-chain data are required.")
 else:
