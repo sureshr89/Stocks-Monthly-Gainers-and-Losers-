@@ -120,7 +120,7 @@ def breakout_volume_ratio(prior_volumes, breakout_volume):
     return current / average
 
 
-def confirm_breakout_volume(prior_volumes, breakout_volume, minimum_multiple=1.75):
+def confirm_breakout_volume(prior_volumes, breakout_volume, minimum_multiple=1.5):
     """Require breakout volume to reach the configured multiple of the prior-five mean."""
     ratio = breakout_volume_ratio(prior_volumes, breakout_volume)
     return ratio is not None and ratio > minimum_multiple, ratio
