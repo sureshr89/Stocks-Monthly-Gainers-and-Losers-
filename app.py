@@ -127,6 +127,19 @@ def load_index_history(index_name: str, interval: str = "5") -> pd.DataFrame:
 
 
 
+@st.cache_data(ttl=45, show_spinner=False)
+def load_nifty_spot_candles():
+    frame = get_index_history("NIFTY 50", interval="1")
+    if frame is None or frame.empty or not isinstance(frame.index, pd.DatetimeIndex):
+        return pd.DataFrame()
+    frame = frame.copy()
+    frame.index = frame.index.tz_localize(IST) if frame.index.tz is None else frame.index.tz_convert(IST)
+    frame = frame[["Open", "High", "Low", "Close"]].apply(pd.to_numeric, errors="coerce").dropna()
+    if not validate_ohlc(frame):
+        return pd.DataFrame()
+    return frame[(frame.index + pd.Timedelta(minutes=1)) <= pd.Timestamp.now(tz=IST)]
+
+
 @st.cache_data(ttl=24 * 60 * 60, show_spinner=False)
 def load_nifty_future_contract():
     return get_nifty_front_future_contract()
@@ -172,7 +185,7 @@ def scan_nifty_direction(index_quote: dict) -> dict:
         result["Reason"] = "NIFTY directional engine operates 09:15–15:30 IST."
         return result
     try:
-        spot = load_index_history("NIFTY 50", interval="1")
+        spot = load_nifty_spot_candles()
         futures = load_nifty_future_candles()
         expiries = load_index_option_expiries("NIFTY 50")
         expiry = select_next_mcx_option_expiry(expiries, now.date(), min_days=1)
