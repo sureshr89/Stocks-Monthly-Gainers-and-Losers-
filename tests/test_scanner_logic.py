@@ -537,7 +537,7 @@ class TrendContextConfirmationTests(unittest.TestCase):
     def test_bullish_engulfing_rejects_green_context(self):
         setup = detect_reversal_setup(
             candle(9, 10, 8.5, 9.8), candle(9, 10, 8.5, 9.8),
-            candle(9.5, 10, 9, 9.2), candle(9.1, 10.2, 9, 10.1),
+            candle(9.0, 10, 8.5, 9.5), candle(9.6, 10.2, 9.5, 10.1),
         )
         self.assertIsNone(setup)
 
