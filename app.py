@@ -968,23 +968,25 @@ def scan_index_option_suggestion(spot_signal: dict) -> dict:
             result.update({"Status": "REJECTED", "Expiry": expiry, "Option Contract": metadata["Contract"], "Reason": "Last three option candles do not provide a valid structural low below premium entry"})
             return result
         lot_size = int(metadata["Lot Size"])
+        risk = entry - stop
+        target_1 = round(round((entry + risk) / tick) * tick, 2)
+        target_2 = round(round((entry + 1.5 * risk) / tick) * tick, 2)
+        target_3 = round(round((entry + 2 * risk) / tick) * tick, 2)
         lots, quantity, one_lot_risk = calculate_option_position_size(entry, stop, lot_size, 2000)
         if lots < 1:
             result.update({
                 "Status": "REJECTED", "Expiry": expiry, "Option Contract": metadata["Contract"],
-                "Entry": entry, "Stop Loss": stop, "Lot Size": lot_size,
-                "Planned Risk (₹)": round(one_lot_risk or 0, 2),
+                "Entry": entry, "Stop Loss": stop, "Target": target_3,
+                "Target 1": target_1, "Target 2": target_2, "Target 3": target_3,
+                "Lot Size": lot_size, "Planned Risk (₹)": round(one_lot_risk or 0, 2),
                 "Reason": f"One lot risks ₹{one_lot_risk:,.2f}, above the ₹2,000 planned-risk limit",
             })
             return result
-        risk = entry - stop
         result.update({
             "Status": "READY", "Expiry": expiry, "Option Contract": metadata["Contract"],
             "Security ID": selection["security_id"], "Strike": selection["strike"],
-            "Entry": entry, "Stop Loss": stop, "Target": round(round((entry + 2 * risk) / tick) * tick, 2),
-            "Target 1": round(round((entry + risk) / tick) * tick, 2),
-            "Target 2": round(round((entry + 1.5 * risk) / tick) * tick, 2),
-            "Target 3": round(round((entry + 2 * risk) / tick) * tick, 2),
+            "Entry": entry, "Stop Loss": stop, "Target": target_3,
+            "Target 1": target_1, "Target 2": target_2, "Target 3": target_3,
             "Lot Size": lot_size, "Lots": lots, "Quantity": quantity,
             "Planned Risk (₹)": round(risk * quantity, 2), "Premium Outlay (₹)": round(entry * quantity, 2),
             "Delta": round(selection["delta"], 3), "Theta": round(selection["theta"], 3),
