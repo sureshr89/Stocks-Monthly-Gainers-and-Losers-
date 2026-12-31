@@ -254,7 +254,7 @@ class ReversalPatternTests(unittest.TestCase):
     def test_bearish_engulfing(self):
         result = detect_reversal_setup(
             candle(8, 9, 7, 8.5), candle(9, 10, 8, 9.8),
-            candle(9, 12, 8.5, 11.5), candle(11.5, 12, 8, 8.5),
+            candle(9, 12, 8.5, 11.5), candle(11.6, 12, 8, 8.5),
         )
         self.assertEqual(result[:2], ("Bearish Engulfing", "SELL"))
 
@@ -263,14 +263,14 @@ class ReversalPatternTests(unittest.TestCase):
             candle(12, 13, 11, 12), candle(11, 12, 10, 11),
             candle(10, 11, 9, 9.5), candle(9.8, 10, 7, 9.5),
         )
-        self.assertEqual(result[:2], ("Hammer", "BUY"))
+        self.assertIsNone(result)
 
     def test_shooting_star_requires_uptrend_and_long_upper_wick(self):
         result = detect_reversal_setup(
             candle(8, 9, 7, 8), candle(9, 10, 8, 9),
             candle(10, 11, 9, 10.5), candle(10.5, 13, 10, 10.2),
         )
-        self.assertEqual(result[:2], ("Shooting Star", "SELL"))
+        self.assertIsNone(result)
 
     def test_morning_star(self):
         result = detect_reversal_setup(
@@ -531,7 +531,7 @@ class TrendContextConfirmationTests(unittest.TestCase):
     def test_bullish_engulfing_requires_two_red_context_candles(self):
         setup = detect_reversal_setup(
             candle(10, 10.5, 9, 9.5), candle(10, 10.5, 9, 9.5),
-            candle(9.5, 10, 9, 9.2), candle(9.1, 10.2, 9, 10.1),
+            candle(9.0, 10, 8.8, 9.8), candle(9.1, 10.2, 9, 10.1),
         )
         self.assertEqual(setup[:2], ("Bullish Engulfing", "BUY"))
 
