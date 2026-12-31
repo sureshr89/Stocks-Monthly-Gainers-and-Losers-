@@ -25,14 +25,14 @@ def candle(open_, high, low, close):
 
 
 class ReversalOnlyVolumePolicyTests(unittest.TestCase):
-    def test_reversal_volume_above_175x_passes(self):
-        self.assertTrue(confirm_breakout_volume([100] * 5, 175.01)[0])
+    def test_reversal_volume_above_1_5x_passes(self):
+        self.assertTrue(confirm_breakout_volume([100] * 5, 150.01)[0])
 
-    def test_reversal_volume_exactly_175x_fails(self):
-        self.assertFalse(confirm_breakout_volume([100] * 5, 175)[0])
+    def test_reversal_volume_exactly_1_5x_fails(self):
+        self.assertFalse(confirm_breakout_volume([100] * 5, 150)[0])
 
-    def test_reversal_volume_below_175x_fails(self):
-        self.assertFalse(confirm_breakout_volume([100] * 5, 174.99)[0])
+    def test_reversal_volume_below_1_5x_fails(self):
+        self.assertFalse(confirm_breakout_volume([100] * 5, 149.99)[0])
 
 
 
@@ -366,9 +366,9 @@ class ReversalPatternTests(unittest.TestCase):
         self.assertEqual(result[:2], ("Evening Star", "SELL"))
 
 class PatternVolumeTests(unittest.TestCase):
-    def test_reversal_candle_volume_requires_175x_its_previous_five(self):
-        self.assertFalse(confirm_breakout_volume([100, 100, 100, 100, 100], 175)[0])
-        self.assertTrue(confirm_breakout_volume([100, 100, 100, 100, 100], 175.01)[0])
+    def test_reversal_candle_volume_requires_more_than_1_5x_its_previous_five(self):
+        self.assertFalse(confirm_breakout_volume([100, 100, 100, 100, 100], 150)[0])
+        self.assertTrue(confirm_breakout_volume([100, 100, 100, 100, 100], 150.01)[0])
 
 class BreakoutVolumeTests(unittest.TestCase):
     def test_example_volume_ratio_passes(self):
@@ -377,14 +377,14 @@ class BreakoutVolumeTests(unittest.TestCase):
         self.assertTrue(passed)
         self.assertAlmostEqual(ratio, 25000 / 12000, places=6)
 
-    def test_exact_1_75_threshold_fails_strict_rule(self):
+    def test_exact_1_5_threshold_fails_strict_rule(self):
         self.assertEqual(breakout_volume_ratio([10000] * 5, 15000), 1.5)
         self.assertFalse(confirm_breakout_volume([10000] * 5, 15000)[0])
         self.assertTrue(confirm_breakout_volume([10000] * 5, 15001)[0])
-        self.assertFalse(confirm_breakout_volume([10000] * 5, 17500)[0])
+        self.assertFalse(confirm_breakout_volume([10000] * 5, 15000)[0])
 
-    def test_above_1_75_threshold_passes(self):
-        self.assertTrue(confirm_breakout_volume([10000] * 5, 17501)[0])
+    def test_above_1_5_threshold_passes(self):
+        self.assertTrue(confirm_breakout_volume([10000] * 5, 15001)[0])
 
     def test_missing_or_zero_baseline_fails_closed(self):
         self.assertFalse(confirm_breakout_volume([10000, 10000, None, 10000, 10000], 30000)[0])
