@@ -155,6 +155,13 @@ def evaluate_nifty_direction(
     if len(spot) < 2 or len(fut) < 3:
         empty["Reason"] = "Live candle data is incomplete."
         return empty
+    spot_end = spot.index[-1] + pd.Timedelta(minutes=1)
+    futures_end = fut.index[-1] + pd.Timedelta(minutes=1)
+    spot_age = (pd.Timestamp(now) - spot_end).total_seconds()
+    sync_gap = abs((spot_end - futures_end).total_seconds())
+    if spot_age > 150 or sync_gap > 120:
+        empty["Reason"] = "NO TRADE: NIFTY spot/futures candles are stale or not time-aligned."
+        return empty
     last_spot = spot.iloc[-1]
     last_fut = fut.iloc[-1]
     spot_close = float(last_spot["Close"])
