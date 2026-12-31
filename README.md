@@ -5,7 +5,8 @@ A Streamlit dashboard for manual monitoring of NIFTY 50 stocks, NSE spot indices
 ## Dashboard sections
 
 - Live index direction: NIFTY 50, BANK NIFTY, SENSEX, FINNIFTY and MIDCPNIFTY, classified by live price versus the current session open.
-- NSE spot index signals: completed 5-minute reversal patterns, aligned with the index's own direction and today's open.
+- NIFTY 50 directional options engine: replaces the NIFTY candlestick-reversal signal with a multi-factor model using NIFTY spot OHLC structure, front-month NIFTY futures price/OI/volume, futures VWAP, and successive CE/PE option-chain OI/volume/premium snapshots. NIFTY spot volume is never used.
+- Other NSE spot indices retain the existing completed 5-minute reversal-pattern signals.
 - Index options (CE/PE): a bullish spot signal selects a CE; a bearish spot signal selects a PE. Premium entry, structural stop, 1:2 target and whole-lot position sizing are shown when the contract passes the data and liquidity checks.
 - NSE stock signals: up to six latest qualified NIFTY 50 constituent signals, with share quantity calculated against a ₹1,000 maximum planned loss per trade.
 - MCX futures signals: completed 15-minute reversal patterns, with whole-lot sizing against a ₹2,000 maximum planned loss per trade.
@@ -46,7 +47,7 @@ Actual losses can exceed planned risk because of gaps, slippage, brokerage, taxe
 
 ## Options selection
 
-- The nearest eligible Dhan-listed expiry with at least seven calendar days remaining is considered.
+- Legacy index/MCX option suggestions use the nearest eligible expiry at least seven calendar days away. NIFTY 50 uses the nearest Dhan-listed expiry at least one calendar day away (same-day expiry is skipped).
 - ATM/ITM contracts are screened for two-sided quotes, volume, open interest, spread, Delta and Theta.
 - Option entry is based on the latest completed premium candle available at or before the underlying spot-signal completion time.
 - The structural stop uses the last three completed option candles; the target is 2R.
@@ -65,6 +66,9 @@ Signals are retained per instrument until replaced by a newer qualified signal, 
 
 - NIFTY 50 constituents are loaded from the official NSE Indices CSV and cached for 24 hours. The scanner stops if it cannot validate exactly 50 unique symbols.
 - Dhan API access, rate limits, market hours and data availability affect scanning. A connected feed does not mean a signal passed every filter.
+- NIFTY option-chain OI/volume changes are calculated from successive snapshots held in the running Streamlit session; a restart requires a new warm-up snapshot. These changes are estimates, not proof of trader intent.
+- NIFTY futures history must include Dhan OI values; if futures OI or comparable option-chain snapshots are unavailable, the NIFTY engine fails closed to NO TRADE.
+- The dashboard refreshes on a 60-second REST polling cycle; 09:25, 10:00 and 13:30 IST are decision checkpoints, not guaranteed alerts.
 - Greeks, bid/ask spreads and option-chain liquidity are snapshots, not guarantees.
 - This dashboard is for screening and education only. It is not investment advice and does not place trades.
 
