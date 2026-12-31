@@ -363,6 +363,36 @@ INDEX_SECURITY_IDS = {
 }
 
 
+def get_index_previous_close(index_name: str) -> float:
+    """Fetch the most recent completed daily close before today's IST date."""
+    if index_name not in INDEX_SECURITY_IDS:
+        raise ValueError(f"Unsupported index: {index_name}")
+    today = datetime.now(IST).date()
+    start = today - timedelta(days=10)
+    payload = {
+        "securityId": INDEX_SECURITY_IDS[index_name],
+        "exchangeSegment": "IDX_I",
+        "instrument": "INDEX",
+        "expiryCode": 0,
+        "oi": False,
+        "fromDate": start.strftime("%Y-%m-%d"),
+        "toDate": today.strftime("%Y-%m-%d"),
+    }
+    response = _post("/charts/historical", payload)
+    data = response.get("data", response)
+    if not isinstance(data, dict) or not data.get("timestamp") or not data.get("close"):
+        raise RuntimeError(f"Dhan daily history returned no previous close for {index_name}")
+    timestamps = pd.to_datetime(
+        pd.to_numeric(data["timestamp"], errors="coerce"), unit="s", utc=True
+    ).tz_convert(IST)
+    closes = pd.to_numeric(pd.Series(data["close"]), errors="coerce")
+    rows = pd.DataFrame({"date": timestamps.date, "close": closes})
+    rows = rows[(rows["date"] < today) & rows["close"].notna() & (rows["close"] > 0)]
+    if rows.empty:
+        raise RuntimeError(f"No completed prior-session daily candle for {index_name}")
+    return float(rows.iloc[-1]["close"])
+
+
 def get_all_index_quotes():
     """Fetch LTP and session open for all five spot indices in one request."""
     response = _post(
@@ -385,14 +415,9 @@ def get_all_index_quotes():
             day_open = float(ohlc["open"])
             previous_close_value = ohlc.get("close")
             if previous_close_value is None:
-                # Dhan quote payloads can omit OHLC close. Recover the most
-                # recent completed prior-session close from intraday history.
-                history = get_index_history(name, interval="5")
-                today = datetime.now(IST).date()
-                prior_sessions = history[[stamp.date() < today for stamp in history.index]]
-                if prior_sessions.empty:
-                    raise ValueError("previous trading-day close unavailable from quote and history")
-                previous_close_value = float(prior_sessions.iloc[-1]["Close"])
+                # The intraday endpoint is not a reliable source for prior
+                # sessions. Use Dhan's dedicated daily historical endpoint.
+                previous_close_value = get_index_previous_close(name)
             previous_close = float(previous_close_value)
             if not all(value > 0 for value in (ltp, day_open, previous_close)):
                 raise ValueError("non-positive LTP/open/previous close")
