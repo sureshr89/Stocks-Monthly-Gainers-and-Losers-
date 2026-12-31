@@ -15,20 +15,19 @@ BASE_URL = "https://api.dhan.co/v2"
 INSTRUMENT_URL = "https://images.dhan.co/api-data/api-scrip-master.csv"
 
 
-def _classify_index_direction(ltp, day_open):
-    """Classify direction using LTP versus today's session open only."""
+def _classify_index_direction(ltp, day_open, previous_close):
+    """Classify direction only when LTP clears both today's open and prior close."""
     try:
-        ltp, day_open = map(float, (ltp, day_open))
+        ltp, day_open, previous_close = map(float, (ltp, day_open, previous_close))
     except (TypeError, ValueError):
         return "UNAVAILABLE"
-    if not all(pd.notna(value) and value > 0 for value in (ltp, day_open)):
+    if not all(pd.notna(value) and value > 0 for value in (ltp, day_open, previous_close)):
         return "UNAVAILABLE"
-    if ltp > day_open:
+    if ltp > day_open and ltp > previous_close:
         return "BULLISH"
-    if ltp < day_open:
+    if ltp < day_open and ltp < previous_close:
         return "BEARISH"
     return "MIXED"
-
 
 _REQUEST_LOCK = threading.Lock()
 _LAST_REQUEST_AT = 0.0
@@ -384,16 +383,18 @@ def get_all_index_quotes():
             ohlc = quote.get("ohlc") or {}
             ltp = float(quote.get("last_price", quote.get("ltp")))
             day_open = float(ohlc["open"])
-            if not all(value > 0 for value in (ltp, day_open)):
-                raise ValueError("non-positive LTP/open")
-            direction = _classify_index_direction(ltp, day_open)
+            previous_close = float(ohlc["close"])
+            if not all(value > 0 for value in (ltp, day_open, previous_close)):
+                raise ValueError("non-positive LTP/open/previous close")
+            direction = _classify_index_direction(ltp, day_open, previous_close)
             quotes[name] = {
                 "ltp": ltp,
                 "open": day_open,
+                "previous_close": previous_close,
                 "open_change_points": ltp - day_open,
                 "open_change_pct": (ltp - day_open) / day_open * 100,
                 "direction": direction,
-                "reason": "LTP compared with today's open",
+                "reason": "LTP must clear both today's open and previous close",
             }
         except (KeyError, TypeError, ValueError, ZeroDivisionError):
             quotes[name] = {"direction": "UNAVAILABLE", "reason": "Invalid LTP/open values"}

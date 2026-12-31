@@ -514,7 +514,7 @@ def load_all_index_quotes():
 
 
 st.markdown('<div class="panel-heading panel-blue">📊 &nbsp; LIVE INDEX DIRECTION</div>', unsafe_allow_html=True)
-st.caption("Live LTP versus today’s open · BULLISH above open · BEARISH below open")
+st.caption("Live LTP versus previous close and today’s open · BULLISH only above both · BEARISH only below both")
 if time(9, 15) <= now.time().replace(tzinfo=None) < time(15, 30):
     try:
         index_quotes = load_all_index_quotes()
@@ -539,7 +539,8 @@ if time(9, 15) <= now.time().replace(tzinfo=None) < time(15, 30):
         if direction in ("BULLISH", "BEARISH"):
             details = (
                 f'LTP {quote["ltp"]:,.2f}<br>'
-                f'Open {quote["open"]:,.2f}<br>'
+                f'Previous Close {quote["previous_close"]:,.2f}<br>'
+                f'Today Open {quote["open"]:,.2f}<br>'
                 f'vs open {quote["open_change_points"]:+,.2f} pts ({quote["open_change_pct"]:+.2f}%)'
             )
         else:
