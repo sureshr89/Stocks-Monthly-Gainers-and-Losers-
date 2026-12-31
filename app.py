@@ -922,7 +922,7 @@ def scan_index_option_suggestion(spot_signal: dict) -> dict:
         "Underlying": index_name, "Spot Signal": direction, "Status": "NOT AVAILABLE",
         "Option Type": "CE" if direction == "BUY" else "PE",
         "Expiry": None, "Option Contract": None, "Security ID": None, "Strike": None,
-        "Entry": None, "Stop Loss": None, "Target": None, "Lot Size": None,
+        "Entry": None, "Stop Loss": None, "Target": None, "Target 1": None, "Target 2": None, "Target 3": None, "Lot Size": None,
         "Lots": 0, "Quantity": 0, "Planned Risk (₹)": None, "Premium Outlay (₹)": None,
         "Delta": None, "Theta": None, "IV": None, "Volume": None, "OI": None,
         "Spread %": None, "Signal Time (IST)": spot_signal.get("Latest Completed Candle (IST)"),
@@ -981,7 +981,11 @@ def scan_index_option_suggestion(spot_signal: dict) -> dict:
         result.update({
             "Status": "READY", "Expiry": expiry, "Option Contract": metadata["Contract"],
             "Security ID": selection["security_id"], "Strike": selection["strike"],
-            "Entry": entry, "Stop Loss": stop, "Target": round(round((entry + 2 * risk) / tick) * tick, 2),\n            "Target 1": round(round((entry + risk) / tick) * tick, 2),\n            "Target 2": round(round((entry + 1.5 * risk) / tick) * tick, 2),\n            "Target 3": round(round((entry + 2 * risk) / tick) * tick, 2),
+            "Entry": entry, "Stop Loss": stop, "Target": round(round((entry + 2 * risk) / tick) * tick, 2),
+            "Target 1": round(round((entry + risk) / tick) * tick, 2),
+            "Target 2": round(round((entry + 1.5 * risk) / tick) * tick, 2),
+            "Target 3": round(round((entry + 2 * risk) / tick) * tick, 2),
+            "Target 1": round(round((entry + risk) / tick) * tick, 2),\n            "Target 2": round(round((entry + 1.5 * risk) / tick) * tick, 2),\n            "Target 3": round(round((entry + 2 * risk) / tick) * tick, 2),
             "Lot Size": lot_size, "Lots": lots, "Quantity": quantity,
             "Planned Risk (₹)": round(risk * quantity, 2), "Premium Outlay (₹)": round(entry * quantity, 2),
             "Delta": round(selection["delta"], 3), "Theta": round(selection["theta"], 3),
@@ -1014,7 +1018,7 @@ if nifty_signal.get("Signal") in ("BUY", "SELL"):
     if nifty_option.get("Entry") is not None and nifty_option.get("Stop Loss") is not None:
         st.markdown(
             f'<div class="signal-buy"><b>BUY {nifty_option.get("Option Contract") or nifty_option.get("Option Type")} · {nifty_option.get("Status")}</b>'
-            f'<div style="font-size:12px;margin:5px 0">Expiry {nifty_option.get("Expiry")} · Future {nifty_signal.get("Future Contract")} · Signal {nifty_signal.get("Latest Completed Candle (IST")} IST</div>'
+            f'<div style="font-size:12px;margin:5px 0">Expiry {nifty_option.get("Expiry")} · Future {nifty_signal.get("Future Contract")} · Signal {nifty_signal.get("Latest Completed Candle (IST)")} IST</div>'
             f'<div style="display:flex;flex-wrap:wrap;gap:14px"><b>ENTRY ₹{nifty_option["Entry"]:,.2f}</b><b>SL ₹{nifty_option["Stop Loss"]:,.2f}</b>'
             f'<b>T1 ₹{nifty_option.get("Target 1", 0):,.2f}</b><b>T2 ₹{nifty_option.get("Target 2", 0):,.2f}</b><b>T3 ₹{nifty_option.get("Target 3", 0):,.2f}</b></div>'
             f'<div style="font-size:12px;margin-top:5px">Strike {nifty_option.get("Strike")} · Delta {nifty_option.get("Delta")} · IV {nifty_option.get("IV")}% · OI {nifty_option.get("OI")} · Volume {nifty_option.get("Volume")} · Spread {nifty_option.get("Spread %")}%</div>'
