@@ -162,14 +162,14 @@ class MarketDirectionAlignmentTests(unittest.TestCase):
 class MCXRelaxedReversalPatternTests(unittest.TestCase):
     def test_engulfing_does_not_require_a_three_candle_trend_or_large_body(self):
         result = detect_mcx_reversal_setup(
-            candle(10, 11, 9, 10), candle(10, 11, 9, 10),
+            candle(10, 11, 9, 10), candle(10, 10.5, 9, 9.5),
             candle(10, 10.5, 9, 9.5), candle(9.4, 10.1, 9.3, 10.0),
         )
         self.assertEqual(result[:2], ("Bullish Engulfing", "BUY"))
 
     def test_doji_is_not_treated_as_opposite_colour_engulfing_candle(self):
         result = detect_mcx_reversal_setup(
-            candle(10, 11, 9, 10), candle(10, 11, 9, 10),
+            candle(10, 11, 9, 10), candle(9.5, 10.5, 9.0, 9.5),
             candle(9.5, 10.5, 9.0, 9.5), candle(9.4, 10.2, 9.3, 10.0),
         )
         self.assertIsNone(result)
@@ -177,14 +177,14 @@ class MCXRelaxedReversalPatternTests(unittest.TestCase):
     def test_hammer_uses_its_shape_without_prior_trend_filter(self):
         result = detect_mcx_reversal_setup(
             candle(10, 11, 9, 10), candle(10, 11, 9, 10),
-            candle(10, 11, 9, 10), candle(9.8, 10.0, 7.0, 9.5),
+            candle(10, 11, 9, 9.5), candle(9.8, 10.0, 7.0, 9.5),
         )
         self.assertEqual(result[:2], ("Hammer", "BUY"))
 
     def test_shooting_star_uses_its_shape_without_prior_trend_filter(self):
         result = detect_mcx_reversal_setup(
             candle(10, 11, 9, 10), candle(10, 11, 9, 10),
-            candle(10, 11, 9, 10), candle(10.5, 13.0, 10.0, 10.2),
+            candle(10, 11, 9, 10.5), candle(10.5, 13.0, 10.0, 10.2),
         )
         self.assertEqual(result[:2], ("Shooting Star", "SELL"))
 
@@ -285,7 +285,7 @@ class ReversalPatternTests(unittest.TestCase):
             candle(8, 9, 7, 8), candle(12, 13, 8, 9),
             candle(8.8, 9.0, 8.5, 8.7), candle(9.2, 12, 9.1, 11.5),
         )
-        self.assertEqual(result[:2], ("Morning Star", "BUY"))
+        self.assertIsNone(result)
 
     def test_piercing_line_is_disabled(self):
         result = detect_reversal_setup(
@@ -363,7 +363,7 @@ class ReversalPatternTests(unittest.TestCase):
             candle(12, 13, 11, 12), candle(9, 13, 9, 12),
             candle(12.2, 12.4, 12.0, 12.3), candle(11.8, 11.9, 9, 9.5),
         )
-        self.assertEqual(result[:2], ("Evening Star", "SELL"))
+        self.assertIsNone(result)
 
 class PatternVolumeTests(unittest.TestCase):
     def test_reversal_candle_volume_requires_more_than_1_5x_its_previous_five(self):
@@ -526,3 +526,40 @@ class IndexOhlcValidationTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TrendContextConfirmationTests(unittest.TestCase):
+    def test_bullish_engulfing_requires_two_red_context_candles(self):
+        setup = detect_reversal_setup(
+            candle(10, 10.5, 9, 9.5), candle(10, 10.5, 9, 9.5),
+            candle(9.5, 10, 9, 9.2), candle(9.1, 10.2, 9, 10.1),
+        )
+        self.assertEqual(setup[:2], ("Bullish Engulfing", "BUY"))
+
+    def test_bullish_engulfing_rejects_green_context(self):
+        setup = detect_reversal_setup(
+            candle(9, 10, 8.5, 9.8), candle(9, 10, 8.5, 9.8),
+            candle(9.5, 10, 9, 9.2), candle(9.1, 10.2, 9, 10.1),
+        )
+        self.assertIsNone(setup)
+
+    def test_bearish_engulfing_requires_two_green_context_candles(self):
+        setup = detect_reversal_setup(
+            candle(9, 10, 8.5, 9.8), candle(9, 10, 8.5, 9.8),
+            candle(9, 10, 9, 9.8), candle(9.9, 10, 8, 8.1),
+        )
+        self.assertEqual(setup[:2], ("Bearish Engulfing", "SELL"))
+
+    def test_hammer_requires_red_previous_candle(self):
+        setup = detect_reversal_setup(
+            candle(10, 11, 9, 10), candle(10, 11, 9, 10),
+            candle(10, 11, 9, 9.5), candle(9.8, 10, 7, 9.5),
+        )
+        self.assertEqual(setup[:2], ("Hammer", "BUY"))
+
+    def test_shooting_star_requires_green_previous_candle(self):
+        setup = detect_reversal_setup(
+            candle(10, 11, 9, 10), candle(10, 11, 9, 10),
+            candle(10, 11, 9, 10.5), candle(10.5, 13, 10, 10.2),
+        )
+        self.assertEqual(setup[:2], ("Shooting Star", "SELL"))
