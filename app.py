@@ -14,6 +14,8 @@ from streamlit_autorefresh import st_autorefresh
 from dhan_data import get_dhan_client, get_dhan_history, get_mcx_front_contracts, get_mcx_history, get_mcx_option_expiries, get_mcx_option_chain, get_mcx_option_metadata, get_mcx_option_history, get_index_history, get_all_index_quotes, get_index_option_expiries, get_index_option_chain, get_index_option_metadata, get_index_option_history
 
 from trader_mindset import get_daily_trader_mindset
+from dhan_data import get_nifty_front_future_contract, get_nifty_future_history
+from nifty_direction_engine import evaluate_nifty_direction
 
 from scanner_logic import (classify_trade_status, detect_reversal_setup, detect_mcx_reversal_setup, parse_constituents_csv, valid_stop_for_direction, confirm_breakout_volume, validate_ohlcv, has_consecutive_bars, validate_ohlc, market_direction_allows_signal, reversal_close_aligned, aggregate_completed_15m_candles, select_mcx_option_contract, calculate_option_position_size, select_next_mcx_option_expiry)
 
@@ -122,6 +124,95 @@ def load_index_history(index_name: str, interval: str = "5") -> pd.DataFrame:
         return pd.DataFrame()
     return frame[(frame.index + pd.Timedelta(minutes=minutes)) <= pd.Timestamp.now(tz=IST)]
 
+
+
+
+@st.cache_data(ttl=24 * 60 * 60, show_spinner=False)
+def load_nifty_future_contract():
+    return get_nifty_front_future_contract()
+
+
+@st.cache_data(ttl=45, show_spinner=False)
+def load_nifty_future_candles():
+    frame = get_nifty_future_history(
+        load_nifty_future_contract()["Security ID"], interval="1", days=5
+    )
+    if frame is None or frame.empty or not isinstance(frame.index, pd.DatetimeIndex):
+        return pd.DataFrame()
+    frame = frame.copy()
+    frame.index = frame.index.tz_localize(IST) if frame.index.tz is None else frame.index.tz_convert(IST)
+    required = ["Open", "High", "Low", "Close", "Volume"]
+    if not set(required).issubset(frame.columns):
+        return pd.DataFrame()
+    frame[required] = frame[required].apply(pd.to_numeric, errors="coerce")
+    if "OI" not in frame.columns:
+        frame["OI"] = float("nan")
+    frame["OI"] = pd.to_numeric(frame["OI"], errors="coerce")
+    frame = frame.dropna(subset=required).sort_index()
+    if not validate_ohlcv(frame[required]):
+        return pd.DataFrame()
+    return frame[(frame.index + pd.Timedelta(minutes=1)) <= pd.Timestamp.now(tz=IST)]
+
+
+def scan_nifty_direction(index_quote: dict) -> dict:
+    """Build the NIFTY-only multi-factor decision from Dhan spot, futures and option-chain data."""
+    result = {
+        "Index": "NIFTY 50", "Signal": "NO TRADE",
+        "Pattern": "OI + futures volume + options flow + VWAP",
+        "Bullish Score": 0, "Bearish Score": 0, "Confidence": 0,
+        "Entry": None, "Stop Loss": None, "Target": None,
+        "Target 1": None, "Target 2": None, "Target 3": None,
+        "Latest Completed Candle (IST)": None, "Signal Age (min)": None,
+        "Today Open": index_quote.get("open"), "LTP": index_quote.get("ltp"),
+        "Reason": "NIFTY directional engine is waiting for live Dhan data",
+        "Components": {},
+    }
+    now = datetime.now(IST)
+    if not (time(9, 15) <= now.time().replace(tzinfo=None) < time(15, 30)):
+        result["Reason"] = "NIFTY directional engine operates 09:15–15:30 IST."
+        return result
+    try:
+        spot = load_index_history("NIFTY 50", interval="1")
+        futures = load_nifty_future_candles()
+        expiries = load_index_option_expiries("NIFTY 50")
+        expiry = select_next_mcx_option_expiry(expiries, now.date(), min_days=1)
+        if expiry is None:
+            result["Reason"] = "No eligible NIFTY option expiry remains beyond today."
+            return result
+        chain = load_index_option_chain("NIFTY 50", expiry)
+        previous = st.session_state.get("nifty_option_chain_snapshot")
+        if previous:
+            captured = pd.to_datetime(previous.get("captured_at"), errors="coerce")
+            if pd.isna(captured) or captured.date() != now.date():
+                previous = None
+        previous_close = index_quote.get("previous_close")
+        if previous_close is None:
+            result["Reason"] = "NIFTY previous close is unavailable; directional scoring is disabled."
+            return result
+        result = evaluate_nifty_direction(
+            spot, futures, chain, previous, float(previous_close), now=now
+        )
+        current_snapshot = result.pop("Current Chain Snapshot", None)
+        if current_snapshot and current_snapshot.get("strikes"):
+            st.session_state["nifty_option_chain_snapshot"] = current_snapshot
+        future_contract = load_nifty_future_contract()
+        result.update({
+            "Index": "NIFTY 50",
+            "Pattern": "Multi-factor OI + futures volume",
+            "Today Open": index_quote.get("open"),
+            "LTP": result.get("Entry") or index_quote.get("ltp"),
+            "Future Contract": future_contract.get("Contract"),
+            "Future Expiry": future_contract.get("Expiry"),
+            "Option Chain Expiry": expiry,
+            "Target": result.get("Target 2"),
+        })
+        return result
+    except Exception as exc:
+        result["Reason"] = (
+            "NIFTY Dhan inputs temporarily unavailable; no signal generated. "
+            f"Diagnostic: {type(exc).__name__}: {str(exc)[:160]}"
+        )
+        return result
 
 @st.cache_data(ttl=45, show_spinner=False)
 def scan_index(index_name: str, market_direction: str = "UNAVAILABLE") -> dict:
@@ -592,9 +683,9 @@ else:
 # Index spot signals are directional references for manual options decisions;
 # entry/SL/target are index points, not option-premium prices.
 st.markdown('<div class="panel-heading panel-blue">📈 &nbsp; NSE SPOT INDEX SIGNALS</div>', unsafe_allow_html=True)
-st.caption("NIFTY 50 · BANK NIFTY · SENSEX · FINNIFTY · MIDCPNIFTY")
-st.caption("5-minute reversal candle · daily-open alignment · no spot-volume filter · 1:2 risk/reward · latest 6 signals")
-index_rows = [scan_index(name, index_quotes.get(name, {}).get("direction", "UNAVAILABLE")) for name in INDEX_NAMES]
+st.caption("BANK NIFTY · SENSEX · FINNIFTY · MIDCPNIFTY · NIFTY 50 is analysed in the advanced OI/volume panel below")
+st.caption("Legacy reversal-pattern signals for the other indices only. NIFTY 50 candlestick signal generation has been replaced by the multi-factor engine below.")
+index_rows = [scan_index(name, index_quotes.get(name, {}).get("direction", "UNAVAILABLE")) for name in INDEX_NAMES if name != "NIFTY 50"]
 if "retained_index_signals" not in st.session_state:
     st.session_state.retained_index_signals = {}
 if "stopped_index_signal_keys" not in st.session_state:
@@ -704,7 +795,7 @@ def scan_mcx_option_suggestion(spot_signal: dict) -> dict:
         "Spot Signal": spot_signal.get("Signal"), "Status": "NOT AVAILABLE",
         "Option Type": "CE" if spot_signal.get("Signal") == "BUY" else "PE",
         "Expiry": None, "Option Contract": None, "Security ID": None, "Strike": None,
-        "Entry": None, "Stop Loss": None, "Target": None, "Lot Size": None,
+        "Entry": None, "Stop Loss": None, "Target": None, "Target 1": None, "Target 2": None, "Target 3": None, "Lot Size": None,
         "Lots": 0, "Quantity": 0, "Planned Risk (₹)": None, "Premium Outlay (₹)": None,
         "Delta": None, "Theta": None, "IV": None, "Volume": None, "OI": None,
         "Spread %": None, "Signal Time (IST)": spot_signal.get("Latest Completed Candle (IST)"),
@@ -841,7 +932,7 @@ def scan_index_option_suggestion(spot_signal: dict) -> dict:
         return result
     try:
         expiries = load_index_option_expiries(index_name)
-        expiry = select_next_mcx_option_expiry(expiries, datetime.now(IST).date(), min_days=7)
+        expiry = select_next_mcx_option_expiry(expiries, datetime.now(IST).date(), min_days=1 if index_name == "NIFTY 50" else 7)
         if expiry is None:
             result.update({"Status": "REJECTED", "Reason": "No listed index-option expiry has at least 7 calendar days remaining"})
             return result
@@ -890,7 +981,7 @@ def scan_index_option_suggestion(spot_signal: dict) -> dict:
         result.update({
             "Status": "READY", "Expiry": expiry, "Option Contract": metadata["Contract"],
             "Security ID": selection["security_id"], "Strike": selection["strike"],
-            "Entry": entry, "Stop Loss": stop, "Target": round(round((entry + 2 * risk) / tick) * tick, 2),
+            "Entry": entry, "Stop Loss": stop, "Target": round(round((entry + 2 * risk) / tick) * tick, 2),\n            "Target 1": round(round((entry + risk) / tick) * tick, 2),\n            "Target 2": round(round((entry + 1.5 * risk) / tick) * tick, 2),\n            "Target 3": round(round((entry + 2 * risk) / tick) * tick, 2),
             "Lot Size": lot_size, "Lots": lots, "Quantity": quantity,
             "Planned Risk (₹)": round(risk * quantity, 2), "Premium Outlay (₹)": round(entry * quantity, 2),
             "Delta": round(selection["delta"], 3), "Theta": round(selection["theta"], 3),
@@ -906,6 +997,39 @@ def scan_index_option_suggestion(spot_signal: dict) -> dict:
         })
         return result
 
+
+
+
+st.markdown('<div class="panel-heading panel-blue">🧠 &nbsp; NIFTY 50 OI + VOLUME DIRECTION ENGINE</div>', unsafe_allow_html=True)
+st.caption("NIFTY spot structure + front-month futures OI/volume + timestamped CE/PE OI and volume changes + futures VWAP. Spot-index volume is never used.")
+nifty_signal = scan_nifty_direction(index_quotes.get("NIFTY 50", {}))
+score_cols = st.columns(4)
+score_cols[0].metric("Decision", nifty_signal.get("Signal", "NO TRADE"))
+score_cols[1].metric("Bullish score", f'{nifty_signal.get("Bullish Score", 0)}/100')
+score_cols[2].metric("Bearish score", f'{nifty_signal.get("Bearish Score", 0)}/100')
+score_cols[3].metric("Signal age", f'{nifty_signal.get("Signal Age (min)") if nifty_signal.get("Signal Age (min)") is not None else "—"} min')
+st.write(nifty_signal.get("Reason", ""))
+if nifty_signal.get("Signal") in ("BUY", "SELL"):
+    nifty_option = scan_index_option_suggestion(nifty_signal)
+    if nifty_option.get("Entry") is not None and nifty_option.get("Stop Loss") is not None:
+        st.markdown(
+            f'<div class="signal-buy"><b>BUY {nifty_option.get("Option Contract") or nifty_option.get("Option Type")} · {nifty_option.get("Status")}</b>'
+            f'<div style="font-size:12px;margin:5px 0">Expiry {nifty_option.get("Expiry")} · Future {nifty_signal.get("Future Contract")} · Signal {nifty_signal.get("Latest Completed Candle (IST")} IST</div>'
+            f'<div style="display:flex;flex-wrap:wrap;gap:14px"><b>ENTRY ₹{nifty_option["Entry"]:,.2f}</b><b>SL ₹{nifty_option["Stop Loss"]:,.2f}</b>'
+            f'<b>T1 ₹{nifty_option.get("Target 1", 0):,.2f}</b><b>T2 ₹{nifty_option.get("Target 2", 0):,.2f}</b><b>T3 ₹{nifty_option.get("Target 3", 0):,.2f}</b></div>'
+            f'<div style="font-size:12px;margin-top:5px">Strike {nifty_option.get("Strike")} · Delta {nifty_option.get("Delta")} · IV {nifty_option.get("IV")}% · OI {nifty_option.get("OI")} · Volume {nifty_option.get("Volume")} · Spread {nifty_option.get("Spread %")}%</div>'
+            f'<div style="font-size:12px;margin-top:4px">Lots {nifty_option.get("Lots")} · Quantity {nifty_option.get("Quantity")} · Planned risk ₹{nifty_option.get("Planned Risk (₹)") or 0:,.0f} · Premium outlay ₹{nifty_option.get("Premium Outlay (₹)") or 0:,.0f}</div>'
+            f'<div style="font-size:11px;margin-top:4px">{nifty_option.get("Reason", "")}</div></div>',
+            unsafe_allow_html=True,
+        )
+    else:
+        st.warning(f'NIFTY direction detected, but no tradeable CE/PE contract: {nifty_option.get("Status")} · {nifty_option.get("Reason")}')
+else:
+    st.info("NO TRADE: the engine waits for verified futures OI and at least two comparable option-chain snapshots, then requires a strong directional score and score separation.")
+with st.expander("NIFTY model diagnostics", expanded=False):
+    st.json(nifty_signal.get("Components", {}))
+    st.caption(f'Front future: {nifty_signal.get("Future Contract", "—")} · Futures expiry: {nifty_signal.get("Future Expiry", "—")} · Option-chain expiry: {nifty_signal.get("Option Chain Expiry", "—")}')
+    st.caption("Decision checkpoints: 09:25, 10:00 and 13:30 IST. The dashboard refreshes every 60 seconds and recalculates from fresh completed candles/snapshots.")
 
 @st.cache_data(ttl=45, show_spinner=False)
 def scan_mcx_contract(contract: dict) -> dict:
