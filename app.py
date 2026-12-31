@@ -236,7 +236,7 @@ def scan_stock(name: str, symbol: str, nifty_direction: str = "UNAVAILABLE") -> 
         base["Pattern Volume vs prior 5x"] = round(volume_ratio, 2) if volume_ratio is not None else None
         base["Volume vs avg prior 5x"] = base["Pattern Volume vs prior 5x"]
         if not volume_ok:
-            base.update({"Signal": "FILTERED", "Reason": f"{pattern} rejected: 5-minute reversal-candle volume must be strictly above 1.75x the average of its five preceding completed candles"})
+            base.update({"Signal": "FILTERED", "Reason": f"{pattern} rejected: 5-minute reversal-candle volume must be strictly above 1.5x the average of its five preceding completed candles"})
             return base
         entry = float(pattern_bar["Close"])
         stock_open = base["Today Open"]
@@ -929,7 +929,7 @@ def scan_mcx_contract(contract: dict) -> dict:
         result["Pattern Volume vs prior 5x"] = round(volume_ratio, 2) if volume_ratio is not None else None
         result["Volume vs avg prior 5x"] = result["Pattern Volume vs prior 5x"]
         if not volume_ok:
-            result.update({"Signal": "FILTERED", "Reason": f"15-minute {pattern} rejected: reversal-candle volume must be strictly above 1.75x the average of its five preceding completed 15-minute candles"})
+            result.update({"Signal": "FILTERED", "Reason": f"15-minute {pattern} rejected: reversal-candle volume must be strictly above 1.5x the average of its five preceding completed 15-minute candles"})
             return result
         entry = float(pattern_bar["Close"])
         if not reversal_close_aligned(direction, entry, previous_day_close, commodity_open) and direction == "BUY":
@@ -1085,7 +1085,7 @@ def filter_category(row: dict) -> str:
     if "missing inside" in reason or "belong to today's" in reason or "must all belong" in reason:
         return "Incomplete current-session candle sequence"
     if "preceding pattern candle" in reason:
-        return "Reversal-candle volume below 1.75x five-candle average"
+        return "Reversal-candle volume below 1.5x five-candle average"
     if "today's open" in reason or "daily open" in reason:
         return "Price on wrong side of daily open"
     if "stop-loss" in reason or signal == "INVALID SETUP":
@@ -1167,7 +1167,7 @@ with nse_stock_panel.container():
     
     st.markdown('<div class="panel-heading panel-blue">🇮🇳 &nbsp; NSE STOCK SIGNALS</div>', unsafe_allow_html=True)
     st.caption("Latest 6 qualified signals · retained until a newer qualified reversal replaces the instrument’s signal")
-    st.caption("5-minute reversal candle · volume above 1.75× prior-five average · NIFTY direction and stock daily-open alignment · ₹1,000 maximum planned loss per trade")
+    st.caption("5-minute reversal candle · volume above 1.5× prior-five average · NIFTY direction and stock daily-open alignment · ₹1,000 maximum planned loss per trade")
     if top_signals.empty:
         st.info("No qualified NSE 5-minute reversal-candle signals right now.")
         render_filter_summary(result.to_dict("records"))
@@ -1272,7 +1272,7 @@ components.html(sound_html, height=55)
 st.caption("Verify every setup with your broker before trading. Risk can exceed the planned amount due to gaps, slippage and charges.")
 
 st.markdown('<div class="panel-heading panel-gold">🪙 &nbsp; MCX COMMODITIES</div>', unsafe_allow_html=True)
-st.caption("15-minute reversal candle · volume above 1.75× prior-five average · structure-based stop · 1:2 risk/reward · ₹2,000 maximum planned loss per trade")
+st.caption("15-minute reversal candle · volume above 1.5× prior-five average · structure-based stop · 1:2 risk/reward · ₹2,000 maximum planned loss per trade")
 
 # Keep diagnostics and sound-alert data defined even when the MCX market is closed
 # or the broker request fails before the contract scan is initialized.
