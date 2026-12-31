@@ -1027,6 +1027,7 @@ score_cols[1].metric("Bullish score", f'{nifty_signal.get("Bullish Score", 0)}/1
 score_cols[2].metric("Bearish score", f'{nifty_signal.get("Bearish Score", 0)}/100')
 score_cols[3].metric("Signal age", f'{nifty_signal.get("Signal Age (min)") if nifty_signal.get("Signal Age (min)") is not None else "—"} min')
 st.write(nifty_signal.get("Reason", ""))
+nifty_option = None
 if nifty_signal.get("Signal") in ("BUY", "SELL"):
     nifty_option = scan_index_option_suggestion(nifty_signal)
     if nifty_option.get("Entry") is not None and nifty_option.get("Stop Loss") is not None:
@@ -1044,6 +1045,39 @@ if nifty_signal.get("Signal") in ("BUY", "SELL"):
         st.warning(f'NIFTY direction detected, but no tradeable CE/PE contract: {nifty_option.get("Status")} · {nifty_option.get("Reason")}')
 else:
     st.info("NO TRADE: the engine waits for verified futures OI and at least two comparable option-chain snapshots, then requires a strong directional score and score separation.")
+# Capture the three requested daily decision checkpoints in this active app session.
+today_key = now.date().isoformat()
+if st.session_state.get("nifty_checkpoint_date") != today_key:
+    st.session_state["nifty_checkpoint_date"] = today_key
+    st.session_state["nifty_checkpoint_reports"] = {}
+checkpoint_minutes = {"09:25": 9 * 60 + 25, "10:00": 10 * 60, "13:30": 13 * 60 + 30}
+current_minute = now.hour * 60 + now.minute
+for checkpoint, checkpoint_minute in checkpoint_minutes.items():
+    if checkpoint_minute <= current_minute < checkpoint_minute + 2:
+        option = nifty_option or {}
+        st.session_state["nifty_checkpoint_reports"][checkpoint] = {
+            "Checkpoint": checkpoint,
+            "Captured (IST)": now.strftime("%H:%M:%S"),
+            "Decision": nifty_signal.get("Signal", "NO TRADE"),
+            "Bullish": nifty_signal.get("Bullish Score", 0),
+            "Bearish": nifty_signal.get("Bearish Score", 0),
+            "Option": option.get("Option Contract") or "—",
+            "Expiry": option.get("Expiry") or nifty_signal.get("Option Chain Expiry") or "—",
+            "Entry": option.get("Entry"),
+            "SL": option.get("Stop Loss"),
+            "T1": option.get("Target 1"),
+            "T2": option.get("Target 2"),
+            "T3": option.get("Target 3"),
+            "Status": option.get("Status") or nifty_signal.get("Option Flow", "NO TRADE"),
+        }
+st.markdown("**Today's NIFTY checkpoints**")
+checkpoint_rows = [
+    st.session_state.get("nifty_checkpoint_reports", {}).get(key, {"Checkpoint": key, "Decision": "Awaiting checkpoint"})
+    for key in checkpoint_minutes
+]
+st.dataframe(pd.DataFrame(checkpoint_rows), use_container_width=True, hide_index=True)
+st.caption("Checkpoint snapshots are stored in this running Streamlit session; a restart clears today's on-page history.")
+
 with st.expander("NIFTY model diagnostics", expanded=False):
     st.json(nifty_signal.get("Components", {}))
     st.caption(f'Front future: {nifty_signal.get("Future Contract", "—")} · Futures expiry: {nifty_signal.get("Future Expiry", "—")} · Option-chain expiry: {nifty_signal.get("Option Chain Expiry", "—")}')
