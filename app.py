@@ -1186,7 +1186,7 @@ with nse_stock_panel.container():
     for _, candidate in result.iterrows():
         symbol = candidate["Symbol"]
         candidate_key = (symbol, candidate.get("Signal"), candidate.get("Signal Time (IST)"))
-        if candidate["Signal"] in ("BUY", "SELL") and (candidate_key in st.session_state.stopped_stock_signal_keys or signal_has_expired(candidate.to_dict(), "Signal Time (IST")):
+        if candidate["Signal"] in ("BUY", "SELL") and (candidate_key in st.session_state.stopped_stock_signal_keys or signal_has_expired(candidate.to_dict(), "Signal Time (IST)")):
             continue
         if symbol in retained_by_symbol:
             for field in ("Today Open", "LTP"):
