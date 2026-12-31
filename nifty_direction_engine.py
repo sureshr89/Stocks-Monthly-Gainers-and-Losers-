@@ -324,7 +324,7 @@ def evaluate_nifty_direction(
     else:
         stop = None
     risk = abs(spot_close - stop) if stop is not None else None
-    end_time = spot.index[-1] + pd.Timedelta(minutes=5)
+    end_time = spot.index[-1] + pd.Timedelta(minutes=1)
     age = max(0.0, (pd.Timestamp.now(tz=IST) - (end_time if end_time.tzinfo else end_time.tz_localize(IST))).total_seconds() / 60)
     reasons = [f"Bullish {bull:.0f}/100", f"Bearish {bear:.0f}/100", oi_state, volume_state, option_flow_state]
     result = {
