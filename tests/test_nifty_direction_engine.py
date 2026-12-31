@@ -59,7 +59,7 @@ class NiftyDirectionalEngineTests(unittest.TestCase):
         spot = pd.concat([previous_spot, spot])
         futures = candles(start, 10, 25110, 3, volume=1000, oi_start=100000)
         futures.iloc[-1, futures.columns.get_loc("Volume")] = 3000
-        previous = chain(25100, 10000, 10000, 100, 100, 1000)
+        previous = chain(25130, 10000, 10000, 100, 100, 1000)
         current = chain(25130, 9000, 11000, 112, 88, 1400)
         previous_snapshot = make_option_chain_snapshot(previous)
         result = evaluate_nifty_direction(
