@@ -383,7 +383,17 @@ def get_all_index_quotes():
             ohlc = quote.get("ohlc") or {}
             ltp = float(quote.get("last_price", quote.get("ltp")))
             day_open = float(ohlc["open"])
-            previous_close = float(ohlc["close"])
+            previous_close_value = ohlc.get("close")
+            if previous_close_value is None:
+                # Dhan quote payloads can omit OHLC close. Recover the most
+                # recent completed prior-session close from intraday history.
+                history = get_index_history(name, interval="5")
+                today = datetime.now(IST).date()
+                prior_sessions = history[[stamp.date() < today for stamp in history.index]]
+                if prior_sessions.empty:
+                    raise ValueError("previous trading-day close unavailable from quote and history")
+                previous_close_value = float(prior_sessions.iloc[-1]["Close"])
+            previous_close = float(previous_close_value)
             if not all(value > 0 for value in (ltp, day_open, previous_close)):
                 raise ValueError("non-positive LTP/open/previous close")
             direction = _classify_index_direction(ltp, day_open, previous_close)
