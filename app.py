@@ -1397,6 +1397,9 @@ if mcx_session_active:
 else:
     mcx_signals = sorted(st.session_state.get("retained_mcx_signals", {}).values(), key=lambda item: pd.to_datetime(item.get("Latest Completed Candle (IST)"), format="%d %b %Y %H:%M", errors="coerce"), reverse=True)[:6]
 
+# Enforce the same expiry when MCX data is unavailable or its session is closed.
+mcx_signals = [signal for signal in mcx_signals if not signal_has_expired(signal, "Latest Completed Candle (IST)")]
+
 # Unified diagnostics list every scanned instrument, including MCX results.
 # Build this only AFTER the MCX scan so its rows are present.
 # Unified diagnostics list every scanned instrument, including those with no pattern candle.
