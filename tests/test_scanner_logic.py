@@ -4,6 +4,7 @@ import pandas as pd
 
 from scanner_logic import (
     confirm_breakout_volume,
+    reversal_close_aligned,
     breakout_volume_ratio,
     validate_ohlcv,
     detect_reversal_setup,
@@ -24,14 +25,14 @@ def candle(open_, high, low, close):
 
 
 class ReversalOnlyVolumePolicyTests(unittest.TestCase):
-    def test_reversal_volume_above_175x_passes(self):
-        self.assertTrue(confirm_breakout_volume([100] * 5, 175.01)[0])
+    def test_reversal_volume_above_1_5x_passes(self):
+        self.assertTrue(confirm_breakout_volume([100] * 5, 150.01)[0])
 
-    def test_reversal_volume_exactly_175x_fails(self):
-        self.assertFalse(confirm_breakout_volume([100] * 5, 175)[0])
+    def test_reversal_volume_exactly_1_5x_fails(self):
+        self.assertFalse(confirm_breakout_volume([100] * 5, 150)[0])
 
-    def test_reversal_volume_below_175x_fails(self):
-        self.assertFalse(confirm_breakout_volume([100] * 5, 174.99)[0])
+    def test_reversal_volume_below_1_5x_fails(self):
+        self.assertFalse(confirm_breakout_volume([100] * 5, 149.99)[0])
 
 
 
@@ -186,6 +187,22 @@ class MCXRelaxedReversalPatternTests(unittest.TestCase):
             candle(10, 11, 9, 10), candle(10.5, 13.0, 10.0, 10.2),
         )
         self.assertEqual(result[:2], ("Shooting Star", "SELL"))
+
+
+class PreviousCloseOpenAlignmentTests(unittest.TestCase):
+    def test_buy_must_close_above_both_levels(self):
+        self.assertTrue(reversal_close_aligned("BUY", 105, 100, 102))
+        self.assertFalse(reversal_close_aligned("BUY", 101, 100, 102))
+        self.assertFalse(reversal_close_aligned("BUY", 99, 100, 98))
+
+    def test_sell_must_close_below_both_levels(self):
+        self.assertTrue(reversal_close_aligned("SELL", 95, 100, 98))
+        self.assertFalse(reversal_close_aligned("SELL", 99, 100, 98))
+        self.assertFalse(reversal_close_aligned("SELL", 101, 100, 102))
+
+    def test_alignment_rejects_missing_or_invalid_values(self):
+        self.assertFalse(reversal_close_aligned("BUY", None, 100, 99))
+        self.assertFalse(reversal_close_aligned("HOLD", 105, 100, 99))
 
 
 class ClearReversalQualityTests(unittest.TestCase):
@@ -349,9 +366,9 @@ class ReversalPatternTests(unittest.TestCase):
         self.assertEqual(result[:2], ("Evening Star", "SELL"))
 
 class PatternVolumeTests(unittest.TestCase):
-    def test_reversal_candle_volume_requires_175x_its_previous_five(self):
-        self.assertFalse(confirm_breakout_volume([100, 100, 100, 100, 100], 175)[0])
-        self.assertTrue(confirm_breakout_volume([100, 100, 100, 100, 100], 175.01)[0])
+    def test_reversal_candle_volume_requires_more_than_1_5x_its_previous_five(self):
+        self.assertFalse(confirm_breakout_volume([100, 100, 100, 100, 100], 150)[0])
+        self.assertTrue(confirm_breakout_volume([100, 100, 100, 100, 100], 150.01)[0])
 
 class BreakoutVolumeTests(unittest.TestCase):
     def test_example_volume_ratio_passes(self):
@@ -360,12 +377,14 @@ class BreakoutVolumeTests(unittest.TestCase):
         self.assertTrue(passed)
         self.assertAlmostEqual(ratio, 25000 / 12000, places=6)
 
-    def test_exact_1_75_threshold_fails_strict_rule(self):
-        self.assertEqual(breakout_volume_ratio([10000] * 5, 17500), 1.75)
-        self.assertFalse(confirm_breakout_volume([10000] * 5, 17500)[0])
+    def test_exact_1_5_threshold_fails_strict_rule(self):
+        self.assertEqual(breakout_volume_ratio([10000] * 5, 15000), 1.5)
+        self.assertFalse(confirm_breakout_volume([10000] * 5, 15000)[0])
+        self.assertTrue(confirm_breakout_volume([10000] * 5, 15001)[0])
+        self.assertFalse(confirm_breakout_volume([10000] * 5, 15000)[0])
 
-    def test_above_1_75_threshold_passes(self):
-        self.assertTrue(confirm_breakout_volume([10000] * 5, 17501)[0])
+    def test_above_1_5_threshold_passes(self):
+        self.assertTrue(confirm_breakout_volume([10000] * 5, 15001)[0])
 
     def test_missing_or_zero_baseline_fails_closed(self):
         self.assertFalse(confirm_breakout_volume([10000, 10000, None, 10000, 10000], 30000)[0])

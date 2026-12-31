@@ -409,14 +409,14 @@ def get_index_history(index_name: str, interval="5"):
     if index_name not in INDEX_SECURITY_IDS:
         raise ValueError(f"Unsupported index: {index_name}")
     now = datetime.now(IST)
-    today = now.strftime("%Y-%m-%d")
+    start = now - timedelta(days=5)
     payload = {
         "securityId": INDEX_SECURITY_IDS[index_name],
         "exchangeSegment": "IDX_I",
         "instrument": "INDEX",
         "interval": str(interval),
         "oi": False,
-        "fromDate": f"{today} 09:00:00",
+        "fromDate": start.strftime("%Y-%m-%d %H:%M:%S"),
         "toDate": now.strftime("%Y-%m-%d %H:%M:%S"),
     }
     response = _post("/charts/intraday", payload)
