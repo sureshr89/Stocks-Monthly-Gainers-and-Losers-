@@ -587,7 +587,7 @@ for candidate in index_rows:
         old.update({"Today Open": candidate["Today Open"], "LTP": candidate["LTP"]})
     if candidate["Signal"] in ("BUY", "SELL"):
         signal_key = (candidate["Index"], candidate["Signal"], candidate.get("Latest Completed Candle (IST)"))
-        if signal_key not in st.session_state.stopped_index_signal_keys:
+        if signal_key not in st.session_state.stopped_index_signal_keys and old is None:
             st.session_state.retained_index_signals[candidate["Index"]] = candidate
 # Remove a spot-index signal immediately when the live spot quote reaches its SL.
 for index_name, signal in list(st.session_state.retained_index_signals.items()):
@@ -1357,7 +1357,8 @@ if mcx_session_active:
             if candidate["Signal"] in ("BUY", "SELL"):
                 signal_key = (candidate["Contract"], candidate["Signal"], candidate.get("Latest Completed Candle (IST)"))
                 if signal_key not in st.session_state.stopped_mcx_signal_keys:
-                    st.session_state.retained_mcx_signals[candidate["Contract"]] = candidate
+                    if candidate["Contract"] not in st.session_state.retained_mcx_signals:
+                        st.session_state.retained_mcx_signals[candidate["Contract"]] = candidate
         # Drop retained futures signals as soon as the latest quote confirms SL.
         for key, value in list(st.session_state.retained_mcx_signals.items()):
             if classify_trade_status(value.get("Signal"), value.get("LTP"), value.get("Entry"), value.get("Stop Loss"), value.get("Target")) in ("STOP-LOSS HIT", "TARGET REACHED"):
