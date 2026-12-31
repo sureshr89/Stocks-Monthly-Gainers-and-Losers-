@@ -15,7 +15,7 @@ from dhan_data import get_dhan_client, get_dhan_history, get_mcx_front_contracts
 
 from trader_mindset import get_daily_trader_mindset
 
-from scanner_logic import (classify_trade_status, detect_reversal_setup, detect_mcx_reversal_setup, parse_constituents_csv, valid_stop_for_direction, confirm_breakout_volume, validate_ohlcv, has_consecutive_bars, validate_ohlc, market_direction_allows_signal, aggregate_completed_15m_candles, select_mcx_option_contract, calculate_option_position_size, select_next_mcx_option_expiry)
+from scanner_logic import (classify_trade_status, detect_reversal_setup, detect_mcx_reversal_setup, parse_constituents_csv, valid_stop_for_direction, confirm_breakout_volume, validate_ohlcv, has_consecutive_bars, validate_ohlc, market_direction_allows_signal, reversal_close_aligned, aggregate_completed_15m_candles, select_mcx_option_contract, calculate_option_position_size, select_next_mcx_option_expiry)
 
 st.set_page_config(
     page_title="Indices + NSE + MCX Trading Signals",
@@ -156,10 +156,10 @@ def scan_index(index_name: str, market_direction: str = "UNAVAILABLE") -> dict:
         index_open = float(today_candles["Open"].iloc[0])
         result["Today Open"] = index_open
         result["LTP"] = entry
-        if direction == "BUY" and not (entry > previous_day_close and entry > index_open):
+        if not reversal_close_aligned(direction, entry, previous_day_close, index_open) and direction == "BUY":
             result.update({"Signal": "FILTERED", "Reason": "BUY requires the completed reversal close to be above both the previous trading-day close and today's 09:15 open"})
             return result
-        if direction == "SELL" and not (entry < previous_day_close and entry < index_open):
+        if not reversal_close_aligned(direction, entry, previous_day_close, index_open) and direction == "SELL":
             result.update({"Signal": "FILTERED", "Reason": "SELL requires the completed reversal close to be below both the previous trading-day close and today's 09:15 open"})
             return result
         if not valid_stop_for_direction(direction, entry, stop):
@@ -240,10 +240,10 @@ def scan_stock(name: str, symbol: str, nifty_direction: str = "UNAVAILABLE") -> 
             return base
         entry = float(pattern_bar["Close"])
         stock_open = base["Today Open"]
-        if direction == "BUY" and not (entry > previous_day_close and entry > stock_open):
+        if not reversal_close_aligned(direction, entry, previous_day_close, stock_open) and direction == "BUY":
             base.update({"Signal": "FILTERED", "Reason": f"{pattern} BUY rejected: reversal close must be above both previous trading-day close and today's open"})
             return base
-        if direction == "SELL" and not (entry < previous_day_close and entry < stock_open):
+        if not reversal_close_aligned(direction, entry, previous_day_close, stock_open) and direction == "SELL":
             base.update({"Signal": "FILTERED", "Reason": f"{pattern} SELL rejected: reversal close must be below both previous trading-day close and today's open"})
             return base
         if not valid_stop_for_direction(direction, entry, stop):
@@ -932,10 +932,10 @@ def scan_mcx_contract(contract: dict) -> dict:
             result.update({"Signal": "FILTERED", "Reason": f"15-minute {pattern} rejected: reversal-candle volume must be strictly above 1.75x the average of its five preceding completed 15-minute candles"})
             return result
         entry = float(pattern_bar["Close"])
-        if direction == "BUY" and not (entry > previous_day_close and entry > commodity_open):
+        if not reversal_close_aligned(direction, entry, previous_day_close, commodity_open) and direction == "BUY":
             result.update({"Signal": "FILTERED", "Reason": "BUY requires the completed 15-minute reversal close to be above both previous trading-day close and today's MCX open"})
             return result
-        if direction == "SELL" and not (entry < previous_day_close and entry < commodity_open):
+        if not reversal_close_aligned(direction, entry, previous_day_close, commodity_open) and direction == "SELL":
             result.update({"Signal": "FILTERED", "Reason": "SELL requires the completed 15-minute reversal close to be below both previous trading-day close and today's MCX open"})
             return result
         if not valid_stop_for_direction(direction, entry, stop):
