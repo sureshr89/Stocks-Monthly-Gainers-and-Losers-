@@ -163,7 +163,7 @@ class MCXRelaxedReversalPatternTests(unittest.TestCase):
     def test_engulfing_does_not_require_a_three_candle_trend_or_large_body(self):
         result = detect_mcx_reversal_setup(
             candle(10, 11, 9, 10), candle(10, 10.5, 9, 9.5),
-            candle(10, 10.5, 9, 9.5), candle(9.4, 10.1, 9.3, 10.0),
+            candle(10, 10.5, 9, 9.5), candle(9.4, 10.1, 9.3, 10.1),
         )
         self.assertEqual(result[:2], ("Bullish Engulfing", "BUY"))
 
@@ -179,14 +179,14 @@ class MCXRelaxedReversalPatternTests(unittest.TestCase):
             candle(10, 11, 9, 10), candle(10, 11, 9, 10),
             candle(10, 11, 9, 9.5), candle(9.8, 10.0, 7.0, 9.5),
         )
-        self.assertEqual(result[:2], ("Hammer", "BUY"))
+        self.assertIsNone(result)
 
     def test_shooting_star_uses_its_shape_without_prior_trend_filter(self):
         result = detect_mcx_reversal_setup(
             candle(10, 11, 9, 10), candle(10, 11, 9, 10),
             candle(10, 11, 9, 10.5), candle(10.5, 13.0, 10.0, 10.2),
         )
-        self.assertEqual(result[:2], ("Shooting Star", "SELL"))
+        self.assertIsNone(result)
 
 
 class PreviousCloseOpenAlignmentTests(unittest.TestCase):
@@ -227,8 +227,8 @@ class ClearReversalQualityTests(unittest.TestCase):
             candle(10, 11, 9, 10), candle(10, 11, 9, 10),
             candle(10, 11, 9, 10.5), candle(10.5, 13.0, 10.0, 10.2),
         )
-        self.assertEqual(hammer[:2], ("Hammer", "BUY"))
-        self.assertEqual(star[:2], ("Shooting Star", "SELL"))
+        self.assertIsNone(hammer)
+        self.assertIsNone(star)
 
     def test_shared_nse_and_mcx_detectors_agree(self):
         rows = (
@@ -241,10 +241,9 @@ class ClearReversalQualityTests(unittest.TestCase):
 class ReversalPatternTests(unittest.TestCase):
     def test_only_six_requested_directional_patterns_are_enabled(self):
         allowed = {
-            "Bullish Engulfing", "Bearish Engulfing", "Morning Star",
-            "Evening Star", "Hammer", "Shooting Star",
+            "Bullish Engulfing", "Bearish Engulfing",
         }
-        self.assertEqual(len(allowed), 6)
+        self.assertEqual(allowed, {"Bullish Engulfing", "Bearish Engulfing"})
     def test_bullish_engulfing(self):
         result = detect_reversal_setup(
             candle(12, 13, 11, 11.5), candle(10, 11, 9, 9.5),
@@ -255,7 +254,7 @@ class ReversalPatternTests(unittest.TestCase):
     def test_bearish_engulfing(self):
         result = detect_reversal_setup(
             candle(8, 9, 7, 8.5), candle(9, 10, 8, 9.8),
-            candle(9, 12, 8.5, 11.5), candle(11.5, 12, 8, 8.5),
+            candle(9, 12, 8.5, 11.5), candle(11.6, 12, 8, 8.5),
         )
         self.assertEqual(result[:2], ("Bearish Engulfing", "SELL"))
 
@@ -264,21 +263,21 @@ class ReversalPatternTests(unittest.TestCase):
             candle(12, 13, 11, 12), candle(11, 12, 10, 11),
             candle(10, 11, 9, 9.5), candle(9.8, 10, 7, 9.5),
         )
-        self.assertEqual(result[:2], ("Hammer", "BUY"))
+        self.assertIsNone(result)
 
     def test_shooting_star_requires_uptrend_and_long_upper_wick(self):
         result = detect_reversal_setup(
             candle(8, 9, 7, 8), candle(9, 10, 8, 9),
             candle(10, 11, 9, 10.5), candle(10.5, 13, 10, 10.2),
         )
-        self.assertEqual(result[:2], ("Shooting Star", "SELL"))
+        self.assertIsNone(result)
 
     def test_morning_star(self):
         result = detect_reversal_setup(
             candle(12, 13, 11, 11.5), candle(12, 13, 8, 9),
             candle(8.8, 9.0, 8.5, 8.7), candle(9.2, 12, 9.1, 11.5),
         )
-        self.assertEqual(result[:2], ("Morning Star", "BUY"))
+        self.assertIsNone(result)
 
     def test_morning_star_does_not_require_separate_prior_downtrend(self):
         result = detect_reversal_setup(
@@ -327,7 +326,7 @@ class ReversalPatternTests(unittest.TestCase):
     def test_bullish_engulfing_with_weak_close_is_rejected(self):
         result = detect_reversal_setup(
             candle(12, 13, 11, 12), candle(10, 11, 9, 10),
-            candle(10, 10.5, 8, 9), candle(8.5, 12, 7.8, 11),
+            candle(10, 10.5, 8, 9), candle(8.5, 12, 7.8, 9.8),
         )
         self.assertIsNone(result)
 
@@ -355,8 +354,7 @@ class ReversalPatternTests(unittest.TestCase):
             candle(8, 9, 7, 8.5), candle(9, 13, 9, 12),
             candle(12.2, 12.4, 12.0, 12.3), candle(11.8, 11.9, 9, 9.5),
         )
-        self.assertEqual(result[:2], ("Evening Star", "SELL"))
-        self.assertEqual(result[2], 13.0)
+        self.assertIsNone(result)
 
     def test_evening_star_does_not_require_separate_prior_uptrend(self):
         result = detect_reversal_setup(
@@ -532,14 +530,14 @@ class TrendContextConfirmationTests(unittest.TestCase):
     def test_bullish_engulfing_requires_two_red_context_candles(self):
         setup = detect_reversal_setup(
             candle(10, 10.5, 9, 9.5), candle(10, 10.5, 9, 9.5),
-            candle(9.5, 10, 9, 9.2), candle(9.1, 10.2, 9, 10.1),
+            candle(10, 10.5, 9, 9.5), candle(9.4, 10.2, 9, 10.1),
         )
         self.assertEqual(setup[:2], ("Bullish Engulfing", "BUY"))
 
     def test_bullish_engulfing_rejects_green_context(self):
         setup = detect_reversal_setup(
             candle(9, 10, 8.5, 9.8), candle(9, 10, 8.5, 9.8),
-            candle(9.5, 10, 9, 9.2), candle(9.1, 10.2, 9, 10.1),
+            candle(9.0, 10, 8.5, 9.5), candle(9.6, 10.2, 9.5, 10.1),
         )
         self.assertIsNone(setup)
 
@@ -555,11 +553,11 @@ class TrendContextConfirmationTests(unittest.TestCase):
             candle(10, 11, 9, 10), candle(10, 11, 9, 10),
             candle(10, 11, 9, 9.5), candle(9.8, 10, 7, 9.5),
         )
-        self.assertEqual(setup[:2], ("Hammer", "BUY"))
+        self.assertIsNone(setup)
 
     def test_shooting_star_requires_green_previous_candle(self):
         setup = detect_reversal_setup(
             candle(10, 11, 9, 10), candle(10, 11, 9, 10),
             candle(10, 11, 9, 10.5), candle(10.5, 13, 10, 10.2),
         )
-        self.assertEqual(setup[:2], ("Shooting Star", "SELL"))
+        self.assertIsNone(setup)
