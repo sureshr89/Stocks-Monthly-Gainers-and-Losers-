@@ -48,7 +48,7 @@ class NiftyDirectionalEngineTests(unittest.TestCase):
             spot, futures, current, None, previous_close=25050, now=now
         )
         self.assertEqual(result["Signal"], "NO TRADE")
-        self.assertIn("two option-chain snapshots", result["Option Flow"])
+        self.assertIn("two comparable option-chain snapshots", result["Option Flow"])
 
     def test_confirmed_bullish_flow_can_generate_buy(self):
         now = datetime(2026, 12, 31, 9, 25, tzinfo=IST)
