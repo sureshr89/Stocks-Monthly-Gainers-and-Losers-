@@ -85,6 +85,23 @@ def detect_mcx_reversal_setup(p3, p2, p1, pattern_bar):
     return _detect_clear_reversal_setup(p3, p2, p1, pattern_bar)
 
 
+def reversal_close_aligned(direction, close, previous_day_close, today_open):
+    """Require a BUY close above both reference closes, or SELL below both."""
+    try:
+        close = float(close)
+        previous_day_close = float(previous_day_close)
+        today_open = float(today_open)
+    except (TypeError, ValueError):
+        return False
+    if not all(math.isfinite(value) for value in (close, previous_day_close, today_open)):
+        return False
+    if direction == "BUY":
+        return close > previous_day_close and close > today_open
+    if direction == "SELL":
+        return close < previous_day_close and close < today_open
+    return False
+
+
 def breakout_volume_ratio(prior_volumes, breakout_volume):
     """Return breakout volume divided by the prior-five mean; None when data is invalid."""
     try:
