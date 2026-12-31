@@ -197,11 +197,13 @@ def evaluate_nifty_direction(
     # NIFTY futures OI is the primary participation signal.
     oi_col = next((c for c in ("OI", "oi", "Open Interest", "open_interest") if c in fut.columns), None)
     oi_state = "Unavailable"
+    futures_oi_valid = False
     if oi_col and len(fut) >= 3 and _finite(fut[oi_col].iloc[-1]) and _finite(fut[oi_col].iloc[-3]):
         oi_change = float(fut[oi_col].iloc[-1]) - float(fut[oi_col].iloc[-3])
         price_change = fut_close - float(fut["Close"].iloc[-3])
         base_oi = abs(float(fut[oi_col].iloc[-3]))
         pct_oi = (oi_change / base_oi * 100) if base_oi else 0.0
+        futures_oi_valid = base_oi > 0
         if price_change > 0 and oi_change > 0:
             bull += 25
             oi_state = f"Long buildup · OI {pct_oi:+.2f}%"
@@ -298,9 +300,9 @@ def evaluate_nifty_direction(
     bull = min(100.0, bull)
     bear = min(100.0, bear)
     signal = "NO TRADE"
-    if flow and bull >= SIGNAL_THRESHOLD and bull - bear >= MIN_SCORE_GAP:
+    if futures_oi_valid and flow and bull >= SIGNAL_THRESHOLD and bull - bear >= MIN_SCORE_GAP:
         signal = "BUY"
-    elif flow and bear >= SIGNAL_THRESHOLD and bear - bull >= MIN_SCORE_GAP:
+    elif futures_oi_valid and flow and bear >= SIGNAL_THRESHOLD and bear - bull >= MIN_SCORE_GAP:
         signal = "SELL"
 
     # Underlying spot risk levels are reference levels only. Actual CE/PE
@@ -326,7 +328,13 @@ def evaluate_nifty_direction(
     risk = abs(spot_close - stop) if stop is not None else None
     end_time = spot.index[-1] + pd.Timedelta(minutes=1)
     age = max(0.0, (pd.Timestamp.now(tz=IST) - (end_time if end_time.tzinfo else end_time.tz_localize(IST))).total_seconds() / 60)
-    reasons = [f"Bullish {bull:.0f}/100", f"Bearish {bear:.0f}/100", oi_state, volume_state, option_flow_state]
+    if not futures_oi_valid:
+        reasons_note = "NO TRADE gate: NIFTY futures OI data is unavailable or invalid"
+    elif not flow:
+        reasons_note = "NO TRADE gate: waiting for a second comparable option-chain snapshot"
+    else:
+        reasons_note = "OI and option-chain snapshot gates passed"
+    reasons = [f"Bullish {bull:.0f}/100", f"Bearish {bear:.0f}/100", oi_state, volume_state, option_flow_state, reasons_note]
     result = {
         **empty,
         "Signal": signal,
