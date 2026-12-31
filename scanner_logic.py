@@ -7,7 +7,7 @@ from io import StringIO
 import pandas as pd
 
 def _detect_clear_reversal_setup(p3, p2, p1, pattern_bar):
-    """Detect six reversal patterns with preceding-trend colour context and strong confirmation."""
+    """Detect only strict two-candle bullish and bearish engulfing patterns."""
     def values(row):
         result = tuple(float(row[key]) for key in ("Open", "High", "Low", "Close"))
         if not all(math.isfinite(value) and value > 0 for value in result):
@@ -17,68 +17,23 @@ def _detect_clear_reversal_setup(p3, p2, p1, pattern_bar):
             raise ValueError("Invalid OHLC candle")
         return result
 
-    o3, h3, l3, c3 = values(p3)
-    o2, h2, l2, c2 = values(p2)
+    # The immediately preceding candle and completed current candle define
+    # the setup. Older context candles do not affect engulfing qualification.
+    values(p3)
+    values(p2)
     o1, h1, l1, c1 = values(p1)
     op, hp, lp, cp = values(pattern_bar)
-    body2, body1, bodyp = abs(c2-o2), abs(c1-o1), abs(cp-op)
-    range2, range1, rangep = h2-l2, h1-l1, hp-lp
-    if min(range2, range1, rangep) <= 0 or bodyp <= 0:
+    if h1 <= l1 or hp <= lp:
         return None
 
-    p3_red, p3_green = c3 < o3, c3 > o3
-    p2_red, p2_green = c2 < o2, c2 > o2
-    p1_red, p1_green = c1 < o1, c1 > o1
-    bullish, bearish = cp > op, cp < op
-    close_position = (cp-lp) / rangep
-
-    # Engulfing: two preceding candles establish direction; final body engulfs
-    # the immediately preceding candle and closes near its own extreme.
-    bullish_engulf = (
-        p2_red and p1_red and bullish
-        and op <= c1 and cp >= o1
-        and bodyp >= 1.10 * body1
-        and bodyp / rangep >= 0.45 and close_position >= 0.80
-    )
-    bearish_engulf = (
-        p2_green and p1_green and bearish
-        and op >= c1 and cp <= o1
-        and bodyp >= 1.10 * body1
-        and bodyp / rangep >= 0.45 and close_position <= 0.20
-    )
-
-    # Three-candle stars: first candle follows the prior trend, middle body
-    # is small, and final candle closes beyond the midpoint of candle one.
-    morning_star = (
-        p3_red and p2_red and body2 >= 0.40 * range2
-        and body1 <= 0.60 * body2 and bullish
-        and cp > (o2+c2)/2 and close_position >= 0.60
-    )
-    evening_star = (
-        p3_green and p2_green and body2 >= 0.40 * range2
-        and body1 <= 0.60 * body2 and bearish
-        and cp < (o2+c2)/2 and close_position <= 0.40
-    )
-
-    upper_wick, lower_wick = hp - max(op, cp), min(op, cp) - lp
-    small_body = bodyp <= 0.30 * rangep
-    hammer = p1_red and small_body and lower_wick >= 2.0 * bodyp and upper_wick <= bodyp
-    shooting_star = p1_green and small_body and upper_wick >= 2.0 * bodyp and lower_wick <= bodyp
+    bullish_engulf = c1 < o1 and cp > op and op < c1 and cp > o1
+    bearish_engulf = c1 > o1 and cp < op and op > c1 and cp < o1
 
     if bullish_engulf:
-        return ("Bullish Engulfing", "BUY", lp, "Two red context candles followed by a strong green real-body engulfing close")
+        return ("Bullish Engulfing", "BUY", lp, "Red candle followed by a green candle opening below the red close and closing above the red open")
     if bearish_engulf:
-        return ("Bearish Engulfing", "SELL", hp, "Two green context candles followed by a strong red real-body engulfing close")
-    if morning_star:
-        return ("Morning Star", "BUY", min(l2, l1, lp), "Red trend context, small middle candle and bullish close above first-candle midpoint")
-    if evening_star:
-        return ("Evening Star", "SELL", max(h2, h1, hp), "Green trend context, small middle candle and bearish close below first-candle midpoint")
-    if hammer:
-        return ("Hammer", "BUY", lp, "Red preceding candle plus hammer shape with long lower wick")
-    if shooting_star:
-        return ("Shooting Star", "SELL", hp, "Green preceding candle plus shooting-star shape with long upper wick")
+        return ("Bearish Engulfing", "SELL", hp, "Green candle followed by a red candle opening above the green close and closing below the green open")
     return None
-
 
 def detect_reversal_setup(p3, p2, p1, pattern_bar):
     """Shared clear reversal rules for NSE stocks and spot indices."""
