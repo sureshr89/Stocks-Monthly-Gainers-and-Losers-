@@ -4,6 +4,7 @@ import pandas as pd
 
 from scanner_logic import (
     confirm_breakout_volume,
+    reversal_close_aligned,
     breakout_volume_ratio,
     validate_ohlcv,
     detect_reversal_setup,
@@ -186,6 +187,22 @@ class MCXRelaxedReversalPatternTests(unittest.TestCase):
             candle(10, 11, 9, 10), candle(10.5, 13.0, 10.0, 10.2),
         )
         self.assertEqual(result[:2], ("Shooting Star", "SELL"))
+
+
+class PreviousCloseOpenAlignmentTests(unittest.TestCase):
+    def test_buy_must_close_above_both_levels(self):
+        self.assertTrue(reversal_close_aligned("BUY", 105, 100, 102))
+        self.assertFalse(reversal_close_aligned("BUY", 101, 100, 102))
+        self.assertFalse(reversal_close_aligned("BUY", 99, 100, 98))
+
+    def test_sell_must_close_below_both_levels(self):
+        self.assertTrue(reversal_close_aligned("SELL", 95, 100, 98))
+        self.assertFalse(reversal_close_aligned("SELL", 99, 100, 98))
+        self.assertFalse(reversal_close_aligned("SELL", 101, 100, 102))
+
+    def test_alignment_rejects_missing_or_invalid_values(self):
+        self.assertFalse(reversal_close_aligned("BUY", None, 100, 99))
+        self.assertFalse(reversal_close_aligned("HOLD", 105, 100, 99))
 
 
 class ClearReversalQualityTests(unittest.TestCase):
