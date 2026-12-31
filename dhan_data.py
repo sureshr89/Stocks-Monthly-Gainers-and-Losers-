@@ -593,7 +593,7 @@ def get_nifty_front_future_contract():
     matches = frame[
         (frame["SEM_EXM_EXCH_ID"].str.upper() == "NSE")
         & (frame["SEM_INSTRUMENT_NAME"].str.upper() == "FUTIDX")
-        & symbol.str.match(r"^NIFTY(?:\\s|[-_0-9]|$)", na=False)
+        & symbol.str.match(r"^NIFTY(?:\s|[-_0-9]|$)", na=False)
         & expiry.notna() & (expiry >= datetime.now(IST).date())
     ].copy()
     if matches.empty:
